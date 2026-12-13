@@ -4,7 +4,7 @@ Tài liệu cho chương "Gợi ý sản phẩm" của luận văn. Mã ở `rec
 Mọi dữ liệu đọc qua Athena dưới persona `fingraph-dev-data-engineer` (Lake Formation), không đọc thẳng S3.
 
 ```powershell
-. ..\Hai_nam_graduation_project\docs\iam\assume-all.ps1        # profile fg-de-mcp (1 lan MFA)
+. ..\Hai_nam_graduation_project\scripts\iam\assume-all.ps1        # profile fg-de-mcp (1 lan MFA)
 .\.venv\Scripts\python.exe -m pip install -r recsys\requirements.txt
 .\.venv\Scripts\python.exe -m recsys.mbd                         # EDA + train + danh gia MBD-mini
 .\.venv\Scripts\python.exe -m recsys.berka                       # Berka UC2 (2 bien the)

@@ -50,7 +50,7 @@ Mật khẩu tài khoản Microsoft vừa tạo:
 Cần repo hạ tầng apply trước (mục 6). Chạy từ gốc repo ETL:
 
 ```powershell
-. ..\Hai_nam_graduation_project\docs\iam\assume.ps1    # hoặc để script tự dùng profile fingraph
+. ..\Hai_nam_graduation_project\scripts\iam\assume.ps1    # hoặc để script tự dùng profile fingraph
 .venv\Scripts\python.exe scripts\onedrive_login.py --client-id <Application (client) ID> --folder "Tài liệu"
 # -> in ra: "To sign in, use a web browser to open https://www.microsoft.com/link and enter the code XXXXXXX"
 #    mở link, nhập mã, đăng nhập, bấm Accept

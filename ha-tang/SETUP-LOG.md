@@ -98,7 +98,7 @@ Tầng 8 · Ứng dụng (repo ETL)   ← đang ở đây: agent + đánh giá, 
 >
 > ```powershell
 > cd D:\hust_materials\Do_an_Trinh_hai_nam\Hai_nam_graduation_project
-> . .\docs\iam\assume.ps1
+> . .\scripts\iam\assume.ps1
 > ```
 >
 > Dấu chấm đầu dòng là bắt buộc. Kiểm tra còn hạn:
@@ -123,7 +123,7 @@ ra cái bucket để chứa state. Con gà quả trứng.
 
 ```powershell
 cd D:\hust_materials\Do_an_Trinh_hai_nam\Hai_nam_graduation_project
-. .\docs\iam\assume.ps1
+. .\scripts\iam\assume.ps1
 cd terraform\bootstrap
 terraform apply   # bien doc tu terraform.tfvars (github_repo + 2 ID) — khong truyen -var
 ```
@@ -157,7 +157,7 @@ tfstate_bucket          = "fingraph-tfstate-439024108643"
 
 **Nếu lỗi.** `AccessDenied` → kiểm tra role còn quyền không:
 `aws iam list-attached-role-policies --role-name TerraformAdmin --profile fingraph`.
-`ExpiredToken` → chạy lại `. .\docs\iam\assume.ps1` rồi apply tiếp; apply
+`ExpiredToken` → chạy lại `. .\scripts\iam\assume.ps1` rồi apply tiếp; apply
 idempotent nên tạo nốt phần thiếu, không tạo trùng.
 
 ---
@@ -253,7 +253,7 @@ việc không mở broker ra Internet.
 
 ```powershell
 cd D:\hust_materials\Do_an_Trinh_hai_nam\Hai_nam_graduation_project
-. .\docs\iam\assume.ps1
+. .\scripts\iam\assume.ps1
 cd terraform\envs\dev
 terraform init -reconfigure
 ```
@@ -1080,11 +1080,11 @@ Trust policy giữ nguyên `MultiFactorAuthAge < 3600`: vẫn phải chạy `ass
 nhưng credential nhận được sống 12 giờ. Đánh đổi: credential admin nằm trên máy 12 giờ thay vì 1 giờ.
 
 ```powershell
-. .\docs\iam\assume-all.ps1 -NewMfa                                    # nhập MFA, TerraformAdmin còn hạn 1 giờ
+. .\scripts\iam\assume-all.ps1 -NewMfa                                    # nhập MFA, TerraformAdmin còn hạn 1 giờ
 aws iam update-role --role-name TerraformAdmin --max-session-duration 43200
 aws iam get-role --role-name TerraformAdmin --query Role.MaxSessionDuration   # -> 43200
 # Merge PR, chạy workflow Terraform Apply (dev, APPLY), rồi:
-. .\docs\iam\assume-all.ps1 -NewMfa                                    # mọi profile hết hạn sau 12 giờ
+. .\scripts\iam\assume-all.ps1 -NewMfa                                    # mọi profile hết hạn sau 12 giờ
 # Quay lại 1 giờ: update-role --max-session-duration 3600, max_session_hours = 4, chạy assume-all với -RoleHours 1
 ```
 
@@ -1096,8 +1096,8 @@ AWS tính là role chaining, nên dù role cho 12 giờ vẫn chỉ được 1 g
 không còn dùng. Lần Terraform Apply `48935438403` chạy trên `d6bf4e9` (trước khi merge PR #45) nên persona vẫn 14400 giây.
 
 ```powershell
-. .\docs\iam\assume-all.ps1                          # hỏi 4 mã MFA, mỗi role 12 giờ
-. .\docs\iam\assume-all.ps1 -Only fg-de-mcp          # chỉ một profile
+. .\scripts\iam\assume-all.ps1                          # hỏi 4 mã MFA, mỗi role 12 giờ
+. .\scripts\iam\assume-all.ps1 -Only fg-de-mcp          # chỉ một profile
 ```
 
 ### Tắt lịch gợi ý hằng tuần tới sau demo; hoàn thiện app nhân viên (12-12), lịch ĐÃ tắt 12-13
@@ -1112,7 +1112,7 @@ không còn dùng. Lần Terraform Apply `48935438403` chạy trên `d6bf4e9` (t
 | Deploy lại app trước demo (12-13 13:56) | Xong | Cùng release `2cb40b1`, link `web`. Container chỉ thay khi SHA / đăng nhập / giao diện đổi, nên ép thay bằng SSM Run Command: `rm -f /opt/portal/current; systemctl start portal-deploy.service`. Sau đó healthz 200 trên máy; từ ngoài `/`, `/uu-dai` trả 200, `/api/*` trả 401, có CSP / HSTS / `no-store` |
 
 ```powershell
-. .\docs\iam\assume-all.ps1
+. .\scripts\iam\assume-all.ps1
 .\scripts\mlops.ps1 schedule off -Profile fingraph-mcp    # tắt; in ra State = DISABLED
 .\scripts\mlops.ps1 schedule -Profile fingraph-mcp        # chỉ xem
 # Bật lại sau demo: recsys_weekly_enabled = true + Terraform Apply dev (hoặc schedule on rồi sửa tfvars cho khớp)
@@ -1152,7 +1152,7 @@ Thứ tự phát hành:
 4. Chuyển link, đăng nhập thật bằng Cognito, thử từng trang. Hỏng thì quay lại ngay bằng lệnh thứ hai.
 
 ```powershell
-. .\docs\iam\assume-all.ps1
+. .\scripts\iam\assume-all.ps1
 .\scripts\portal.ps1 ui web          # chuyển link sang app mới (~2 phút)
 .\scripts\portal.ps1 ui streamlit    # quay lại
 .\scripts\portal.ps1 ui              # xem link đang phục vụ giao diện nào
@@ -1901,7 +1901,7 @@ biết. Đè theo lần chạy cho cùng kết quả, thêm cỡ chỉ là sửa
 dùng cỡ mặc định, không lỗi):
 
 ```powershell
-. .\docs\iam\assume.ps1
+. .\scripts\iam\assume.ps1
 cd terraform\envs\dev
 terraform plan -out D:\tmp\dev-capacity.tfplan    # mong đợi: 1 change (aws_sfn_state_machine.runner)
 terraform apply D:\tmp\dev-capacity.tfplan
@@ -1994,7 +1994,7 @@ repo ETL `docs/sourcing/onedrive.md` (đăng ký app Azure, đăng nhập, chi p
 nhân. Chi phí ước tính khoảng 0,45 USD/tháng, trong đó 0,40 là phí secret, Glue Python Shell khoảng 0,04.
 
 ```powershell
-. .\docs\iam\assume.ps1
+. .\scripts\iam\assume.ps1
 cd terraform\envs\dev; terraform plan; terraform apply
 # Plan mong doi: + aws_secretsmanager_secret.onedrive; sua inline policy `sourcing` cua role fingraph-dev-sourcing (them XoayVongTokenOAuth);
 #   sua default_arguments cua Glue job src-shell (--additional-python-modules them openpyxl). Khong xoa gi.
@@ -2033,7 +2033,7 @@ giữ nguyên), `scripts/lf-lockdown.ps1` (mới). `terraform validate` dev + bo
 **Cách chạy:**
 
 ```powershell
-. .\docs\iam\assume.ps1
+. .\scripts\iam\assume.ps1
 
 # 1. Group persona — bootstrap KHONG qua CI. Plan mong doi: them 2 group, 2 policy, 2 attachment,
 #    2 membership namth; SUA policy fingraph-developers (chi dao thu tu statement). Khong co gi bi xoa.
@@ -2187,7 +2187,7 @@ và chỉ đọc được DB qua IP public.
 
 ```powershell
 # 1. Role cho CI repo ETL — bootstrap KHONG qua CI, chay tren may (MFA)
-. .\docs\iam\assume.ps1
+. .\scripts\iam\assume.ps1
 cd terraform\bootstrap; terraform plan; terraform apply
 terraform output -raw etl_deployer_role_arn
 #   -> repo ETL > Settings > Secrets and variables > Actions > Variables: AWS_DEPLOY_ROLE_ARN
@@ -2302,7 +2302,7 @@ docker compose -f local/docker-compose.yml down             # them -v de xoa ca 
 **Thứ tự chạy:**
 
 ```powershell
-. .\docs\iam\assume.ps1
+. .\scripts\iam\assume.ps1
 cd terraform\bootstrap; terraform apply; terraform output -raw etl_deployer_role_arn
 #   -> repo ETL: Settings > Secrets and variables > Actions > Variables > AWS_DEPLOY_ROLE_ARN
 # Actions > Terraform Apply (dev)        — doc plan theo danh sach tren
@@ -2354,7 +2354,7 @@ sẵn trong orchestrator) quyết định chạy entry nào.
 
 ```powershell
 # 1. Role cho repo ETL — chay tren may (bootstrap khong qua CI)
-. .\docs\iam\assume.ps1
+. .\scripts\iam\assume.ps1
 cd terraform\bootstrap; terraform apply          # them role fingraph-etl-deployer
 terraform output -raw etl_deployer_role_arn     # -> repo ETL: Variables > AWS_DEPLOY_ROLE_ARN
 
@@ -2526,7 +2526,7 @@ cho 252 passed.
 (chỉ sửa state, không gọi API EC2), rồi chạy lại Apply trên CI:
 
 ```powershell
-. .\docs\iam\assume.ps1
+. .\scripts\iam\assume.ps1
 cd terraform\envs\dev
 terraform init -input=false
 terraform state rm 'module.kafka.aws_volume_attachment.data[0]'
@@ -2556,7 +2556,7 @@ Glue job **không cần tạo tay**, vì module `terraform/modules/sourcing` đ�
 
 ```powershell
 .\scripts\run-source.ps1 -Mode dry                  # kiem YAML, khong can credential
-. .\docs\iam\assume.ps1                             # nhap MFA
+. .\scripts\iam\assume.ps1                             # nhap MFA
 .\scripts\run-source.ps1                            # binance_ticker_price tren Glue
 .\scripts\run-source.ps1 -Job binance_depth -Mode local
 ```
@@ -2572,7 +2572,7 @@ vẫn ghi bản ghi `RUN#` vào DynamoDB kể cả khi dry-run. Lần chạy đ�
 
 ```powershell
 cd D:\hust_materials\Do_an_Trinh_hai_nam\Hai_nam_graduation_project
-. .\docs\iam\assume.ps1
+. .\scripts\iam\assume.ps1
 ```
 
 ### Tạo lại role `TerraformAdmin`
@@ -2787,7 +2787,7 @@ Diff trước/sau của bước này là một minh chứng tốt cho chương b
 | 12-12 | 5 commit app của repo ETL lên thẳng `main`, không qua PR; CI deploy đổi con trỏ release sang `caedac1` | Một session Claude khác `checkout main` trong cùng thư mục repo ETL giữa lúc đang làm ở nhánh `feat/app-complete`; `git push` trơn đẩy `main` | Huỷ hai lượt CI; job Portal image bị huỷ trước khi đẩy nên máy giữ `f8ac87b` (script không tìm thấy image thì giữ bản đang chạy). Người dùng duyệt giữ lại: chạy lại CI `2cb40b1`, đạt, release `2cb40b1`. Từ nay làm trong `git worktree` riêng, push bằng `git push origin HEAD:refs/heads/<nhánh>`. **Rủi ro cần nhớ:** con trỏ release trỏ vào SHA chưa có image thì máy portal dựng lại sẽ không có portal |
 | 09-13 | `terraform` không chạy trong terminal VS Code dù đã cài | VS Code giữ biến môi trường từ lúc khởi động, terminal mới vẫn kế thừa env cũ | Thoát hẳn VS Code mở lại, hoặc `$env:Path += ";$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Hashicorp.Terraform_Microsoft.Winget.Source_8wekyb3d8bbwe"` |
 | 09-22 | `NoSuchEntity: role TerraformAdmin cannot be found` khi `attach-role-policy` | `create-role` trước đó đã fail vì trust policy còn `<ACCOUNT_ID>` chưa thay và trỏ tới `user/hainam-admin` — user thật tên `namth` | Sửa `docs/iam/*.json` theo account và user thật, chạy lại `create-role` |
-| 09-22 | `assume role with MFA enabled, but AssumeRoleTokenProvider session option not set` | Provider AWS của Terraform **không hiện được prompt nhập mã MFA**. Đây là giới hạn của provider, không phải lỗi cấu hình | Để AWS CLI assume role rồi truyền credential qua biến môi trường: `. .\docs\iam\assume.ps1` |
+| 09-22 | `assume role with MFA enabled, but AssumeRoleTokenProvider session option not set` | Provider AWS của Terraform **không hiện được prompt nhập mã MFA**. Đây là giới hạn của provider, không phải lỗi cấu hình | Để AWS CLI assume role rồi truyền credential qua biến môi trường: `. .\scripts\iam\assume.ps1` |
 | 09-23 | `AccessDenied: s3:CreateBucket` và `iam:CreateOpenIDConnectProvider` khi bootstrap apply | Role `TerraformAdmin` tạo xong nhưng **không có policy nào** — lệnh `attach-role-policy` chưa từng chạy thành công. Trust policy đúng nên assume được, nhưng role rỗng quyền | `aws iam attach-role-policy ... AdministratorAccess` |
 | 09-24 | Không đăng nhập được Console bằng `namth` | (1) Ô đầu trang đăng nhập cần **Account ID**, không phải username — và account **chưa có alias**. (2) `PasswordResetRequired: true` nghĩa là chưa từng đăng nhập thành công, chỉ mật khẩu khởi tạo mới dùng được | Dùng `https://439024108643.signin.aws.amazon.com/console`; đặt lại mật khẩu nếu mất |
 | 09-24 | `You don't have permissions to list buckets` khi vào S3 bằng `namth` | **Không phải lỗi** — đúng thiết kế. Đã gỡ `AdministratorAccess` khỏi user ở bước 5; user chỉ còn quyền assume role | **Switch role** sang `TerraformAdmin` (mục 5) |
@@ -2816,9 +2816,9 @@ Diff trước/sau của bước này là một minh chứng tốt cho chương b
 
 | Thông báo | Nghĩa là | Làm gì |
 |---|---|---|
-| `ExpiredToken` | Credential quá 1 giờ | `. .\docs\iam\assume.ps1` |
+| `ExpiredToken` | Credential quá 1 giờ | `. .\scripts\iam\assume.ps1` |
 | `AccessDenied` khi apply | Role thiếu quyền | `aws iam list-attached-role-policies --role-name TerraformAdmin --profile fingraph` |
-| `AssumeRoleTokenProvider ... not set` | Đang dùng `AWS_PROFILE` thay vì script | Bỏ `AWS_PROFILE`, chạy `. .\docs\iam\assume.ps1` |
+| `AssumeRoleTokenProvider ... not set` | Đang dùng `AWS_PROFILE` thay vì script | Bỏ `AWS_PROFILE`, chạy `. .\scripts\iam\assume.ps1` |
 | `Error acquiring the state lock` | Tiến trình khác đang giữ khoá | Đợi, hoặc `terraform force-unlock <id>` nếu chắc không ai chạy |
 | `BucketAlreadyExists` | Tên bucket trùng toàn cầu | Đổi `project_name` trong tfvars |
 | `Backend configuration changed` | Đổi backend sau khi đã init | `terraform init -reconfigure` |
@@ -2838,8 +2838,8 @@ Diff trước/sau của bước này là một minh chứng tốt cho chương b
 | `terraform plan` báo "Co hai entry trung ten file" | Hai file YAML trùng tên ở hai thư mục khác nhau. Khoá job lấy theo `basename` nên chúng đè lên nhau | Đổi tên một trong hai. Quy ước: `<nguồn>_<bảng>.yml` |
 | `load_all` báo "khoa 'name' khong trung ten file" | Terraform lấy tên job từ **tên file**, framework lúc chạy lấy từ khoá `name`. Lệch nhau thì job chạy bằng cấu hình của job khác | Sửa khoá `name` cho trùng tên file |
 | `Invalid JSON: Expecting property name enclosed in double quotes`, JSON nhận được mất hết dấu nháy | PowerShell **nuốt dấu nháy kép** khi truyền tham số cho chương trình ngoài (`aws.exe`). Backtick-escape không cứu được | Ghi JSON ra file tạm (không BOM) rồi truyền `--parameters "file://$path"` |
-| 09-27 | GitHub Actions `Plan dev` fail: `reading IAM Instance Profile (fingraph-dev-kafka) ... not authorized to perform: iam:GetInstanceProfile`. Job bao do o buoc "Fail neu plan loi", loi that nam trong log buoc `terraform plan` | Role `fingraph-github-actions` chi co `PowerUserAccess` (khong gom IAM) + policy `terraform-iam-management` liet ke tay — thieu nhom action `*InstanceProfile*` ma `modules/kafka` can. `prd` qua vi state prd chua co instance profile nao de doc | Them `iam:*InstanceProfile*` (+ `ListInstanceProfilesForRole`, `UntagRole`, `GetPolicyVersion`) vao `terraform/bootstrap/main.tf`. Chay lai: `. .\docs\iam\assume.ps1; cd terraform\bootstrap; terraform plan; terraform apply`, roi re-run job. **Xem log:** `gh run view --job <id> --log \| Select-String Error` |
-| 09-27 | Sau khi apply bootstrap de them quyen InstanceProfile, CI (ca dev va prd) lai chet `Could not assume role with OIDC: Not authorized to perform sts:AssumeRoleWithWebIdentity` | Lan sua OIDC truoc truyen `github_owner_id`/`github_repo_id` bang `-var`, khong luu vao file. Lan apply sau khong truyen → bien ve mac dinh `""` → Terraform **xoa mau sub dang co ID** khoi trust policy. Khong lien quan `gh auth login` | Tao `terraform/bootstrap/terraform.tfvars` chua ca 3 bien, apply lai: `. .\docs\iam\assume.ps1; cd terraform\bootstrap; terraform plan; terraform apply` (plan phai chi hien **them lai** dong `repo:trinhnam1537@185936563/...`). **Bai hoc:** moi bien ma thieu no se pha ha tang phai nam trong tfvars, khong dung `-var` |
+| 09-27 | GitHub Actions `Plan dev` fail: `reading IAM Instance Profile (fingraph-dev-kafka) ... not authorized to perform: iam:GetInstanceProfile`. Job bao do o buoc "Fail neu plan loi", loi that nam trong log buoc `terraform plan` | Role `fingraph-github-actions` chi co `PowerUserAccess` (khong gom IAM) + policy `terraform-iam-management` liet ke tay — thieu nhom action `*InstanceProfile*` ma `modules/kafka` can. `prd` qua vi state prd chua co instance profile nao de doc | Them `iam:*InstanceProfile*` (+ `ListInstanceProfilesForRole`, `UntagRole`, `GetPolicyVersion`) vao `terraform/bootstrap/main.tf`. Chay lai: `. .\scripts\iam\assume.ps1; cd terraform\bootstrap; terraform plan; terraform apply`, roi re-run job. **Xem log:** `gh run view --job <id> --log \| Select-String Error` |
+| 09-27 | Sau khi apply bootstrap de them quyen InstanceProfile, CI (ca dev va prd) lai chet `Could not assume role with OIDC: Not authorized to perform sts:AssumeRoleWithWebIdentity` | Lan sua OIDC truoc truyen `github_owner_id`/`github_repo_id` bang `-var`, khong luu vao file. Lan apply sau khong truyen → bien ve mac dinh `""` → Terraform **xoa mau sub dang co ID** khoi trust policy. Khong lien quan `gh auth login` | Tao `terraform/bootstrap/terraform.tfvars` chua ca 3 bien, apply lai: `. .\scripts\iam\assume.ps1; cd terraform\bootstrap; terraform plan; terraform apply` (plan phai chi hien **them lai** dong `repo:trinhnam1537@185936563/...`). **Bai hoc:** moi bien ma thieu no se pha ha tang phai nam trong tfvars, khong dung `-var` |
 
 ---
 
@@ -2873,7 +2873,7 @@ winget install --id astral-sh.uv -e     # cho uvx; mở lại VS Code để PATH
 
 ```powershell
 cd D:\hust_materials\Do_an_Trinh_hai_nam\Hai_nam_graduation_project
-. .\docs\iam\assume.ps1      # nhập MFA -> ghi profile fingraph-mcp
+. .\scripts\iam\assume.ps1      # nhập MFA -> ghi profile fingraph-mcp
 ```
 
 Rồi trong Claude Code: `/mcp` → chọn `aws-api` → Reconnect (lần đầu mở dự án Claude
@@ -2884,7 +2884,7 @@ Code sẽ hỏi có tin `.mcp.json` không, chọn Yes). Kiểm tra: nhờ Claud
 
 | Thông báo | Nghĩa là | Làm gì |
 |---|---|---|
-| `ExpiredToken` / `InvalidClientTokenId` từ tool `call_aws` | Profile `fingraph-mcp` hết hạn hoặc chưa ghi | `. .\docs\iam\assume.ps1`, rồi `/mcp` → Reconnect |
+| `ExpiredToken` / `InvalidClientTokenId` từ tool `call_aws` | Profile `fingraph-mcp` hết hạn hoặc chưa ghi | `. .\scripts\iam\assume.ps1`, rồi `/mcp` → Reconnect |
 | Server `aws-api` báo `failed` ngay khi kết nối | Claude Code không tìm thấy `uvx` (VS Code chưa mở lại sau khi cài `uv`) | Thoát hẳn VS Code, mở lại. Kiểm: `where uvx` |
 | Lần kết nối đầu rất lâu | `uvx` đang tải gói về cache (`%LOCALAPPDATA%\uv`) | Chạy tay một lần `uvx awslabs.aws-api-mcp-server@latest` rồi Ctrl+C |
 
@@ -2903,7 +2903,7 @@ Code sẽ hỏi có tin `.mcp.json` không, chọn Yes). Kiểm tra: nhờ Claud
 **Đã apply (11-18), chỉ có target** vì dev đang lệch main ở governance/realtime (việc của nhánh khác):
 
 ```powershell
-. .\docs\iam\assume.ps1
+. .\scripts\iam\assume.ps1
 cd terraform\envs\dev
 terraform plan -target=aws_s3_bucket_policy.lakehouse -target=aws_bcmdataexports_export.cur `
                -target=aws_ce_cost_allocation_tag.this -out=billing.tfplan
@@ -2938,8 +2938,8 @@ không cần nhập mã nữa: TerraformAdmin vào `fingraph-mcp` và biến mô
 analyst vào `fg-analyst-mcp`. Chạy lại mỗi giờ để làm mới.
 
 ```powershell
-. .\docs\iam\assume-all.ps1           # lan dau hoi ma MFA; cac lan sau trong 12 gio khong hoi
-. .\docs\iam\assume-all.ps1 -NewMfa   # khi TerraformAdmin bao qua 1 gio
+. .\scripts\iam\assume-all.ps1           # lan dau hoi ma MFA; cac lan sau trong 12 gio khong hoi
+. .\scripts\iam\assume-all.ps1 -NewMfa   # khi TerraformAdmin bao qua 1 gio
 ```
 
 Giới hạn: trust policy của TerraformAdmin đòi `aws:MultiFactorAuthAge < 3600`. Vì vậy chỉ assume được TerraformAdmin

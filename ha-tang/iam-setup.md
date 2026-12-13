@@ -185,7 +185,7 @@ quả sang Terraform qua biến môi trường. Script `docs/iam/assume.ps1` là
 
 ```powershell
 cd D:\hust_materials\Do_an_Trinh_hai_nam\Hai_nam_graduation_project
-. .\docs\iam\assume.ps1
+. .\scripts\iam\assume.ps1
 ```
 
 Dấu chấm đầu dòng là **dot-sourcing** — bắt buộc, để biến môi trường còn lại
@@ -220,7 +220,7 @@ aws sts get-caller-identity
 ```
 
 Ra ARN `assumed-role/TerraformAdmin/...` là còn dùng được.
-Báo `ExpiredToken` thì chạy lại `. .\docs\iam\assume.ps1`.
+Báo `ExpiredToken` thì chạy lại `. .\scripts\iam\assume.ps1`.
 
 ---
 

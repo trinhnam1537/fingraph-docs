@@ -455,7 +455,7 @@ agent chạy song song) và credential TerraformAdmin hết 1 giờ. Kết quả
 jsonl). Chạy lại TUẦN TỰ, từng agent một:
 
 ```powershell
-# repo hạ tầng: . .\docs\iam\assume-all.ps1 -NewMfa ; .\scripts\neptune-session.ps1 start
+# repo hạ tầng: . .\scripts\iam\assume-all.ps1 -NewMfa ; .\scripts\neptune-session.ps1 start
 $env:AWS_PROFILE = "fingraph-mcp"
 .\.venv\Scripts\python.exe -m agent.eval.run --provider bedrock-runtime --repeat 2 `
     --workgroup fingraph-dev-analyst --agent-profile fg-analyst-mcp `

@@ -395,7 +395,7 @@ Các cách dưới đây sắp theo mức độ tốn kém, từ rẻ nhất.
 **Gọi Lambda:**
 
 ```powershell
-. .\docs\iam\assume.ps1          # credential, can MFA
+. .\scripts\iam\assume.ps1          # credential, can MFA
 aws lambda invoke --function-name fingraph-dev-trigger `
   --cli-binary-format raw-in-base64-out --cli-read-timeout 900 `
   --payload file://orchestrator/events/02_src_dry_run_wait.json out.json

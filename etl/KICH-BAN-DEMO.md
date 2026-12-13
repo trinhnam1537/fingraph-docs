@@ -19,7 +19,7 @@ Khoảng 25 phút, 6 phần: luồng dữ liệu, phân quyền, streaming, gợ
 ```powershell
 cd D:\hust_materials\Do_an_Trinh_hai_nam\Hai_nam_graduation_project
 git pull
-. .\docs\iam\assume-all.ps1                      # 4 mã MFA (mỗi role một mã), credential sống 12 giờ: chạy một lần buổi chiều là đủ
+. .\scripts\iam\assume-all.ps1                      # 4 mã MFA (mỗi role một mã), credential sống 12 giờ: chạy một lần buổi chiều là đủ
 ..\portal-venv\Scripts\python.exe scripts\lf-check.py    # 17/17
 .\scripts\portal.ps1 open                        # cửa sổ A: portal trên EC2 (vai trò nhân viên)
 

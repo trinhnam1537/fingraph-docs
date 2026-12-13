@@ -518,7 +518,7 @@ Chi phí Athena khi publish dưới 0,01 USD (bảng vài trăm KB). Không cầ
 ## 11. Chạy lại
 
 ```powershell
-# Credential persona (repo hạ tầng): . .\docs\iam\assume-all.ps1
+# Credential persona (repo hạ tầng): . .\scripts\iam\assume-all.ps1
 .\.venv\Scripts\python.exe -m recsys.v2.run all --domain mbd       # huấn luyện + offline + online mô phỏng (~5 phút)
 .\.venv\Scripts\python.exe -m recsys.v2.run all --domain berka     # huấn luyện + offline + chấm điểm (~30 s)
 .\.venv\Scripts\python.exe -m recsys.v2.run online --domain berka  # online mô phỏng Berka (~15 s)
