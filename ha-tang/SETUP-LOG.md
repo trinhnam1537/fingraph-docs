@@ -1049,6 +1049,23 @@ Persona khách hàng chưa kiểm bằng Athena (chưa có profile không-MFA ch
 `fg-analyst-mcp` (`scripts/assume-all.ps1`). Bảng mới trong `silver_corebank`, `silver_cards`, `silver_opensanctions`
 phải khai vào `analyst_pii_tables` thì analyst mới đọc được. Nhánh này thêm `silver_cards.chargeback = []` (chờ apply).
 
+### Tạm dừng hệ thống demo (12-13, 16:46Z), ĐÃ chạy; runbook khởi động lại
+
+Theo yêu cầu tạm dừng streaming và các việc demo. Không đổi Terraform.
+
+| Việc | Lệnh | Kết quả |
+|---|---|---|
+| Tắt streaming thẻ | `streaming.sh stop` qua SSM trên `i-02b000b3ba4fd8013` (fingraph-mcp) | Cờ `TAT`, producer + kafka-sink `disabled / inactive`, ingest MV 0, lag `fingraph-rt-clickhouse` 0 |
+| Tắt máy portal | `.\scripts\portal.ps1 stop -Profile fingraph-mcp` | `i-0b9643d4fb6b0fcaf` stopped; link CloudFront không phục vụ cho tới khi bật lại |
+| Neptune, lịch gợi ý tuần | không đụng | Neptune `stopped` sẵn; `fingraph-dev-recsys-weekly` `DISABLED` |
+| Máy Kafka | không tắt | Giữ Postgres core banking (nguồn ETL hằng ngày), Grafana, ClickHouse |
+
+Không vào được Grafana tối 12-13 vì lệnh port forward ở mục 11-09 dùng ID máy cũ; máy spot đã bị thay từ 12-10.
+Đã sửa lệnh đó để tra ID theo tag. Mật khẩu `admin` không đổi, kiểm đăng nhập `/api/user` → 200.
+
+**Hạn:** chạy lại `neptune-session.ps1 stop` trước 18-12; bật streaming trước 20-12 (retention topic 7 ngày).
+**Khởi động lại:** [RUNBOOK-KHOI-DONG.md](RUNBOOK-KHOI-DONG.md).
+
 ### Đo độ trễ streaming bằng thời điểm Kafka (12-12), CHỜ apply sau demo
 
 `event_ts` trong ClickHouse là đồng hồ simulator (có thể chạy nhanh hơn giờ thật), nên không đo được độ trễ. Thêm cột
@@ -1810,7 +1827,9 @@ và 14 panel đã chạy qua Grafana 11.3 + plugin `grafana-clickhouse-datasourc
 
 ```powershell
 # Grafana: port forwarding qua SSM -> http://localhost:3000 (admin)
-aws ssm start-session --profile fingraph --target i-0139c6a1ea35c55d0 `
+# Máy là spot, ID đổi mỗi lần thay máy (12-13: i-02b000b3ba4fd8013) -> tra theo tag, đừng chép cứng ID
+$kafka = aws ec2 describe-instances --profile fingraph --filters "Name=tag:Name,Values=fingraph-dev-kafka" "Name=instance-state-name,Values=running" --query "Reservations[0].Instances[0].InstanceId" --output text
+aws ssm start-session --profile fingraph --target $kafka `
   --document-name AWS-StartPortForwardingSession --parameters "portNumber=3000,localPortNumber=3000"
 # Mật khẩu admin (trên máy): sudo cat /data/realtime-secrets/grafana_admin_password
 
