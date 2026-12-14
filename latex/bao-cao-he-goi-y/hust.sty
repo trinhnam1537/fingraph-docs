@@ -1,0 +1,130 @@
+% hust.sty: trình bày báo cáo theo mẫu SoICT (giống báo cáo Nhóm 06, IT4613, 12/2026)
+% Biên dịch bằng XeLaTeX hoặc LuaLaTeX. Bản này được chép giống hệt ở cả hai dự án
+% (bao-cao-he-goi-y/ và do-an-tot-nghiep/) để mỗi thư mục tự đưa lên Overleaf được.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{hust}[2026/12/14 Trinh bay bao cao HUST]
+
+\RequirePackage{iftex}
+\RequireTUTeX % báo lỗi sớm nếu lỡ chạy pdflatex
+
+% ---------- Khổ giấy, lề, giãn dòng ----------
+\RequirePackage[a4paper,left=3.5cm,right=2cm,top=2.5cm,bottom=3cm,headheight=16pt]{geometry}
+\RequirePackage{setspace}
+\setstretch{1.5}
+\RequirePackage{indentfirst}
+\setlength{\parindent}{1cm}
+\setlength{\parskip}{3pt}
+
+% ---------- Ngôn ngữ, font ----------
+\RequirePackage{babel}
+\babelprovide[import,main]{vietnamese}
+\babelprovide[import]{english}
+\RequirePackage{fontspec}
+\RequirePackage{unicode-math}
+\IfFontExistsTF{Times New Roman}
+  {\setmainfont{Times New Roman}}
+  {\setmainfont{TeX Gyre Termes}}
+\setmathfont{TeX Gyre Termes Math}
+\setmonofont[Scale=MatchLowercase]{TeX Gyre Cursor}
+
+\setlocalecaption{vietnamese}{contents}{MỤC LỤC}
+\setlocalecaption{vietnamese}{listfigure}{DANH MỤC HÌNH VẼ}
+\setlocalecaption{vietnamese}{listtable}{DANH MỤC BẢNG BIỂU}
+\setlocalecaption{vietnamese}{figure}{Hình}
+\setlocalecaption{vietnamese}{table}{Bảng}
+\setlocalecaption{vietnamese}{chapter}{Chương}
+\setlocalecaption{vietnamese}{appendix}{Phụ lục}
+
+% ---------- Gói thường dùng ----------
+\RequirePackage{xcolor}
+\RequirePackage{graphicx}
+\graphicspath{{figures/}}
+\RequirePackage{booktabs,array,tabularx,longtable,multirow}
+\RequirePackage{amsmath}
+\RequirePackage[shortlabels]{enumitem}
+\setlist{itemsep=2pt,topsep=4pt,parsep=0pt}
+\RequirePackage[labelsep=colon,font=normalsize,skip=6pt]{caption}
+\RequirePackage{siunitx}
+\sisetup{output-decimal-marker={,},group-separator={.},group-minimum-digits=4}
+\RequirePackage{listings}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,
+  frame=single,framerule=0.4pt,showstringspaces=false}
+\RequirePackage{csquotes}
+\RequirePackage[backend=biber,style=numeric,sorting=none]{biblatex}
+\setcounter{biburlnumpenalty}{9000}  % cho phép ngắt dòng trong URL dài
+\setcounter{biburllcpenalty}{7000}
+\setcounter{biburlucpenalty}{8000}
+\appto{\bibsetup}{\sloppy}
+
+% ---------- Tiêu đề chương, mục ----------
+\RequirePackage{titlesec}
+\titleformat{\chapter}[block]{\centering\bfseries\large}{CHƯƠNG \thechapter.}{0.5em}{}
+\titleformat{name=\chapter,numberless}[block]{\centering\bfseries\large}{}{0pt}{}
+\titlespacing*{\chapter}{0pt}{0.5cm}{1.2cm}
+\titleformat{\section}{\bfseries\normalsize}{\thesection}{1.2em}{}
+\titleformat{\subsection}{\bfseries\normalsize}{\thesubsection}{1.2em}{}
+\titleformat{\subsubsection}{\bfseries\itshape\normalsize}{\thesubsubsection}{1.2em}{}
+\titlespacing*{\section}{0pt}{12pt}{6pt}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+\titlespacing*{\subsubsection}{0pt}{8pt}{4pt}
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{2}
+
+% ---------- Mục lục, danh mục hình và bảng ----------
+\RequirePackage[titles]{tocloft}
+\renewcommand{\cftchapfont}{\bfseries}
+\renewcommand{\cftchappagefont}{\bfseries}
+\renewcommand{\cftchappresnum}{CHƯƠNG }
+\renewcommand{\cftchapaftersnum}{.}
+\setlength{\cftchapnumwidth}{6.6em}
+\renewcommand{\cftchapleader}{\cftdotfill{\cftdotsep}}
+\setlength{\cftbeforechapskip}{10pt}
+\setlength{\cftsecindent}{0pt}
+\setlength{\cftsecnumwidth}{2.6em}
+\setlength{\cftsubsecindent}{2.6em}
+\setlength{\cftsubsecnumwidth}{3.4em}
+\renewcommand{\cftfigpresnum}{Hình }
+\setlength{\cftfigindent}{0pt}
+\setlength{\cftfignumwidth}{5.2em}
+\renewcommand{\cfttabpresnum}{Bảng }
+\setlength{\cfttabindent}{0pt}
+\setlength{\cfttabnumwidth}{5.2em}
+
+% ---------- Header, footer ----------
+\RequirePackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\footnotesize\leftmark}
+\fancyfoot[R]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[R]{\thepage}\renewcommand{\headrulewidth}{0pt}}
+\renewcommand{\chaptermark}[1]{\markboth{CHƯƠNG \thechapter.\ #1}{}}
+
+% Chương không đánh số ở phần mở đầu (LỜI CẢM ƠN, TÓM TẮT...): không vào mục lục
+\newcommand{\phanmodau}[1]{\chapter*{#1}\markboth{#1}{}}
+
+% Danh mục thuật ngữ và từ viết tắt: bảng 2 cột, tự sang trang
+\newenvironment{thuatngu}
+  {\chapter*{DANH MỤC THUẬT NGỮ VÀ TỪ VIẾT TẮT}\markboth{THUẬT NGỮ VÀ TỪ VIẾT TẮT}{}%
+   \begin{singlespace}
+   \begin{longtable}{@{}p{3.2cm}p{\dimexpr\linewidth-3.2cm-2\tabcolsep\relax}@{}}
+   \toprule Thuật ngữ & Ý nghĩa\\ \midrule \endhead
+   \bottomrule \endlastfoot}
+  {\end{longtable}\end{singlespace}}
+
+% ---------- Liên kết, tham chiếu chéo ----------
+\RequirePackage[hidelinks,bookmarksnumbered]{hyperref}
+\RequirePackage[nameinlink,noabbrev]{cleveref}
+\crefname{chapter}{Chương}{Chương}\Crefname{chapter}{Chương}{Chương}
+\crefname{section}{Mục}{Mục}\Crefname{section}{Mục}{Mục}
+\crefname{subsection}{Mục}{Mục}\Crefname{subsection}{Mục}{Mục}
+\crefname{figure}{Hình}{Hình}\Crefname{figure}{Hình}{Hình}
+\crefname{table}{Bảng}{Bảng}\Crefname{table}{Bảng}{Bảng}
+\crefname{equation}{công thức}{công thức}\Crefname{equation}{Công thức}{Công thức}
+
+% ---------- Ghi chú khi viết nháp ----------
+% \todo{...} in chữ đỏ. Bản nộp: bỏ comment dòng \nhapfalse trong main.tex để ẩn hết.
+\newif\ifnhap \nhaptrue
+\newcommand{\todo}[1]{\ifnhap{\color{red}\small[\textbf{TODO:} #1]}\fi}
+
+\endinput

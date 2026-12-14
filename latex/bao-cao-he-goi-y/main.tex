@@ -1,0 +1,44 @@
+% Báo cáo cuối kỳ môn Hệ gợi ý (IT4613). Build: latexmk (xem .latexmkrc), ra build/main.pdf
+\documentclass[a4paper,oneside]{report}
+\usepackage[fontsize=13pt]{scrextend}
+\usepackage{hust}
+\addbibresource{refs.bib}
+
+% ---------- Thông tin bìa: sửa ở đây ----------
+\newcommand{\tenSV}{Trịnh Hải Nam}
+\newcommand{\mssv}{20225054}        % TODO kiểm lại MSSV
+\newcommand{\tenHP}{Hệ gợi ý}
+\newcommand{\maHP}{IT4613}
+\newcommand{\maLop}{172917}         % TODO kiểm lại mã lớp
+\newcommand{\gvhd}{PGS.TS. Nguyễn Thị Kim Anh}
+\newcommand{\tenDeTai}{Gợi ý sản phẩm tài chính cho khách hàng ngân hàng:\\
+  đánh đổi giữa độ chính xác xếp hạng, xác suất hiệu chỉnh\\
+  và tri thức đồ thị}
+\newcommand{\noiThoiGian}{HÀ NỘI, 12/2026}
+
+\hypersetup{pdftitle={Báo cáo cuối kỳ IT4613 - Gợi ý sản phẩm tài chính},pdfauthor={Trịnh Hải Nam}}
+
+% \nhapfalse   % bỏ comment khi xuất bản nộp: ẩn mọi \todo{}
+
+\begin{document}
+\pagenumbering{roman}
+\input{front/bia}
+\input{front/loi-cam-on}
+\input{front/tom-tat}
+\input{front/phan-cong}
+\tableofcontents
+\listoffigures
+\listoftables
+\input{front/thuat-ngu}
+
+\clearpage
+\pagenumbering{arabic}
+\input{chapters/c1-gioi-thieu}
+\input{chapters/c2-du-lieu-yeu-cau}
+\input{chapters/c3-ly-thuyet}
+\input{chapters/c4-thiet-ke-danh-gia}
+\input{chapters/c5-dong-gop}
+\input{chapters/c6-ket-luan}
+
+\printbibliography[heading=bibintoc,title={TÀI LIỆU THAM KHẢO}]
+\end{document}

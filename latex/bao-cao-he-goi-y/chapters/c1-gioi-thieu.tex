@@ -1,0 +1,41 @@
+\chapter{GIỚI THIỆU ĐỀ TÀI}\label{ch:gioi-thieu}
+% Viết sau chương 2, 4, 5 (xem PLAN.md). Dài khoảng 3-4 trang.
+
+\section{Đặt vấn đề}
+% Ý chính:
+%  - Ngân hàng có ít sản phẩm (hàng chục) nhưng rất nhiều khách; bài toán NBO: chào sản phẩm gì, cho ai.
+%  - Khác gợi ý phim/game: mua mới rất hiếm (3-5% khách/tháng thêm sản phẩm), phần lớn là mở lại sản phẩm cũ.
+%  - Ngân hàng cần XÁC SUẤT mua (chọn khách cho chiến dịch, tính giá trị kỳ vọng), không chỉ thứ hạng.
+%  - Muốn giải thích được gợi ý và tôn trọng điều kiện được mua (luật đủ điều kiện) -> tri thức đồ thị.
+% Nguồn: etl/RECSYS-SANTANDER.md §1, etl/RECSYS-V2.md §1, §12
+\todo{Viết đặt vấn đề.}
+
+\section{Mục tiêu và phạm vi đề tài}
+% Phạm vi: Santander (Kaggle 2016, tháng 2015-01 -> 2016-05) + core banking (Berka dời năm + simulator);
+% đánh giá offline trên tháng test 2016-05; online chỉ ở mức MÔ PHỎNG; sản phẩm là Reco API + portal.
+\todo{Viết mục tiêu, phạm vi.}
+
+\begin{table}[htbp]
+  \centering
+  \begin{tabularx}{\linewidth}{@{}l X >{\raggedright\arraybackslash}p{4.4cm}@{}}
+    \toprule
+    Mã & Câu hỏi & Dữ liệu, mô hình chính \\
+    \midrule
+    RQ1 & Mô hình đa nhiệm cho xác suất mua đã hiệu chỉnh phải đánh đổi bao nhiêu độ chính xác xếp hạng
+          so với cách làm phổ biến (softmax chỉ trên dòng có mua)? & Santander; v2 so với softmax kiểu Kaggle (\texttt{\small kaggle\_\allowbreak multiclass}) \\
+    RQ2 & Tri thức đồ thị (đặc trưng đồ thị, KG embedding, luật đủ điều kiện) có giúp gợi ý
+          và giải thích gợi ý không? & Core banking; ablation đồ thị \\
+    RQ3 & Ngoài độ chính xác, gợi ý mang lại gì khi đưa vào dùng: nhắm khách, giá trị kinh doanh,
+          công bằng, đánh giá online? & Cả hai miền; mô phỏng online \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Câu hỏi nghiên cứu.}\label{tab:rq}
+\end{table}
+
+\section{Định hướng giải pháp}
+% Bảng các mô hình và cách tiếp cận (giống Bảng 1.2 của mẫu): popularity, repeat,
+% kaggle_multiclass, v2 LightGBM dạng dài + isotonic, đặc trưng KG. Đóng góp (i)-(iv).
+\todo{Viết định hướng giải pháp, bảng mô hình, các đóng góp.}
+
+\section{Bố cục báo cáo}
+\todo{Tóm tắt nội dung chương 2-6 (viết sau cùng).}

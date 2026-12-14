@@ -1,0 +1,57 @@
+\chapter{THIẾT KẾ, TRIỂN KHAI VÀ ĐÁNH GIÁ HỆ THỐNG}\label{ch:thiet-ke}
+
+\section{Kiến trúc tổng quan}
+% Nguồn: etl/RECSYS-V2.md §2, §14.2
+% Lakehouse (silver) -> bảng đặc trưng -> huấn luyện + hiệu chỉnh -> registry -> Reco API (Lambda + DynamoDB)
+% -> portal RM; sự kiện phản hồi đổ ngược lên lake. Hình: sơ đồ kiến trúc.
+\todo{Hình kiến trúc; bảng các module mã nguồn.}
+
+\section{Cài đặt mô hình}
+% Nguồn: etl/RECSYS-SANTANDER.md §4; bao-cao/recsys/v2/reports/corebank/compare.md
+\subsection{Các mô hình đối chứng}
+% popularity, repeat, kaggle_multiclass (mốc chính).
+\todo{Viết.}
+\subsection{Mô hình v2: LightGBM đa nhiệm dạng dài}
+% Đặc trưng: hồ sơ khách, 24 sản phẩm đang giữ, lịch sử 6 tháng của sản phẩm đang xét.
+% Giới tính không vào mô hình; không dùng tháng dương lịch.
+\todo{Viết.}
+\subsection{So sánh với các họ thuật toán gợi ý chuẩn trên core banking}
+% compare.md: các họ CF / MF / ... so với v2.
+\todo{Viết.}
+
+\section{Giao thức đánh giá}
+\todo{Độ đo, quy tắc chống rò rỉ, thiết lập thí nghiệm.}
+
+\section{Kết quả chính}\label{sec:ket-qua}
+% Nguồn: etl/RECSYS-SANTANDER.md §6.2; santander/offline.md §1, §1a. Mô hình v2-20261210-2201.
+\begin{table}[htbp]
+  \centering
+  \begin{tabular}{@{}l S[table-format=1.3] S[table-format=1.3] S[table-format=1.3] S[table-format=1.4]@{}}
+    \toprule
+    Mô hình & {Hit@1} & {MAP@3} & {MAP@7} & {MAP@7 (mọi khách)} \\
+    \midrule
+    \texttt{kaggle\_multiclass} & \bfseries 0.821 & \bfseries 0.864 & \bfseries 0.884 & \bfseries 0.0270 \\
+    v2 (đang dùng)              & 0.813 & 0.858 & 0.878 & 0.0268 \\
+    \texttt{repeat}             & 0.708 & 0.763 & 0.794 & 0.0242 \\
+    \texttt{popularity}         & 0.450 & 0.595 & 0.647 & 0.0198 \\
+    Ngẫu nhiên                  & 0.065 & 0.095 & {--}  & {--} \\
+    \bottomrule
+  \end{tabular}
+  \caption{Kết quả xếp hạng trên tập kiểm thử Santander (tháng nhãn 2016-05, 5.644 khách có thêm sản phẩm). In đậm: tốt nhất mỗi cột.}
+  \label{tab:ket-qua-santander}
+\end{table}
+\todo{Nhận xét \cref{tab:ket-qua-santander}; MAP@7 không so trực tiếp được với bảng Kaggle (khác tháng chấm).}
+
+\section{Xây dựng ứng dụng minh họa}
+% Nguồn: etl/RECSYS-V2.md §7, §12.2, §14.2; etl/SAN-PHAM-CUOI.md
+\subsection{Reco API}
+\todo{Endpoint, độ trễ.}
+\subsection{Portal cho chuyên viên quan hệ khách hàng}
+\todo{Ảnh chụp màn hình: top sản phẩm + lý do gợi ý; chọn khách cho chiến dịch.}
+
+\section{Kiểm thử}
+% Nguồn: etl/RECSYS-V2.md §8.5; etl/KIEM-THU-APP.md
+\todo{Viết.}
+
+\section{Kết chương}
+\todo{Tóm tắt chương.}

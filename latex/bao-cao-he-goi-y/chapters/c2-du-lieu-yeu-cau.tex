@@ -1,0 +1,45 @@
+\chapter{KHẢO SÁT DỮ LIỆU VÀ PHÂN TÍCH YÊU CẦU}\label{ch:du-lieu}
+
+\section{Bộ dữ liệu Santander}\label{sec:santander}
+% Nguồn: bao-cao/recsys/v2/reports/santander/data.md; etl/RECSYS-SANTANDER.md §6.1
+%  - 13.647.309 dòng, 17 tháng (2015-01 -> 2016-05), 24 cột sản phẩm; không trùng khoá, không sai kiểu.
+%  - Thiếu đáng kể duy nhất: thu nhập (20,5%).
+%  - Số khách nhảy từ 632 nghìn lên 830 nghìn ở 7-2015: thay đổi của nguồn, không phải tăng trưởng.
+% Bảng: quy mô và chất lượng. Hình: số khách và tỉ lệ khách thêm sản phẩm theo tháng.
+Bộ dữ liệu \emph{Santander Product Recommendation}~\cite{santander2016kaggle} ghi lại, theo từng tháng,
+hồ sơ khách hàng và các sản phẩm khách đang giữ ở ngân hàng Santander.
+\todo{Bảng quy mô; hình theo tháng (scripts/ve\_hinh.py).}
+
+\section{Bộ dữ liệu core banking}\label{sec:corebank}
+% Nguồn: etl/RECSYS-V2.md §1, §12.1; etl/RECSYS-SANTANDER.md §1 (bảng các miền)
+%  - Berka (PKDD'99) dời năm về hiện tại + simulator sinh hành vi ở tháng live; 4 sản phẩm (vay, 3 loại thẻ).
+%  - Có đồ thị tri thức (ontology fin:), nên dùng cho RQ2. Nói rõ phần nào là mô phỏng.
+Miền core banking dựa trên bộ dữ liệu ngân hàng Berka~\cite{berka1999pkdd}.
+\todo{Mô tả miền core banking.}
+
+\section{Đặc điểm hành vi mua sản phẩm}
+% data.md "Theo sản phẩm": 5 sản phẩm recibo, nom_pens, nomina, tjcr, cco chiếm 80% lượt thêm;
+% ahor, aval chỉ 2 và 4 lượt -> bỏ; mua mới hiếm 3-5%/tháng; phần lớn là mở lại (own_since 41% gain).
+% Hình: phân bố lượt thêm theo sản phẩm (long tail).
+\todo{Phân tích phân bố, long tail sản phẩm.}
+
+\section{Phân tích yêu cầu}
+\subsection{Yêu cầu chức năng}
+% RM xem top sản phẩm + lý do cho một khách; chọn khách cho chiến dịch một sản phẩm; Reco API.
+\todo{Bảng chức năng (giống Bảng 2.1 mẫu).}
+\subsection{Yêu cầu đối với quy trình đánh giá}
+% Chia theo thời gian, không rò rỉ; chọn cấu hình trên validation, test chấm một lần; có đối chứng; CI.
+\todo{Viết.}
+\subsection{Yêu cầu phi chức năng}
+% Độ trễ API, chi phí, giải thích được, không dùng giới tính làm đặc trưng.
+\todo{Viết.}
+
+\section{Tiền xử lý và chia dữ liệu}\label{sec:tien-xu-ly}
+% Nguồn: etl/RECSYS-SANTANDER.md §3.1-3.3
+%  - Silver: lỗi của nguồn và cách xử lý.
+%  - Nhãn "thêm sản phẩm" = có ở tháng t, không có ở t-1; lịch sử 6 tháng.
+%  - Chia theo thời gian; test = tháng nhãn 2016-05: 184.885 khách, 5.644 khách có thêm sản phẩm.
+\todo{Bảng chia tập train / validation / test.}
+
+\section{Kết chương}
+\todo{Tóm tắt chương.}
