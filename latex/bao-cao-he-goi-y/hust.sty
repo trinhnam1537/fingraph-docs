@@ -50,7 +50,12 @@
 \lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,
   frame=single,framerule=0.4pt,showstringspaces=false}
 \RequirePackage{csquotes}
+\DeclareQuoteAlias{english}{vietnamese} % dấu ngoặc kép “...” cho tiếng Việt
+% biblatex chưa có vietnamese.lbx: dùng chuỗi tiếng Anh ("In:", "ed. by") cho danh mục tài liệu
 \RequirePackage[backend=biber,style=numeric,sorting=none]{biblatex}
+% biblatex chưa có vietnamese.lbx: danh mục tài liệu dùng chuỗi tiếng Anh ("In:", "et al.")
+\DeclareLanguageMapping{vietnamese}{english}
+\urlstyle{same}
 \setcounter{biburlnumpenalty}{9000}  % cho phép ngắt dòng trong URL dài
 \setcounter{biburllcpenalty}{7000}
 \setcounter{biburlucpenalty}{8000}

@@ -1,4 +1,4 @@
-# Kế hoạch viết: báo cáo cuối kỳ IT4613 Hệ gợi ý
+﻿# Kế hoạch viết: báo cáo cuối kỳ IT4613 Hệ gợi ý
 
 Đề tài: *Gợi ý sản phẩm tài chính cho khách hàng ngân hàng: đánh đổi giữa độ chính xác xếp hạng, xác suất hiệu chỉnh và tri thức đồ thị*.
 Bố cục và trình bày theo báo cáo Nhóm 06 (`172917_Nhom06.pdf`). Một người làm (Trịnh Hải Nam).
@@ -20,10 +20,10 @@ Bố cục và trình bày theo báo cáo Nhóm 06 (`172917_Nhom06.pdf`). Một 
 | Mục | Ý chính | Nguồn | Số liệu / hình cần | TT |
 |---|---|---|---|---|
 | **Ch.1 Giới thiệu** | | | | |
-| 1.1 Đặt vấn đề | NBO ngân hàng: ít sản phẩm, nhiều khách, mua mới hiếm; cần xác suất; cần giải thích | `etl/RECSYS-SANTANDER.md` §1, `etl/RECSYS-V2.md` §1, §12 | 3–5% khách/tháng thêm sản phẩm | ⬜ |
+| 1.1 Đặt vấn đề | NBO ngân hàng: ít sản phẩm, nhiều khách, mua mới hiếm; cần xác suất; cần giải thích | `etl/RECSYS-SANTANDER.md` §1, `etl/RECSYS-V2.md` §1, §12 | 3–5% khách/tháng thêm sản phẩm | 🟨 |
 | 1.2 Mục tiêu, phạm vi | 2 miền, offline + online mô phỏng, Reco API + portal | như trên | Bảng 1.1 RQ (đã có khung) | 🟨 |
-| 1.3 Định hướng giải pháp | Bảng mô hình và cách tiếp cận; 4 đóng góp | `RECSYS-SANTANDER.md` §4 | Bảng 1.2 mô hình | ⬜ |
-| 1.4 Bố cục | | | | ⬜ |
+| 1.3 Định hướng giải pháp | Bảng mô hình và cách tiếp cận; 4 đóng góp | `RECSYS-SANTANDER.md` §4 | Bảng 1.2 mô hình | 🟨 |
+| 1.4 Bố cục | | | | 🟨 |
 | **Ch.2 Dữ liệu, yêu cầu** | | | | |
 | 2.1 Santander | Quy mô, chất lượng, mức nhảy số khách ở 7-2015 | `bao-cao/recsys/v2/reports/santander/data.md` §Theo tháng, §Giá trị thiếu; `RECSYS-SANTANDER.md` §6.1 | Bảng quy mô; **Hình 2.1** số khách và tỉ lệ thêm theo tháng | ⬜ |
 | 2.2 Core banking | Berka dời năm + simulator, 4 sản phẩm, có KG; phần nào là mô phỏng | `RECSYS-V2.md` §1, §12.1 | Bảng so sánh 2 miền | ⬜ |

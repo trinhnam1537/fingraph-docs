@@ -1,19 +1,53 @@
 \chapter{GIỚI THIỆU ĐỀ TÀI}\label{ch:gioi-thieu}
-% Viết sau chương 2, 4, 5 (xem PLAN.md). Dài khoảng 3-4 trang.
+% Nguồn: etl/RECSYS-SANTANDER.md §1, §4, §6; etl/RECSYS-V2.md §1, §12-14;
+%        bao-cao/recsys/v2/reports/santander/{offline,online_sim}.md; .../corebank/{compare,kge,explain_eval}.md
 
-\section{Đặt vấn đề}
-% Ý chính:
-%  - Ngân hàng có ít sản phẩm (hàng chục) nhưng rất nhiều khách; bài toán NBO: chào sản phẩm gì, cho ai.
-%  - Khác gợi ý phim/game: mua mới rất hiếm (3-5% khách/tháng thêm sản phẩm), phần lớn là mở lại sản phẩm cũ.
-%  - Ngân hàng cần XÁC SUẤT mua (chọn khách cho chiến dịch, tính giá trị kỳ vọng), không chỉ thứ hạng.
-%  - Muốn giải thích được gợi ý và tôn trọng điều kiện được mua (luật đủ điều kiện) -> tri thức đồ thị.
-% Nguồn: etl/RECSYS-SANTANDER.md §1, etl/RECSYS-V2.md §1, §12
-\todo{Viết đặt vấn đề.}
+\section{Đặt vấn đề}\label{sec:dat-van-de}
 
-\section{Mục tiêu và phạm vi đề tài}
-% Phạm vi: Santander (Kaggle 2016, tháng 2015-01 -> 2016-05) + core banking (Berka dời năm + simulator);
-% đánh giá offline trên tháng test 2016-05; online chỉ ở mức MÔ PHỎNG; sản phẩm là Reco API + portal.
-\todo{Viết mục tiêu, phạm vi.}
+Một ngân hàng bán lẻ có hàng chục sản phẩm: tài khoản thanh toán, thẻ tín dụng, tiền gửi, khoản vay,
+bảo hiểm, quỹ đầu tư. Mỗi khách hàng chỉ giữ một vài sản phẩm trong số đó. Bài toán \emph{next-best-offer}
+(NBO) đặt ra câu hỏi: nên chào sản phẩm nào cho khách nào, vào lúc nào. Chào đúng giúp khách dùng được
+dịch vụ phù hợp và giúp ngân hàng tăng doanh thu trên mỗi khách. Chào sai vừa tốn chi phí liên hệ, vừa
+làm phiền khách và làm giảm hiệu quả của các lần chào sau. Hệ gợi ý là công cụ tự nhiên cho bài toán này:
+dựa trên dấu vết hành vi, hệ thống đề xuất những sản phẩm phù hợp với nhu cầu của từng người~\cite{ricci2022handbook}.
+
+Tuy nhiên, gợi ý sản phẩm ngân hàng khác nhiều so với gợi ý phim, nhạc hay trò chơi. Thứ nhất, danh mục
+rất nhỏ trong khi số khách rất lớn. Bộ dữ liệu \emph{Santander Product Recommendation}~\cite{santander2016kaggle}
+có 24 sản phẩm nhưng khoảng 930 nghìn khách ở tháng cuối. Miền core banking xây từ dữ liệu ngân hàng
+Berka~\cite{berka1999pkdd} chỉ có 4 sản phẩm được chào. Với danh mục nhỏ như vậy, tín hiệu ``khách
+giống nhau thì thích sản phẩm giống nhau'' mà lọc cộng tác dựa vào trở nên rất nghèo. Thứ hai, việc mua
+mới rất hiếm: mỗi tháng chỉ khoảng 3\% đến 5\% khách Santander thêm một sản phẩm, và năm sản phẩm
+chiếm tới 80\% số lượt thêm. Thứ ba, phần lớn lượt ``mua'' thực chất là mở lại một sản phẩm khách từng
+giữ. Một luật đơn giản là gợi ý lại sản phẩm cũ đã đúng ở vị trí đầu với 71\% khách có mua, nên một mô
+hình có điểm cao chưa chắc đã giỏi phát hiện nhu cầu mới.
+
+Khó khăn tiếp theo nằm ở cách ngân hàng dùng kết quả gợi ý. Ngoài danh sách sản phẩm xếp hạng cho từng
+khách, bộ phận kinh doanh còn chạy chiến dịch cho từng sản phẩm. Muốn chọn những khách đáng liên hệ và
+so lợi ích kỳ vọng với chi phí liên hệ, họ cần \emph{xác suất mua} có thể tin được. Các lời giải đứng đầu
+bảng xếp hạng của cuộc thi Santander thường huấn luyện một bộ phân loại softmax chỉ trên những dòng có
+mua. Cách này cho thứ hạng tốt nhưng chỉ trả lời câu hỏi ``nếu khách mua thì sẽ mua gì'', còn điểm số của
+nó không phải xác suất khách mua. Vì vậy câu hỏi đặt ra là: muốn có xác suất dùng được thì phải trả giá
+bao nhiêu độ chính xác xếp hạng.
+
+Ngân hàng còn là ngành có yêu cầu cao về giải thích và tuân thủ. Một lời gợi ý cần đi kèm lý do mà
+chuyên viên quan hệ khách hàng (RM) đọc hiểu được và nói lại được với khách. Lý do đó không được dựa trên
+những thuộc tính nhạy cảm như giới tính hay tuổi. Ngoài ra, nhiều sản phẩm có điều kiện mua rõ ràng, ví
+dụ hạn mức số dư hoặc độ tuổi. Những tri thức này có thể biểu diễn trong một ontology và một đồ thị tri
+thức (KG). Câu hỏi đặt ra là tri thức đồ thị giúp được gì: tăng độ chính xác, hỗ trợ khách mới chưa có
+lịch sử, hay chỉ giúp giải thích.
+
+Cuối cùng là bài toán đánh giá. Các độ đo offline trên dữ liệu lịch sử không cho biết gợi ý có thực sự
+làm khách mua nhiều hơn hay không. Thử nghiệm A/B trực tuyến trả lời được câu hỏi đó~\cite{kohavi2020trustworthy},
+nhưng đòi hỏi người dùng thật ở quy mô lớn, điều mà một đề tài môn học không có. Vì vậy cần một cách
+kiểm chứng phương pháp đánh giá online trước khi có người dùng thật.
+
+\section{Mục tiêu và phạm vi đề tài}\label{sec:muc-tieu}
+
+Từ các khó khăn trên, đề tài đặt ra câu hỏi xuyên suốt: \emph{ngoài độ chính xác xếp hạng, một hệ gợi ý
+sản phẩm ngân hàng cần những gì để dùng được trong thực tế, và mỗi thứ đó tốn bao nhiêu độ chính xác?}
+Mục tiêu không phải đạt điểm cao nhất trên bảng xếp hạng. Mục tiêu là đo được những đánh đổi đó trên dữ
+liệu thật, có khoảng tin cậy, và nói rõ chỗ nào chưa kết luận được. Câu hỏi xuyên suốt được cụ thể hóa
+thành ba câu hỏi nghiên cứu trong \cref{tab:rq}.
 
 \begin{table}[htbp]
   \centering
@@ -32,10 +66,94 @@
   \caption{Câu hỏi nghiên cứu.}\label{tab:rq}
 \end{table}
 
-\section{Định hướng giải pháp}
-% Bảng các mô hình và cách tiếp cận (giống Bảng 1.2 của mẫu): popularity, repeat,
-% kaggle_multiclass, v2 LightGBM dạng dài + isotonic, đặc trưng KG. Đóng góp (i)-(iv).
-\todo{Viết định hướng giải pháp, bảng mô hình, các đóng góp.}
+Về phạm vi, đề tài dùng hai miền dữ liệu với vai trò khác nhau:
+\begin{itemize}
+  \item \textbf{Santander} (17 tháng, từ 01/2015 đến 05/2016) là bộ dữ liệu chuẩn công khai, lớn, có tên
+        sản phẩm. Đề tài gợi ý 22 trong 24 sản phẩm, bỏ hai sản phẩm gần như không có lượt thêm mới, và
+        dùng bộ này để trả lời RQ1 và một phần RQ3.
+  \item \textbf{Core banking} gồm dữ liệu Berka được dời mốc thời gian về hiện tại, cộng thêm một bộ mô
+        phỏng sinh hành vi cho các tháng mới. Miền này có KG và luật đủ điều kiện trong ontology, nên được
+        dùng cho RQ2 và cho phần vòng phản hồi của RQ3. Một phần hành vi ở đây là dữ liệu mô phỏng, và báo
+        cáo sẽ nói rõ điều này ở mỗi kết quả liên quan.
+\end{itemize}
 
-\section{Bố cục báo cáo}
-\todo{Tóm tắt nội dung chương 2-6 (viết sau cùng).}
+Đánh giá chính là đánh giá offline, chia dữ liệu theo thời gian. Mọi kết quả online trong báo cáo đều là
+\emph{mô phỏng}, dùng để kiểm chứng phương pháp thử nghiệm chứ không phải kết quả kinh doanh. Sản phẩm đi
+kèm là một API gợi ý (Reco API) và giao diện portal cho RM, chạy trên hạ tầng đám mây AWS của nền tảng dữ
+liệu ngân hàng mà đề tài dựa vào. Giá trị sản phẩm và chi phí liên hệ dùng trong các tính toán kinh doanh
+là giả định, chỉ dùng để so sánh các chính sách với nhau.
+
+\section{Định hướng giải pháp}\label{sec:dinh-huong}
+
+Đề tài phát biểu bài toán như sau: với mỗi khách ở tháng $t$, ước lượng xác suất khách thêm từng sản phẩm
+đủ điều kiện ở tháng $t+1$. Từ các xác suất này, hệ thống tạo hai loại đầu ra. Loại thứ nhất là danh sách
+top-$K$ sản phẩm cho từng khách, phục vụ RM. Loại thứ hai là danh sách khách xếp theo xác suất cho từng
+sản phẩm, phục vụ chiến dịch. Các mô hình được chọn để đại diện cho các cách tiếp cận gợi ý chính
+(\cref{tab:mo-hinh}). Mỗi mô hình có một vai trò riêng trong thí nghiệm.
+
+\begin{table}[htbp]
+  \centering
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}p{4.4cm} X@{}}
+    \toprule
+    Cách tiếp cận & Mô hình & Vai trò \\
+    \midrule
+    Không cá nhân hóa & Độ phổ biến (\texttt{\small popularity}) & Ngưỡng sàn mà mọi mô hình phải vượt \\
+    Luật nghiệp vụ & Gợi ý lại sản phẩm từng giữ (\texttt{\small repeat}) & Đối chứng mạnh, đo phần ``mở lại'' \\
+    Học có giám sát & Softmax trên dòng có mua (\texttt{\small kaggle\_\allowbreak multiclass}) & Mốc so sánh chính cho RQ1 \\
+    Học có giám sát & \textbf{v2}: LightGBM đa nhiệm dạng dài~\cite{ke2017lightgbm} + hiệu chỉnh isotonic~\cite{zadrozny2002transforming} & Mô hình chính, đang phục vụ \\
+    Lọc cộng tác & ItemKNN, EASE, ALS, LightGCN & Đối chứng trên core banking \\
+    Dựa trên tri thức & TransE trên KG~\cite{bordes2013transe}; luật đủ điều kiện kiểm bằng SHACL & RQ2: gợi ý và lý do từ đồ thị \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Các mô hình và cách tiếp cận tương ứng.}\label{tab:mo-hinh}
+\end{table}
+
+Giải pháp gồm một quy trình thống nhất đi từ dữ liệu trên lakehouse tới đánh giá. Mọi mô hình dùng chung
+một bảng đặc trưng và đi qua cùng một bộ đánh giá, nên các con số so sánh được với nhau. Dữ liệu được
+chia theo thời gian, cấu hình được chọn trên tập kiểm định, còn tập kiểm thử chỉ được chấm một lần. Mọi
+chênh lệch quan trọng đều được báo cáo kèm khoảng tin cậy bootstrap. Tầng mô hình chỉ đưa ra xác suất.
+Tầng phục vụ phía sau mới áp luật đủ điều kiện, chính sách liên hệ và sinh lý do gợi ý, nhờ vậy đổi luật
+nghiệp vụ không cần huấn luyện lại mô hình.
+
+Đóng góp của đề tài gồm bốn phần:
+\begin{enumerate}[(i)]
+  \item \textbf{Một quy trình đánh giá tái lập được.} Quy trình gồm chia dữ liệu theo thời gian, đối chứng
+        có cả lời giải phổ biến của cuộc thi Kaggle, khoảng tin cậy cho các chênh lệch, và các nhóm chỉ số
+        ngoài độ chính xác: hiệu chỉnh, nhắm khách, độ phủ, công bằng.
+  \item \textbf{Câu trả lời cho RQ1 trên dữ liệu thật.} Có xác suất hiệu chỉnh tốn 0,0064 MAP@3 so với
+        softmax kiểu Kaggle (khoảng tin cậy 95\% [0,0026; 0,0104]). Đổi lại, sai số hiệu chỉnh ECE dưới
+        0,001 ở cả 22 sản phẩm, và nhóm 1\% khách được xếp cao nhất mua thẻ tín dụng hoặc nhận lương qua
+        tài khoản nhiều gấp khoảng 58--60 lần so với chọn ngẫu nhiên.
+  \item \textbf{Câu trả lời cho RQ2, kể cả phần kết quả âm.} Khi đã có dữ liệu hành vi, đặc trưng KG
+        embedding không cộng thêm gì: MAP@3 giảm từ 0,899 xuống 0,881. Ngược lại, gợi ý thuần từ KG vượt độ
+        phổ biến khoảng 20 điểm Hit@1 (0,549 so với 0,351). Vai trò hợp lý của KG vì vậy là hỗ trợ khách
+        mới và giải thích gợi ý: 99,6\% gợi ý có lý do, và không lý do nào dùng thuộc tính nhạy cảm. Trên
+        danh mục 4 sản phẩm, các mô hình lọc cộng tác thuần đều suy biến về độ phổ biến.
+  \item \textbf{Một phân tích đánh giá online bằng mô phỏng (RQ3).} Thử nghiệm A/B với khoảng 20 nghìn
+        khách không đủ để kết luận ($p = 0{,}31$), vì muốn phát hiện mức tăng 10\% cần khoảng 150 nghìn
+        khách mỗi nhóm. Nếu xem kết quả hằng ngày và dừng sớm, tỉ lệ dương tính giả tăng từ 5\% lên 21\%. Trên
+        vòng phản hồi khép kín với bộ mô phỏng core banking, khoảng tin cậy của tác động ước lượng chứa
+        đúng hệ số thật, nhờ vậy phương pháp đo được kiểm chứng.
+\end{enumerate}
+
+\section{Bố cục báo cáo}\label{sec:bo-cuc}
+
+Phần còn lại của báo cáo được tổ chức như sau.
+
+\Cref{ch:du-lieu} khảo sát hai miền dữ liệu Santander và core banking. Chương này chỉ ra các đặc điểm ảnh
+hưởng tới thiết kế, như mua mới hiếm, phân bố lệch giữa các sản phẩm và tỉ lệ lớn lượt mở lại. Từ đó
+chương phân tích yêu cầu đối với hệ gợi ý và quy trình đánh giá, rồi trình bày cách tiền xử lý và chia dữ
+liệu theo thời gian.
+
+\Cref{ch:ly-thuyet} trình bày nền tảng lý thuyết được dùng: các cách tiếp cận gợi ý, gợi ý như bài toán
+phân loại theo sản phẩm, LightGBM, hiệu chỉnh xác suất, đồ thị tri thức, các độ đo offline, các phương
+pháp đánh giá online và các công nghệ sử dụng.
+
+\Cref{ch:thiet-ke} mô tả kiến trúc hệ thống, cách cài đặt các mô hình, giao thức đánh giá, kết quả chính
+và ứng dụng minh họa gồm Reco API và portal cho RM.
+
+\Cref{ch:dong-gop} trình bày bốn đóng góp chính: đánh đổi giữa xác suất hiệu chỉnh và độ chính xác, nhắm
+khách theo sản phẩm và giá trị kinh doanh, tri thức đồ thị cho gợi ý có giải thích, và đánh giá online
+bằng mô phỏng.
+
+\Cref{ch:ket-luan} tổng kết kết quả, nêu hạn chế và hướng phát triển.
