@@ -39,13 +39,24 @@
 \RequirePackage{xcolor}
 \RequirePackage{graphicx}
 \graphicspath{{figures/}}
+% Biểu đồ vẽ bằng pgfplots từ số liệu trong báo cáo (không cần Python, chạy được trên Overleaf)
+\RequirePackage{pgfplots}
+\pgfplotsset{compat=1.18,
+  /pgf/number format/use comma,
+  /pgf/number format/1000 sep={.},
+  every axis/.append style={font=\small},
+  tick label style={font=\footnotesize}}
+\usetikzlibrary{patterns}
+\definecolor{chinh}{HTML}{2E6DB4}   % màu chính của biểu đồ
+\definecolor{phu}{HTML}{D9822B}     % màu thứ hai
 \RequirePackage{booktabs,array,tabularx,longtable,multirow}
 \RequirePackage{amsmath}
 \RequirePackage[shortlabels]{enumitem}
 \setlist{itemsep=2pt,topsep=4pt,parsep=0pt}
 \RequirePackage[labelsep=colon,font=normalsize,skip=6pt]{caption}
 \RequirePackage{siunitx}
-\sisetup{output-decimal-marker={,},group-separator={.},group-minimum-digits=4}
+\sisetup{output-decimal-marker={,},group-separator={.},group-minimum-digits=4,
+  number-unit-product={}} % viết liền "20,48%" như văn bản tiếng Việt
 \RequirePackage{listings}
 \lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,
   frame=single,framerule=0.4pt,showstringspaces=false}
