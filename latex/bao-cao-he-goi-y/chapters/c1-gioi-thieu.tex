@@ -55,7 +55,7 @@ thành ba câu hỏi nghiên cứu trong \cref{tab:rq}.
     \toprule
     Mã & Câu hỏi & Dữ liệu, mô hình chính \\
     \midrule
-    RQ1 & Mô hình đa nhiệm cho xác suất mua đã hiệu chỉnh phải đánh đổi bao nhiêu độ chính xác xếp hạng
+    RQ1 & Một mô hình cho xác suất mua (đã hiệu chỉnh) của từng cặp khách, sản phẩm phải đánh đổi bao nhiêu độ chính xác xếp hạng
           so với cách làm phổ biến (softmax chỉ trên dòng có mua)? & Santander; v2 so với softmax kiểu Kaggle (\texttt{\small kaggle\_\allowbreak multiclass}) \\
     RQ2 & Tri thức đồ thị (đặc trưng đồ thị, KG embedding, luật đủ điều kiện) có giúp gợi ý
           và giải thích gợi ý không? & Core banking; ablation đồ thị \\
@@ -100,7 +100,7 @@ sản phẩm, phục vụ chiến dịch. Các mô hình được chọn để �
     Không cá nhân hóa & Độ phổ biến (\texttt{\small popularity}) & Ngưỡng sàn mà mọi mô hình phải vượt \\
     Luật nghiệp vụ & Gợi ý lại sản phẩm từng giữ (\texttt{\small repeat}) & Đối chứng mạnh, đo phần ``mở lại'' \\
     Học có giám sát & Softmax trên dòng có mua (\texttt{\small kaggle\_\allowbreak multiclass}) & Mốc so sánh chính cho RQ1 \\
-    Học có giám sát & \textbf{v2}: LightGBM đa nhiệm dạng dài~\cite{ke2017lightgbm} + hiệu chỉnh isotonic~\cite{zadrozny2002transforming} & Mô hình chính, đang phục vụ \\
+    Học có giám sát & \textbf{v2}: LightGBM nhị phân dùng chung trên bảng dài~\cite{ke2017lightgbm} + hiệu chỉnh isotonic~\cite{zadrozny2002transforming} & Mô hình chính, đang phục vụ \\
     Lọc cộng tác & ItemKNN, EASE, ALS, LightGCN & Đối chứng trên core banking \\
     Dựa trên tri thức & TransE trên KG~\cite{bordes2013transe}; luật đủ điều kiện kiểm bằng SHACL & RQ2: gợi ý và lý do từ đồ thị \\
     \bottomrule
