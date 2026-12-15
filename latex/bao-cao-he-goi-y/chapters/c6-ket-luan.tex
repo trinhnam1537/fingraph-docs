@@ -1,12 +1,81 @@
 \chapter{KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN}\label{ch:ket-luan}
 
 \section{Kết luận}
-% Trả lời lần lượt RQ1-RQ3 (\cref{tab:rq}).
-% Hạn chế (RECSYS-SANTANDER.md §6.3, RECSYS-V2.md §10):
-%  - Phần lớn lượt mua là mở lại sản phẩm cũ (repeat đã đạt Hit@1 0,71).
-%  - 9 sản phẩm có dưới 10 lượt thêm trong test (gồm vay cá nhân, vay mua nhà): chưa đánh giá được.
-%  - Chỉ một tháng test; một phần dữ liệu core banking là mô phỏng; online chỉ là mô phỏng.
-\todo{Viết.}
+
+Đề tài xây dựng một hệ gợi ý sản phẩm tài chính trên hai miền dữ liệu: Santander, dữ liệu thật và công khai với 22 sản
+phẩm, và core banking, dữ liệu Berka dời năm kết hợp bộ mô phỏng, có đồ thị tri thức và luật đủ điều kiện. Hệ thống gồm
+mô hình LightGBM trên bảng dài kèm hiệu chỉnh isotonic, tầng phục vụ áp luật và sinh lý do, Reco API trên AWS Lambda và
+ứng dụng web cho nhân viên. Bên cạnh hệ thống là một quy trình đánh giá: chia theo thời gian, tập kiểm thử chấm một lần,
+đối chứng mạnh (\texttt{repeat}, lời giải đa lớp kiểu Kaggle), khoảng tin cậy hoặc nhiều seed, và các nhóm chỉ số ngoài
+độ chính xác. Câu hỏi chung đặt ra ở \cref{ch:gioi-thieu} là ngoài độ chính xác xếp hạng, một hệ gợi ý ngân hàng cần
+gì để dùng được và đánh giá được. Ba câu hỏi nghiên cứu (\cref{tab:rq}) được trả lời như sau.
+
+\paragraph{RQ1: xác suất hiệu chỉnh và độ chính xác.} Mô hình v2 cho xác suất mua của từng cặp (khách, sản phẩm) và thấp
+hơn lời giải đa lớp 0,0064 MAP@3 (khoảng tin cậy 95\% [0,0026; 0,0104]). Chênh lệch có thật nhưng nhỏ, và là giá của cả
+gói gồm cách phát biểu, bộ đặc trưng và tham số; bản thân bước hiệu chỉnh không làm giảm độ chính xác (xếp theo xác suất
+đã hiệu chỉnh: 0,8577, theo điểm thô: 0,8547). Đổi lại, xác suất dùng được ở mức nhóm: ở 8 sản phẩm có từ 100 lượt mua,
+nhóm 1\% khách điểm cao nhất có tỉ lệ mua gấp 39--82 lần chọn ngẫu nhiên, và số người mua kỳ vọng lệch dưới
+\SI{20}{\percent} so với số thật, thường theo chiều thiếu. Với sản phẩm hiếm, isotonic có thể làm xác suất xấu đi.
+
+\paragraph{RQ2: vai trò của đồ thị tri thức.} Khi đã có dữ liệu hành vi, KG không làm gợi ý chính xác hơn: embedding
+TransE cho MAP@3 0,881 $\pm$ 0,019 so với 0,899 $\pm$ 0,001 khi không có, và đặc trưng đếm trên đồ thị cũng không giúp.
+Khi không dùng hành vi, gợi ý thuần từ KG vượt độ phổ biến khoảng 20 điểm phần trăm Hit@1, nhưng vẫn kém mô hình học có
+giám sát 25 điểm. Vai trò đã kiểm chứng được của KG là kiểm soát và giải thích: luật đủ điều kiện khai báo một lần trong
+ontology, phục vụ bằng Python và kiểm bằng SHACL với kết quả khớp \SI{100}{\percent}; KG và ontology cho khoảng
+\SI{37}{\percent} lý do chào và khoảng một phần ba lý do ``vì sao không''. Phần lớn lý do chào còn lại lấy từ SHAP của mô
+hình hành vi. Trên danh mục 4 sản phẩm, các mô hình lọc cộng tác suy biến về độ phổ biến.
+
+\paragraph{RQ3: đánh giá ngoài độ chính xác và đánh giá online.} Các chỉ số ngoài độ chính xác thay đổi kết luận về mô
+hình. Hiệu chỉnh cần đánh giá bằng số kỳ vọng ở nhóm đầu và BSS chứ không bằng ECE. Bỏ thuộc tính nhạy cảm làm MAP@3 giảm
+từ 0,899 xuống 0,832 mà không làm mọi tỉ số công bằng tốt lên. Với đánh giá online, mô phỏng kiểm chứng được các công cụ
+thống kê nhưng không kiểm chứng được mô hình. Mô phỏng cũng chỉ ra rằng A/B cần khoảng \num{151000} khách mỗi nhóm để
+phát hiện mức tăng 10\%, nhìn trộm làm dương tính giả tăng từ 5\% lên 21\%, interleaving mất độ nhạy khi 94\% khách
+không phản hồi, và gộp nhiều tháng trên vòng phản hồi gây lệch. Ước lượng tác động của lời chào ở hạng 1 và 2 có khoảng
+tin cậy chứa hệ số thật của bộ mô phỏng.
+
+\paragraph{Hạn chế.} Các kết luận trên chịu những giới hạn sau.
+\begin{enumerate}
+  \item \textbf{Santander chỉ có một tháng kiểm thử} (nhãn 05/2016). Chưa biết kết quả ổn định thế nào qua các tháng, và
+        hiệu chỉnh đã cho thấy dấu hiệu trôi giữa tháng kiểm định và tháng kiểm thử.
+  \item \textbf{9 sản phẩm có dưới 10 lượt mua ở tập kiểm thử}, gồm vay cá nhân và vay mua nhà. Với các sản phẩm này,
+        lift, hiệu chỉnh và các độ đo theo sản phẩm chưa đánh giá được.
+  \item \textbf{Chưa có đối chứng hai tầng}: xác suất ``có mua'' nhân với phân phối của mô hình đa lớp. Vì vậy chưa biết
+        giá 0,0064 MAP@3 ở RQ1 có bắt buộc phải trả hay không.
+  \item \textbf{Chưa có thí nghiệm khách mới cho KG.} Trường hợp khách chưa có lịch sử giao dịch là nơi gợi ý từ KG có
+        thể có ích nhất, nhưng chưa được kiểm tra.
+  \item \textbf{Đánh giá online và một phần core banking là mô phỏng.} Khách ảo trên Santander phản hồi theo một mô hình
+        phản hồi giả định; lượt mua live trên core banking do hàm mua ẩn của bộ mô phỏng sinh ra. Độ nhạy theo tham số
+        phản hồi mới được phân tích bằng công thức, chưa chạy lại.
+  \item \textbf{Kết quả vòng phản hồi, bandit và OPE là một lần chạy}, chưa có phương sai qua nhiều seed.
+  \item \textbf{Khoảng tin cậy offline trên core banking lấy mẫu lại theo dòng}, trong khi các dòng của cùng một khách
+        không độc lập. Các khoảng này vì vậy là cận dưới của độ bất định thật. Ngoài ra, nhãn nhìn trước 3 tháng lấn qua
+        ranh giới giữa các tập mà đánh giá offline chưa chừa khoảng trống (\cref{sec:corebank}).
+  \item \textbf{Danh sách được chấm khác danh sách khách thấy.} Độ đo offline chấm điểm của mô hình, chưa qua luật,
+        ngưỡng và sắp xếp theo giá trị của tầng phục vụ.
+  \item \textbf{Bước huấn luyện lại bỏ các cặp đã được chào} để tránh thiên lệch phản hồi. Cách này cũng bỏ đúng những
+        khách mà mô hình cho điểm cao, nên dữ liệu huấn luyện lại lệch về phía khách điểm thấp.
+  \item \textbf{Nhiều phiên bản mô hình đã được chấm trên cùng một tập kiểm thử.} Quy tắc ``chấm một lần'' áp cho từng
+        phiên bản, nhưng qua nhiều phiên bản vẫn có rủi ro gián tiếp chọn theo tập kiểm thử.
+\end{enumerate}
 
 \section{Hướng phát triển}
-\todo{Viết.}
+
+Các hướng phát triển đi theo thứ tự hạn chế ở trên, ưu tiên những việc làm thay đổi kết luận.
+
+\begin{enumerate}
+  \item \textbf{Cài đặt đối chứng hai tầng} trên Santander: một LightGBM nhị phân cho xác suất ``có mua'', nhân với phân
+        phối của \texttt{kaggle\_multiclass}. So cả MAP@3 lẫn chất lượng hiệu chỉnh với v2 để trả lời trọn vẹn RQ1.
+  \item \textbf{Đánh giá lăn theo nhiều tháng} trên Santander: lùi mốc kiểm thử về 02, 03, 04/2016 để có phân bố của độ
+        đo thay vì một con số, đồng thời thử hiệu chỉnh lại trên tháng có nhãn gần nhất và gộp hàm hiệu chỉnh cho sản
+        phẩm hiếm.
+  \item \textbf{Chừa khoảng trống 3 tháng giữa các tập core banking} trong đánh giá offline, như bước huấn luyện lại đã
+        làm, và chuyển bootstrap sang lấy mẫu theo khách.
+  \item \textbf{Thí nghiệm khách mới cho KG}: che lịch sử giao dịch của một nhóm khách ở tập kiểm thử, so TransE, độ phổ
+        biến và mô hình chỉ dùng hồ sơ. Kèm theo là chạy ablation với nhiều seed hơn để tách đóng góp của phân cấp lớp.
+  \item \textbf{Lặp các thí nghiệm mô phỏng} (vòng phản hồi, bandit, OPE) qua nhiều seed và nhiều giá trị tham số phản
+        hồi, để có phương sai và độ nhạy thay vì một lần chạy.
+  \item \textbf{Đánh giá danh sách được phục vụ}: chấm danh sách sau luật, ngưỡng và sắp xếp theo giá trị, bên cạnh điểm
+        của mô hình.
+  \item \textbf{Thử nghiệm trên lưu lượng thật}: khi có kênh phân phối thật, chạy A/B với cỡ mẫu tính trước, thời lượng
+        cố định và kiểm tra SRM, dùng đúng các công cụ đã kiểm chứng bằng mô phỏng.
+\end{enumerate}

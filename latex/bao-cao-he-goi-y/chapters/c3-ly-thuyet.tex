@@ -118,8 +118,8 @@ thị là xác suất sau hiệu chỉnh. Lý do cho biết đặc trưng nào �
 \section{Hiệu chỉnh xác suất}\label{sec:hieu-chinh-ly-thuyet}
 
 Một mô hình được gọi là hiệu chỉnh tốt nếu trong những trường hợp nó dự đoán xác suất $p$, tỉ lệ dương thực tế
-đúng bằng $p$: $P(y = 1 \mid \hat{p} = p) = p$. Mô hình cây thường không đạt tính chất này, nhất là sau khi lấy
-mẫu lại và dừng sớm theo một độ đo xếp hạng.
+đúng bằng $p$: $P(y = 1 \mid \hat{p} = p) = p$. GBDT học với log loss thường khá sát tính chất này, nhưng có thể lệch,
+nhất là khi dữ liệu huấn luyện đã lấy mẫu lại và việc dừng sớm theo một độ đo xếp hạng như AP.
 
 \paragraph{Hồi quy isotonic.} Hồi quy isotonic~\cite{zadrozny2002transforming} tìm một hàm không giảm $g$
 ánh xạ điểm $s$ của mô hình về xác suất, bằng cách giải
@@ -133,7 +133,9 @@ thang dễ quá khớp. Hệ thống hiện không đặt ngưỡng số mẫu d
 hằng số cho các sản phẩm này; \cref{sec:hieu-chinh} cho thấy hệ quả.
 
 Hiệu chỉnh isotonic có một tác dụng phụ quan trọng: vì là hàm bậc thang, nó tạo ra nhiều điểm bằng nhau và có thể
-đổi thứ tự giữa các sản phẩm của cùng một khách. Hệ thống vì vậy tách hai vai trò của điểm số. Điểm dùng để
+đổi thứ tự giữa các sản phẩm của cùng một khách. Trong cùng một sản phẩm, nhiều khách cũng có cùng xác suất,
+nên khi chọn nhóm $q$\% đầu cho chiến dịch, ranh giới có thể cắt ngang một bậc; khi đó cần phá hòa bằng điểm
+thô (\cref{sec:nham-khach}). Hệ thống vì vậy tách hai vai trò của điểm số. Điểm dùng để
 \emph{xếp hạng} (thô hoặc đã hiệu chỉnh) được chọn trên tập kiểm định. Xác suất dùng để \emph{hiển thị} và
 \emph{tính giá trị kỳ vọng} luôn là xác suất đã hiệu chỉnh. Bước chọn này cũng là một bước huấn luyện, nên được
 làm theo kiểu cross-fit: chia tập kiểm định theo khách thành hai nửa, học isotonic trên một nửa, chấm trên nửa
@@ -147,8 +149,9 @@ $\hat{p}$, rồi lấy trung bình có trọng số độ lệch giữa xác su�
   \label{eq:ece}
 \end{equation}
 Với nhãn hiếm, nhóm chia theo phân vị đảm bảo mỗi nhóm có đủ mẫu, điều mà nhóm chia đều theo giá trị không làm
-được. Tuy vậy, ECE có cùng thang với tỉ lệ nền: khi chỉ 0,5\% khách mua một sản phẩm, ECE đã nhỏ hơn 0,005 với gần
-như mọi mô hình. Vì vậy đề tài dùng thêm hai chỉ số không phụ thuộc thang. \emph{Điểm kỹ năng Brier}
+được. Tuy vậy, ECE có cùng thang với tỉ lệ nền: vì ECE $\le \bar{p} + \bar{y}$, khi $\bar{p} \approx \bar{y}$ thì
+ECE bị chặn bởi khoảng hai lần tỉ lệ nền. Với sản phẩm chỉ 0,5\% khách mua, ECE không thể vượt khoảng 0,01, dù
+mô hình tốt hay kém. Vì vậy đề tài dùng thêm hai chỉ số không phụ thuộc thang. \emph{Điểm kỹ năng Brier}
 $\mathrm{BSS} = 1 - \mathrm{Brier} / \mathrm{Brier}_0$, với $\mathrm{Brier}_0$ là điểm Brier của dự đoán hằng số
 bằng tỉ lệ nền, dương khi mô hình tốt hơn dự đoán hằng số. \emph{Tỉ số tổng} $\bar{p} / \bar{y}$ so xác suất
 trung bình với tỉ lệ dương thực tế, bằng 1 khi tổng số người mua kỳ vọng khớp thực tế.
@@ -188,7 +191,8 @@ sát.
 
 Khi dùng KG cho dữ liệu theo thời gian, cần tránh rò rỉ: đặc trưng và embedding tại tháng $t$ chỉ được dùng các
 cạnh đã tồn tại trước tháng $t+1$. Đề tài huấn luyện lại TransE theo các lát thời gian 6 tháng, mỗi lát chỉ thấy
-cạnh trước mốc của nó.
+cạnh trước mốc của nó. Mỗi lát khởi tạo từ embedding của lát trước (khởi động ấm) thay vì khởi tạo ngẫu nhiên,
+nên sai lệch của một lát có thể truyền sang các lát sau; đây là một nguồn của độ dao động giữa các seed.
 
 \section{Độ đo đánh giá}\label{sec:do-do}
 

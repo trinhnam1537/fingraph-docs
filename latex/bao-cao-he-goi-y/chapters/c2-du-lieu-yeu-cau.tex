@@ -345,13 +345,20 @@ giai đoạn và tháng kiểm thử thuộc giai đoạn sau. Tập kiểm th�
 
 Miền core banking được chia theo cùng nguyên tắc: huấn luyện trên các tháng trước 07/2021, kiểm định từ
 07/2021 tới 12/2021, kiểm thử từ 01/2022 tới 09/2022. Tập kiểm thử có \num{40310} dòng (khách, tháng),
-trong đó \num{1369} dòng có ít nhất một lượt mua.
+trong đó \num{1369} dòng có ít nhất một lượt mua. Vì nhãn nhìn trước 3 tháng, nhãn của các tháng cuối tập
+huấn luyện (04--06/2021) rơi vào khoảng kiểm định, và nhãn của các tháng cuối tập kiểm định (10--12/2021) rơi
+vào khoảng kiểm thử. Đánh giá offline core banking trong báo cáo \emph{chưa} chừa khoảng trống 3 tháng giữa
+các tập. Đặc trưng không dùng thông tin tương lai, nhưng lượt mua của đầu kỳ kiểm thử đã xuất hiện trong nhãn
+dùng để chọn cấu hình và học hiệu chỉnh, nên các con số core banking có thể lạc quan một chút. Bước huấn luyện
+lại có kiểm soát (\cref{sec:ung-dung}) đã bỏ các tháng lấn này (\num{9000} dòng huấn luyện, \num{8836} dòng
+kiểm định); áp dụng cho đánh giá offline là việc của \cref{ch:ket-luan}.
 
 \section{Kết chương}
 
 Hai miền dữ liệu bổ sung cho nhau. Santander lớn, có tên sản phẩm và là chuẩn công khai, nhưng không có
 giao dịch và không có tri thức về khách ngoài hồ sơ. Core banking nhỏ, chỉ 4 sản phẩm và có phần mô phỏng,
-nhưng có giao dịch, KG và luật đủ điều kiện. Ở cả hai miền, mua mới hiếm và phần lớn lượt mua là mở lại
-sản phẩm cũ. Vì thế quy trình đánh giá phải có đối chứng ``gợi ý lại sản phẩm cũ'', phải báo cáo độ khó
+nhưng có giao dịch, KG và luật đủ điều kiện. Ở cả hai miền, lượt mua hiếm. Ở Santander, phần lớn lượt mua
+còn là mở lại sản phẩm cũ; ở core banking mỗi sản phẩm chỉ mua một lần nên không có mở lại, và tín hiệu
+nằm ở hành vi giao dịch. Vì thế quy trình đánh giá phải có đối chứng ``gợi ý lại sản phẩm cũ'', phải báo cáo độ khó
 của bài toán và khoảng tin cậy, và phải đo cả những gì nằm ngoài độ chính xác. \Cref{ch:ly-thuyet} trình
 bày cơ sở lý thuyết cho các mô hình và độ đo đó.

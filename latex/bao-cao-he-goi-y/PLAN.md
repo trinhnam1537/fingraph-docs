@@ -46,11 +46,11 @@ Bố cục và trình bày theo báo cáo Nhóm 06 (`172917_Nhom06.pdf`). Một 
 | 4.5 Ứng dụng minh họa | Reco API; portal RM: top sản phẩm + lý do | `RECSYS-V2.md` §7, §12.2; `etl/SAN-PHAM-CUOI.md` | **Ảnh chụp** portal (2–3 ảnh) | 🟨 |
 | 4.6 Kiểm thử | AppTest, kiểm thử app | `RECSYS-V2.md` §8.5; `etl/KIEM-THU-APP.md` | | 🟨 |
 | **Ch.5 Đóng góp** | | | | |
-| 5.1 Hiệu chỉnh và độ chính xác (RQ1) | Thua 0,0064 MAP@3, CI [0,0026; 0,0104], đổi lại ECE < 0,001 | `santander/offline.md` §1, §3 | **Hình 5.1** reliability diagram trước/sau | ⬜ |
-| 5.2 Nhắm khách, giá trị (RQ3) | Lift top 1%: thẻ tín dụng 58 lần, lương 60 lần; giá trị chiến dịch là giả định; off-policy | `santander/offline.md` §2, §7, §8 | **Hình 5.2** lift theo phân vị | ⬜ |
-| 5.3 Tri thức đồ thị (RQ2) | Đặc trưng KG, KG embedding, lý do gợi ý, SHACL; nêu cả kết quả âm | `corebank/kge.md`, `kge_ablation.md`, `explain_eval.md`, `shacl.md`; `RECSYS-V2.md` §3.4, §13.2 | Bảng ablation | ⬜ |
-| 5.4 Online mô phỏng (RQ3) | A/B p = 0,31; A/A và nhìn trộm; interleaving; bandit; vòng phản hồi; công bằng | `santander/online_sim.md`; `corebank/online_loop*.md`, `fairness.md` | Bảng A/B; **Hình 5.3** bandit | ⬜ |
-| 5.5 Kết chương | | | Bảng tóm tắt kết quả | ⬜ |
+| 5.1 Hiệu chỉnh và độ chính xác (RQ1) | Thua 0,0064 MAP@3, CI [0,0026; 0,0104], đổi lại ECE < 0,001 | `santander/offline.md` §1, §3 | **Hình 5.1** reliability diagram trước/sau | 🟨 |
+| 5.2 Nhắm khách, giá trị (RQ3) | Lift top 1%: thẻ tín dụng 58 lần, lương 60 lần; giá trị chiến dịch là giả định; off-policy | `santander/offline.md` §2, §7, §8 | **Hình 5.2** lift theo phân vị | 🟨 |
+| 5.3 Tri thức đồ thị (RQ2) | Đặc trưng KG, KG embedding, lý do gợi ý, SHACL; nêu cả kết quả âm | `corebank/kge.md`, `kge_ablation.md`, `explain_eval.md`, `shacl.md`; `RECSYS-V2.md` §3.4, §13.2 | Bảng ablation | 🟨 |
+| 5.4 Online mô phỏng (RQ3) | A/B p = 0,31; A/A và nhìn trộm; interleaving; bandit; vòng phản hồi; công bằng | `santander/online_sim.md`; `corebank/online_loop*.md`, `fairness.md` | Bảng A/B; **Hình 5.3** bandit | 🟨 |
+| 5.5 Kết chương | | | Bảng tóm tắt kết quả | 🟨 |
 | **Ch.6 Kết luận** | Trả lời RQ1–3; hạn chế; hướng phát triển | `RECSYS-SANTANDER.md` §6.3, §7; `RECSYS-V2.md` §10 | | ⬜ |
 
 ## Hình cần vẽ
