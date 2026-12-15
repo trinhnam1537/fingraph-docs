@@ -46,7 +46,7 @@
   /pgf/number format/1000 sep={.},
   every axis/.append style={font=\small},
   tick label style={font=\footnotesize}}
-\usetikzlibrary{patterns}
+\usetikzlibrary{patterns,positioning,arrows.meta}
 \definecolor{chinh}{HTML}{2E6DB4}   % màu chính của biểu đồ
 \definecolor{phu}{HTML}{D9822B}     % màu thứ hai
 \RequirePackage{booktabs,array,tabularx,longtable,multirow}
@@ -55,7 +55,7 @@
 \setlist{itemsep=2pt,topsep=4pt,parsep=0pt}
 \RequirePackage[labelsep=colon,font=normalsize,skip=6pt]{caption}
 \RequirePackage{siunitx}
-\sisetup{output-decimal-marker={,},group-separator={.},group-minimum-digits=4,
+\sisetup{output-decimal-marker={,},group-separator={.},group-minimum-digits=4, group-digits=integer,
   number-unit-product={}} % viết liền "20,48%" như văn bản tiếng Việt
 \RequirePackage{listings}
 \lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,
@@ -144,3 +144,5 @@
 \newcommand{\todo}[1]{\ifnhap{\color{red}\small[\textbf{TODO:} #1]}\fi}
 
 \endinput
+% Cho phép giãn khoảng trắng thêm khi một dòng không ngắt được (từ dài, \texttt)
+\setlength{\emergencystretch}{2em}

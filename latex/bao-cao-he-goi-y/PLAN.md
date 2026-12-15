@@ -39,12 +39,12 @@ Bố cục và trình bày theo báo cáo Nhóm 06 (`172917_Nhom06.pdf`). Một 
 | 3.7 Đánh giá online | A/B, A/A, interleaving, bandit, off-policy | `RECSYS-V2.md` §5 | | 🟨 |
 | 3.8 Công nghệ | | `RECSYS-V2.md` §2 | Bảng thư viện | 🟨 |
 | **Ch.4 Thiết kế, đánh giá** | | | | |
-| 4.1 Kiến trúc | Lake → đặc trưng → huấn luyện → Reco API → portal; sự kiện phản hồi | `RECSYS-V2.md` §2, §14.2 | **Hình 4.1** kiến trúc; bảng module | ⬜ |
-| 4.2 Cài đặt mô hình | 3 đối chứng + v2; so sánh họ thuật toán trên core banking | `RECSYS-SANTANDER.md` §4; `bao-cao/recsys/v2/reports/corebank/compare.md` | Bảng đặc trưng; bảng so sánh họ thuật toán | ⬜ |
-| 4.3 Giao thức đánh giá | Chống rò rỉ, chọn trên valid, test một lần | `RECSYS-V2.md` §4 | | ⬜ |
+| 4.1 Kiến trúc | Lake → đặc trưng → huấn luyện → Reco API → portal; sự kiện phản hồi | `RECSYS-V2.md` §2, §14.2 | **Hình 4.1** kiến trúc; bảng module | 🟨 |
+| 4.2 Cài đặt mô hình | 3 đối chứng + v2; so sánh họ thuật toán trên core banking | `RECSYS-SANTANDER.md` §4; `bao-cao/recsys/v2/reports/corebank/compare.md` | Bảng đặc trưng; bảng so sánh họ thuật toán | 🟨 |
+| 4.3 Giao thức đánh giá | Chống rò rỉ, chọn trên valid, test một lần | `RECSYS-V2.md` §4 | | 🟨 |
 | 4.4 Kết quả chính | v2 thấp hơn `kaggle_multiclass` một chút; `repeat` đã mạnh | `santander/offline.md` §1, §1a | Bảng 4.1 (đã có số) | 🟨 |
-| 4.5 Ứng dụng minh họa | Reco API; portal RM: top sản phẩm + lý do | `RECSYS-V2.md` §7, §12.2; `etl/SAN-PHAM-CUOI.md` | **Ảnh chụp** portal (2–3 ảnh) | ⬜ |
-| 4.6 Kiểm thử | AppTest, kiểm thử app | `RECSYS-V2.md` §8.5; `etl/KIEM-THU-APP.md` | | ⬜ |
+| 4.5 Ứng dụng minh họa | Reco API; portal RM: top sản phẩm + lý do | `RECSYS-V2.md` §7, §12.2; `etl/SAN-PHAM-CUOI.md` | **Ảnh chụp** portal (2–3 ảnh) | 🟨 |
+| 4.6 Kiểm thử | AppTest, kiểm thử app | `RECSYS-V2.md` §8.5; `etl/KIEM-THU-APP.md` | | 🟨 |
 | **Ch.5 Đóng góp** | | | | |
 | 5.1 Hiệu chỉnh và độ chính xác (RQ1) | Thua 0,0064 MAP@3, CI [0,0026; 0,0104], đổi lại ECE < 0,001 | `santander/offline.md` §1, §3 | **Hình 5.1** reliability diagram trước/sau | ⬜ |
 | 5.2 Nhắm khách, giá trị (RQ3) | Lift top 1%: thẻ tín dụng 58 lần, lương 60 lần; giá trị chiến dịch là giả định; off-policy | `santander/offline.md` §2, §7, §8 | **Hình 5.2** lift theo phân vị | ⬜ |
