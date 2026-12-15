@@ -1,4 +1,4 @@
-﻿# Kế hoạch viết: báo cáo cuối kỳ IT4613 Hệ gợi ý
+# Kế hoạch viết: báo cáo cuối kỳ IT4613 Hệ gợi ý
 
 Đề tài: *Gợi ý sản phẩm tài chính cho khách hàng ngân hàng: đánh đổi giữa độ chính xác xếp hạng, xác suất hiệu chỉnh và tri thức đồ thị*.
 Bố cục và trình bày theo báo cáo Nhóm 06 (`172917_Nhom06.pdf`). Một người làm (Trịnh Hải Nam).
@@ -25,19 +25,19 @@ Bố cục và trình bày theo báo cáo Nhóm 06 (`172917_Nhom06.pdf`). Một 
 | 1.3 Định hướng giải pháp | Bảng mô hình và cách tiếp cận; 4 đóng góp | `RECSYS-SANTANDER.md` §4 | Bảng 1.2 mô hình | 🟨 |
 | 1.4 Bố cục | | | | 🟨 |
 | **Ch.2 Dữ liệu, yêu cầu** | | | | |
-| 2.1 Santander | Quy mô, chất lượng, mức nhảy số khách ở 7-2015 | `bao-cao/recsys/v2/reports/santander/data.md` §Theo tháng, §Giá trị thiếu; `RECSYS-SANTANDER.md` §6.1 | Bảng quy mô; **Hình 2.1** số khách và tỉ lệ thêm theo tháng | ⬜ |
-| 2.2 Core banking | Berka dời năm + simulator, 4 sản phẩm, có KG; phần nào là mô phỏng | `RECSYS-V2.md` §1, §12.1 | Bảng so sánh 2 miền | ⬜ |
-| 2.3 Hành vi mua | 5 sản phẩm chiếm 80% lượt thêm; bỏ `ahor`, `aval`; phần lớn là mở lại | `santander/data.md` §Theo sản phẩm | **Hình 2.2** lượt thêm theo sản phẩm | ⬜ |
-| 2.4 Yêu cầu | Chức năng (RM, chiến dịch, API); yêu cầu đánh giá; phi chức năng | `RECSYS-V2.md` §6–7 | Bảng chức năng | ⬜ |
-| 2.5 Tiền xử lý, chia tập | Lỗi nguồn ở silver; nhãn "thêm sản phẩm"; chia theo thời gian | `RECSYS-SANTANDER.md` §3.1–3.3 | Bảng train / valid / test (test: 184.885 khách, 5.644 có thêm) | ⬜ |
+| 2.1 Santander | Quy mô, chất lượng, mức nhảy số khách ở 7-2015 | `bao-cao/recsys/v2/reports/santander/data.md` §Theo tháng, §Giá trị thiếu; `RECSYS-SANTANDER.md` §6.1 | Bảng quy mô; **Hình 2.1** số khách và tỉ lệ thêm theo tháng | 🟨 |
+| 2.2 Core banking | Berka dời năm + simulator, 4 sản phẩm, có KG; phần nào là mô phỏng | `RECSYS-V2.md` §1, §12.1 | Bảng so sánh 2 miền | 🟨 |
+| 2.3 Hành vi mua | 5 sản phẩm chiếm 80% lượt thêm; bỏ `ahor`, `aval`; phần lớn là mở lại | `santander/data.md` §Theo sản phẩm | **Hình 2.2** lượt thêm theo sản phẩm | 🟨 |
+| 2.4 Yêu cầu | Chức năng (RM, chiến dịch, API); yêu cầu đánh giá; phi chức năng | `RECSYS-V2.md` §6–7 | Bảng chức năng | 🟨 |
+| 2.5 Tiền xử lý, chia tập | Lỗi nguồn ở silver; nhãn "thêm sản phẩm"; chia theo thời gian | `RECSYS-SANTANDER.md` §3.1–3.3 | Bảng train / valid / test (test: 184.885 khách, 5.644 có thêm) | 🟨 |
 | **Ch.3 Lý thuyết** | | | | |
-| 3.1–3.2 Tiếp cận gợi ý; phân loại theo sản phẩm | CF/CB/KB/hybrid; bảng dài khách × sản phẩm so với softmax | giáo trình; `RECSYS-V2.md` §3.1 | công thức | ⬜ |
-| 3.3 LightGBM | GBDT, leaf-wise, đa nhiệm | `RECSYS-V2.md` §3.1 | | ⬜ |
-| 3.4 Hiệu chỉnh | Isotonic, ECE | `RECSYS-V2.md` §3.2 | công thức ECE | ⬜ |
-| 3.5 KG trong gợi ý | Ontology `fin:`, đặc trưng đồ thị, KG embedding, SHACL | `etl/KG-ONTOLOGY-THEORY.md`, `RECSYS-V2.md` §3.4 | | ⬜ |
-| 3.6 Độ đo | Hit@K, MAP@K, nDCG, lift, ECE, công bằng, CI bootstrap | `RECSYS-V2.md` §4 | Bảng định nghĩa độ đo | ⬜ |
-| 3.7 Đánh giá online | A/B, A/A, interleaving, bandit, off-policy | `RECSYS-V2.md` §5 | | ⬜ |
-| 3.8 Công nghệ | | `RECSYS-V2.md` §2 | Bảng thư viện | ⬜ |
+| 3.1–3.2 Tiếp cận gợi ý; phân loại theo sản phẩm | CF/CB/KB/hybrid; bảng dài khách × sản phẩm so với softmax | giáo trình; `RECSYS-V2.md` §3.1 | công thức | 🟨 |
+| 3.3 LightGBM | GBDT, leaf-wise, đa nhiệm | `RECSYS-V2.md` §3.1 | | 🟨 |
+| 3.4 Hiệu chỉnh | Isotonic, ECE | `RECSYS-V2.md` §3.2 | công thức ECE | 🟨 |
+| 3.5 KG trong gợi ý | Ontology `fin:`, đặc trưng đồ thị, KG embedding, SHACL | `etl/KG-ONTOLOGY-THEORY.md`, `RECSYS-V2.md` §3.4 | | 🟨 |
+| 3.6 Độ đo | Hit@K, MAP@K, nDCG, lift, ECE, công bằng, CI bootstrap | `RECSYS-V2.md` §4 | Bảng định nghĩa độ đo | 🟨 |
+| 3.7 Đánh giá online | A/B, A/A, interleaving, bandit, off-policy | `RECSYS-V2.md` §5 | | 🟨 |
+| 3.8 Công nghệ | | `RECSYS-V2.md` §2 | Bảng thư viện | 🟨 |
 | **Ch.4 Thiết kế, đánh giá** | | | | |
 | 4.1 Kiến trúc | Lake → đặc trưng → huấn luyện → Reco API → portal; sự kiện phản hồi | `RECSYS-V2.md` §2, §14.2 | **Hình 4.1** kiến trúc; bảng module | ⬜ |
 | 4.2 Cài đặt mô hình | 3 đối chứng + v2; so sánh họ thuật toán trên core banking | `RECSYS-SANTANDER.md` §4; `bao-cao/recsys/v2/reports/corebank/compare.md` | Bảng đặc trưng; bảng so sánh họ thuật toán | ⬜ |
@@ -55,7 +55,7 @@ Bố cục và trình bày theo báo cáo Nhóm 06 (`172917_Nhom06.pdf`). Một 
 
 ## Hình cần vẽ
 
-Script `scripts/ve_hinh.py` (sẽ viết) đọc bảng trong các báo cáo `.md` ở trên, vẽ bằng matplotlib với font Times và xuất PDF vào `figures/`.
+Biểu đồ vẽ trực tiếp bằng pgfplots trong file `.tex` (số liệu chép từ các báo cáo `.md` ở trên), không cần Python.
 
 | Hình | Nội dung | Dữ liệu |
 |---|---|---|

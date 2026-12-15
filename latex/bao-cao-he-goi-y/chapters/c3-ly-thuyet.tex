@@ -1,40 +1,278 @@
 \chapter{NỀN TẢNG LÝ THUYẾT VÀ CÔNG NGHỆ SỬ DỤNG}\label{ch:ly-thuyet}
-% Chỉ trình bày phần lý thuyết thực sự dùng ở chương 4-5. Nguồn: etl/RECSYS-V2.md §3-5,
-% etl/KG-ONTOLOGY-THEORY.md, giáo trình môn học.
+% Nguồn: etl/RECSYS-V2.md §3-5; etl/RECSYS-SANTANDER.md §4; etl/KG-ONTOLOGY-THEORY.md;
+%        mã nguồn banking_lakehouse_etl/recsys/v2/{model,evaluate,online,compare,kge,explain}.py
 
-\section{Các cách tiếp cận gợi ý}
-% CF, content-based, knowledge-based, hybrid \cite{ricci2022handbook,aggarwal2016recommender};
-% vì sao NBO ngân hàng (ít item, nhiều đặc trưng khách) hợp với cách học có giám sát.
-\todo{Viết.}
+Chương này trình bày phần lý thuyết mà các chương sau dùng tới: các cách tiếp cận gợi ý, cách phát biểu
+gợi ý sản phẩm thành bài toán phân loại, mô hình LightGBM, hiệu chỉnh xác suất, đồ thị tri thức, các độ đo
+offline và các phương pháp đánh giá online. Cuối chương là các công nghệ được dùng để cài đặt.
 
-\section{Gợi ý như bài toán phân loại theo sản phẩm}
-% Bảng dài khách x sản phẩm, một mô hình đa nhiệm; so với softmax trên dòng có mua (kaggle_multiclass).
-\todo{Viết, có công thức.}
+\section{Các cách tiếp cận gợi ý}\label{sec:tiep-can}
 
-\section{Cây tăng cường độ dốc và LightGBM}
-% \cite{ke2017lightgbm}
-\todo{Viết.}
+Theo cách phân loại thường gặp~\cite{ricci2022handbook,aggarwal2016recommender}, hệ gợi ý chia thành bốn
+nhóm theo nguồn tri thức mà chúng dựa vào.
 
-\section{Hiệu chỉnh xác suất}
-% Isotonic \cite{zadrozny2002transforming}, ECE \cite{guo2017calibration}; vì sao chiến dịch cần xác suất.
-\todo{Viết, có công thức ECE.}
+\emph{Lọc cộng tác} (CF) chỉ dùng ma trận tương tác người dùng -- sản phẩm. Nhóm dựa trên láng giềng như
+ItemKNN~\cite{sarwar2001item} gợi ý những sản phẩm giống với sản phẩm người dùng đã có, trong đó độ giống
+đo bằng cosine giữa hai cột của ma trận tương tác. Nhóm dựa trên mô hình học biểu diễn ẩn cho người dùng
+và sản phẩm. Với phản hồi ngầm, phân tích ma trận có trọng số (WMF), giải bằng bình phương tối thiểu luân
+phiên (ALS)~\cite{hu2008collaborative}, là cách làm chuẩn. EASE~\cite{steck2019ease} học thẳng một ma trận
+trọng số giữa các sản phẩm bằng nghiệm dạng đóng. LightGCN~\cite{he2020lightgcn} lan truyền biểu diễn trên
+đồ thị hai phía người dùng -- sản phẩm. Điểm chung của các mô hình này là chúng cần nhiều đồng xuất hiện
+giữa các sản phẩm để học được điều gì đó vượt qua độ phổ biến.
 
-\section{Đồ thị tri thức trong hệ gợi ý}
-% Ontology, KG, đặc trưng đồ thị, KG embedding (TransE \cite{bordes2013transe}), SHACL cho luật đủ điều kiện.
-\todo{Viết.}
+\emph{Gợi ý dựa trên nội dung} dùng thuộc tính của sản phẩm để tìm sản phẩm tương tự với những gì người dùng
+đã thích. \emph{Gợi ý dựa trên tri thức} dùng luật và ràng buộc tường minh, ví dụ ``thẻ vàng chỉ dành cho
+khách có số dư bình quân từ \num{50000} CZK''. \emph{Hệ lai} kết hợp các nguồn trên.
 
-\section{Độ đo đánh giá}
-% Hit@K, MAP@K (thước đo Kaggle), nDCG, coverage, lift, công bằng giữa nhóm; khoảng tin cậy bootstrap.
-\todo{Bảng định nghĩa độ đo (giống Bảng 4.4 mẫu).}
+Gợi ý sản phẩm ngân hàng có đặc điểm riêng: danh mục chỉ vài chục sản phẩm, còn mỗi khách có nhiều thuộc
+tính và lịch sử giao dịch. Với danh mục nhỏ, ma trận đồng xuất hiện giữa sản phẩm rất nghèo thông tin,
+nên lọc cộng tác thuần dễ suy biến về độ phổ biến. Bài toán vì vậy thường được phát biểu như bài toán
+\emph{dự đoán xu hướng mua} (propensity modeling) bằng học có giám sát trên đặc trưng của khách. Đề tài
+dùng cách này làm mô hình chính, giữ lọc cộng tác làm đối chứng, và dùng tri thức (luật đủ điều kiện, KG)
+ở tầng phục vụ và trong thí nghiệm RQ2.
 
-\section{Đánh giá online}
-% A/B, A/A và nhìn trộm \cite{kohavi2020trustworthy}; interleaving team-draft \cite{chapelle2012interleaving};
-% bandit Thompson; đánh giá off-policy.
-\todo{Viết.}
+\section{Gợi ý như bài toán phân loại theo sản phẩm}\label{sec:phan-loai}
 
-\section{Công nghệ sử dụng}
-% Python, pandas/Polars, LightGBM, scikit-learn; AWS (S3, Glue, Lambda, DynamoDB); Streamlit portal.
-\todo{Bảng thư viện và công cụ.}
+Ký hiệu khách là $u$, tháng là $t$, và tập sản phẩm đủ điều kiện của khách $u$ ở tháng $t$ là
+$\mathcal{E}_{u,t}$, tức các sản phẩm khách chưa giữ. Nhãn $y_{u,t,i} = 1$ nếu khách thêm sản phẩm $i$ ở
+tháng $t+1$. Đặc trưng gồm hai phần: $\mathbf{x}_{u,t}$ mô tả khách (hồ sơ, sản phẩm đang giữ, hành vi), và
+$\mathbf{h}_{u,t,i}$ mô tả lịch sử của khách với riêng sản phẩm $i$ (giữ ở các tháng trước, số tháng đã giữ,
+đã bỏ được bao lâu). Có hai cách phát biểu phổ biến.
+
+\paragraph{Mô hình đa nhiệm dạng dài.} Mỗi dòng (khách, tháng) được nhân thành $|\mathcal{E}_{u,t}|$ dòng,
+một dòng cho mỗi sản phẩm đủ điều kiện, với mã sản phẩm là một biến phân loại. Một bộ phân loại nhị phân
+duy nhất học
+\begin{equation}
+  p_{u,t,i} = P\bigl(y_{u,t,i} = 1 \mid \mathbf{x}_{u,t}, \mathbf{h}_{u,t,i}, i\bigr)
+  \label{eq:dang-dai}
+\end{equation}
+bằng hàm mất mát log trên mọi cặp (khách, sản phẩm) đủ điều kiện. Vì mọi sản phẩm dùng chung một tập cây,
+sản phẩm hiếm mượn được quy luật học từ sản phẩm phổ biến, và điểm của các sản phẩm nằm trên cùng một thang.
+Kết quả là xác suất \emph{biên} khách mua sản phẩm $i$, dùng được cho cả hai việc: xếp hạng sản phẩm cho một
+khách, và xếp hạng khách cho một sản phẩm.
+
+\paragraph{Softmax trên dòng có mua.} Đây là cách làm của nhiều lời giải đứng đầu cuộc thi Santander. Chỉ
+những dòng có ít nhất một lượt mua được giữ lại, mỗi lượt mua thành một mẫu, và một bộ phân loại đa lớp học
+\begin{equation}
+  q_{u,t,i} = P\bigl(\text{mua } i \mid \mathbf{x}_{u,t}, \text{khách có mua}\bigr)
+  = \frac{\exp s_i(\mathbf{x}_{u,t})}{\sum_{j \in \mathcal{E}_{u,t}} \exp s_j(\mathbf{x}_{u,t})}.
+  \label{eq:softmax}
+\end{equation}
+Nếu mỗi khách mua nhiều nhất một sản phẩm thì $q_{u,t,i} \approx p_{u,t,i} / \sum_j p_{u,t,j}$, nên
+trong cùng một khách hai cách cho cùng thứ tự về lý thuyết. Khác biệt nằm ở hai chỗ. Thứ nhất, softmax chỉ
+học từ khoảng \SI{4}{\percent} dòng có mua và dồn toàn bộ dung lượng mô hình vào câu hỏi ``mua gì''; trên
+Santander, cách này xếp hạng tốt hơn mô hình dạng dài một chút (\cref{sec:hieu-chinh}). Thứ hai, $q$ bỏ mất thông tin ``khách có mua hay không'', nên
+không so sánh được giữa các khách và không dùng được để chọn khách cho chiến dịch. RQ1 đo xem cái giá của
+việc giữ lại thông tin đó là bao nhiêu.
+
+\paragraph{Lấy mẫu dòng không mua.} Dòng không mua chiếm khoảng \SI{96}{\percent}, nên khi huấn luyện mô hình
+dạng dài, đề tài chỉ giữ một tỉ lệ $r$ dòng không mua. Việc này nhân tỉ số odds của mô hình lên $1/r$ lần.
+Xác suất gốc được khôi phục bằng
+\begin{equation}
+  p = \frac{r \cdot o}{1 + r \cdot o}, \qquad o = \frac{\hat{p}}{1 - \hat{p}},
+  \label{eq:bu-lay-mau}
+\end{equation}
+trong đó $\hat{p}$ là đầu ra của mô hình học trên dữ liệu đã lấy mẫu.
+
+\section{Cây tăng cường độ dốc và LightGBM}\label{sec:lightgbm}
+
+Mô hình tăng cường độ dốc~\cite{friedman2001greedy} biểu diễn hàm dự đoán là tổng của $M$ cây quyết định
+\begin{equation}
+  F_M(\mathbf{x}) = F_0 + \eta \sum_{m=1}^{M} f_m(\mathbf{x}),
+\end{equation}
+trong đó cây $f_m$ được học để khớp với gradient âm của hàm mất mát tại $F_{m-1}$, và $\eta$ là tốc độ học. Với
+bài toán nhị phân, hàm mất mát là log loss và đầu ra $F_M$ là log-odds.
+
+LightGBM~\cite{ke2017lightgbm} là một cài đặt hiệu quả của phương pháp này. Nó chia giá trị đặc trưng thành các
+khoảng (histogram) để tìm điểm chia nhanh, phát triển cây theo lá có lợi lớn nhất thay vì theo từng tầng, và
+xử lý trực tiếp biến phân loại lẫn giá trị thiếu: ở mỗi nút, giá trị thiếu được đưa về nhánh làm giảm mất mát
+nhiều hơn. Ba tính chất này hợp với dữ liệu của đề tài: bảng dạng dài có hàng triệu dòng, mã sản phẩm là biến
+phân loại, và thu nhập thiếu ở \SI{20}{\percent} dòng. Cấu hình chung của hệ thống là 63 lá mỗi cây, tốc độ học
+0,05, tối thiểu 200 mẫu mỗi lá, dừng sớm theo average precision trên tập kiểm định với kiên nhẫn 100 vòng.
+
+Để giải thích từng dự đoán, đề tài dùng giá trị SHAP~\cite{lundberg2017unified}. Với mô hình cây, SHAP phân rã
+log-odds của một dự đoán thành tổng đóng góp của từng đặc trưng,
+$F(\mathbf{x}) = \phi_0 + \sum_j \phi_j(\mathbf{x})$, và LightGBM tính được các giá trị này một cách chính xác.
+Lý do gợi ý ở \cref{ch:dong-gop} được dựng từ những đặc trưng có $\phi_j > 0$ lớn cho đúng sản phẩm được gợi ý.
+
+\section{Hiệu chỉnh xác suất}\label{sec:hieu-chinh-ly-thuyet}
+
+Một mô hình được gọi là hiệu chỉnh tốt nếu trong những trường hợp nó dự đoán xác suất $p$, tỉ lệ dương thực tế
+đúng bằng $p$: $P(y = 1 \mid \hat{p} = p) = p$. Mô hình cây thường không đạt tính chất này, nhất là sau khi lấy
+mẫu lại và dừng sớm theo một độ đo xếp hạng.
+
+\paragraph{Hồi quy isotonic.} Hồi quy isotonic~\cite{zadrozny2002transforming} tìm một hàm không giảm $g$
+ánh xạ điểm $s$ của mô hình về xác suất, bằng cách giải
+\begin{equation}
+  \min_{g \text{ không giảm}} \sum_{k} \bigl(y_k - g(s_k)\bigr)^2 .
+\end{equation}
+Nghiệm là một hàm bậc thang, tìm được bằng thuật toán gộp các khối vi phạm thứ tự (PAV). Isotonic không giả định
+dạng sigmoid như phương pháp Platt, nên hợp với dữ liệu lớn. Đề tài học một hàm isotonic riêng cho mỗi sản phẩm
+trên tập kiểm định.
+
+Hiệu chỉnh isotonic có một tác dụng phụ quan trọng: vì là hàm bậc thang, nó tạo ra nhiều điểm bằng nhau và có thể
+đổi thứ tự giữa các sản phẩm của cùng một khách. Hệ thống vì vậy tách hai vai trò của điểm số. Điểm dùng để
+\emph{xếp hạng} (thô hoặc đã hiệu chỉnh) được chọn trên tập kiểm định. Xác suất dùng để \emph{hiển thị} và
+\emph{tính giá trị kỳ vọng} luôn là xác suất đã hiệu chỉnh. Bước chọn này cũng là một bước huấn luyện, nên được
+làm theo kiểu cross-fit: chia tập kiểm định theo khách thành hai nửa, học isotonic trên một nửa, chấm trên nửa
+kia, rồi đổi vai.
+
+\paragraph{Đo hiệu chỉnh.} Điểm Brier là sai số bình phương trung bình $\frac{1}{N}\sum_k (\hat{p}_k - y_k)^2$.
+Sai số hiệu chỉnh kỳ vọng (ECE)~\cite{guo2017calibration} chia các dự đoán thành $B$ nhóm theo phân vị của
+$\hat{p}$, rồi lấy trung bình có trọng số độ lệch giữa xác suất dự đoán và tỉ lệ dương thực tế trong mỗi nhóm:
+\begin{equation}
+  \mathrm{ECE} = \sum_{b=1}^{B} \frac{n_b}{N} \left| \bar{y}_b - \bar{p}_b \right| .
+  \label{eq:ece}
+\end{equation}
+Với nhãn hiếm, nhóm chia theo phân vị đảm bảo mỗi nhóm có đủ mẫu, điều mà nhóm chia đều theo giá trị không làm
+được.
+
+\section{Đồ thị tri thức trong hệ gợi ý}\label{sec:kg-ly-thuyet}
+
+Đồ thị tri thức (KG) biểu diễn tri thức dưới dạng tập bộ ba $(h, r, t)$, ví dụ (khách 874, \emph{giữ},
+tài khoản thanh toán)~\cite{hogan2021knowledge}. Ontology là phần lược đồ của KG: nó định nghĩa các lớp (khách,
+tài khoản, sản phẩm, thẻ vàng), các quan hệ, và phân cấp lớp như ``thẻ vàng là một loại thẻ''. Trong nền tảng
+dữ liệu của đề tài, ontology \texttt{fin:} viết bằng RDF/OWL, còn luật đủ điều kiện của sản phẩm viết bằng
+SHACL~\cite{w3c2017shacl}, ngôn ngữ của W3C để mô tả ràng buộc mà một nút trong đồ thị phải thỏa. Nhờ vậy, luật
+được viết một lần trong ontology và được dùng ở hai nơi: tầng phục vụ lọc sản phẩm không đủ điều kiện, và bộ sinh
+lý do giải thích ``vì sao không gợi ý''.
+
+KG có thể đóng góp cho gợi ý theo ba cách.
+
+\emph{Đặc trưng đồ thị} là các thống kê tính trên đường đi trong đồ thị, ví dụ tỉ lệ khách cùng vùng đang giữ một
+sản phẩm, hay người cùng tài khoản có giữ sản phẩm đó không. Các đặc trưng này được thêm vào mô hình có giám sát.
+
+\emph{KG embedding} học một vector cho mỗi thực thể và quan hệ. Với TransE~\cite{bordes2013transe}, một bộ ba đúng
+phải thỏa $\mathbf{h} + \mathbf{r} \approx \mathbf{t}$. Điểm của bộ ba là
+$d(h, r, t) = \lVert \mathbf{h} + \mathbf{r} - \mathbf{t} \rVert$, và mô hình được học bằng hàm mất mát xếp hạng
+có biên
+\begin{equation}
+  \mathcal{L} = \sum_{(h,r,t)} \max\bigl(0,\; \gamma + d(h, r, t) - d(h, r, t')\bigr),
+\end{equation}
+trong đó $t'$ là một thực thể đuôi lấy ngẫu nhiên để tạo bộ ba sai. Để gợi ý, hệ thống chấm điểm bộ ba
+(khách, \emph{giữ}, sản phẩm) cho mọi sản phẩm khách chưa giữ. Vector học được cũng có thể dùng làm đặc trưng cho
+mô hình có giám sát.
+
+\emph{Luật và lý do} dùng KG như nguồn tri thức tường minh: kiểm điều kiện mua và truy ra bằng chứng cho lý do gợi
+ý, ví dụ ``đang dùng thanh toán định kỳ từ 05/08/2017''.
+
+Khi dùng KG cho dữ liệu theo thời gian, cần tránh rò rỉ: đặc trưng và embedding tại tháng $t$ chỉ được dùng các
+cạnh đã tồn tại trước tháng $t+1$. Đề tài huấn luyện lại TransE theo các lát thời gian 6 tháng, mỗi lát chỉ thấy
+cạnh trước mốc của nó.
+
+\section{Độ đo đánh giá}\label{sec:do-do}
+
+\Cref{tab:do-do} định nghĩa các độ đo offline của đề tài. Các độ đo xếp hạng tính trên những dòng (khách, tháng)
+có ít nhất một lượt mua, vì dòng không mua không có thứ tự đúng nào để so. Ký hiệu $R_u$ là tập sản phẩm khách
+$u$ thật sự mua, $\mathrm{rel}(k) = 1$ nếu sản phẩm ở vị trí $k$ thuộc $R_u$, và $P(k)$ là độ chính xác của $k$
+vị trí đầu.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \renewcommand{\arraystretch}{1.25}
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.6cm} X@{}}
+    \toprule
+    Độ đo & Định nghĩa \\
+    \midrule
+    Hit@$K$ & Tỉ lệ khách có ít nhất một sản phẩm đúng trong $K$ vị trí đầu. \\
+    MAP@$K$ & Trung bình trên các khách của
+      $\mathrm{AP@}K = \frac{1}{\min(|R_u|, K)} \sum_{k=1}^{K} P(k)\,\mathrm{rel}(k)$.
+      Thước đo chính thức của cuộc thi Santander là MAP@7. \\
+    MAP@7 (mọi khách) & Như MAP@7 nhưng chia cho mọi khách, kể cả khách không mua (AP bằng 0), đúng cách chấm
+      của bảng xếp hạng Kaggle. \\
+    nDCG@$K$ & $\mathrm{DCG@}K / \mathrm{IDCG@}K$, với
+      $\mathrm{DCG@}K = \sum_{k=1}^{K} \mathrm{rel}(k) / \log_2(k+1)$. \\
+    MRR & Trung bình nghịch đảo vị trí của sản phẩm đúng đầu tiên. \\
+    ROC-AUC, PR-AUC & Diện tích dưới đường ROC và đường precision -- recall khi xếp mọi khách theo xác suất mua
+      một sản phẩm. Với nhãn hiếm, PR-AUC phản ánh chất lượng tốt hơn ROC-AUC. \\
+    Lift@$q$ & Tỉ lệ mua trong nhóm $q\%$ khách có xác suất cao nhất, chia cho tỉ lệ mua chung. \\
+    Recall@$q$ & Tỉ lệ người mua nằm trong nhóm $q\%$ khách có xác suất cao nhất. \\
+    Brier, ECE & Đo hiệu chỉnh, xem \cref{sec:hieu-chinh-ly-thuyet}. \\
+    Độ phủ & Tỉ lệ sản phẩm xuất hiện ở vị trí đầu của ít nhất một khách. \\
+    PSI & Chỉ số ổn định quần thể giữa phân bố điểm (hoặc đặc trưng) của hai giai đoạn,
+      $\sum_b (a_b - e_b)\ln(a_b / e_b)$; trên 0,25 được coi là trôi đáng kể. \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Định nghĩa các độ đo offline.}\label{tab:do-do}
+\end{table}
+
+Để biết chênh lệch giữa hai mô hình là thật hay là nhiễu, đề tài dùng \emph{bootstrap ghép cặp}: lấy mẫu có hoàn
+lại 1000 lần trên các dòng của tập kiểm thử, mỗi lần tính chênh lệch độ đo của hai mô hình trên cùng mẫu, rồi lấy
+phân vị 2,5\% và 97,5\% làm khoảng tin cậy 95\%. Khoảng này chỉ phản ánh nhiễu do tập kiểm thử. Nhiễu do huấn
+luyện (khởi tạo, lấy mẫu) được đo riêng bằng cách lặp nhiều seed.
+
+\section{Đánh giá online}\label{sec:online-ly-thuyet}
+
+Đánh giá offline đo \emph{dự đoán} trên lịch sử; đánh giá online đo \emph{tác động} khi hệ thống thay đổi hành vi
+của khách. Chỉ online mới trả lời được khách có nhận lời vì được chào hay không, vị trí hiển thị ảnh hưởng thế
+nào, và khách có mệt mỏi khi bị chào lặp lại không.
+
+\paragraph{Thử nghiệm A/B.} Khách được chia ngẫu nhiên vào nhóm đối chứng và nhóm thử~\cite{kohavi2020trustworthy}.
+Đơn vị phân tích là khách, không phải lượt hiển thị, vì các lượt hiển thị của cùng một khách không độc lập. Chỉ
+số chính là tỉ lệ khách nhận lời chào, so bằng kiểm định $z$ cho hai tỉ lệ. Cỡ mẫu mỗi nhóm để phát hiện chênh
+lệch từ $p_1$ lên $p_2$ với mức ý nghĩa $\alpha$ và độ mạnh $1-\beta$ là
+\begin{equation}
+  n = \frac{\left(z_{1-\alpha/2} + z_{1-\beta}\right)^2 \left[p_1(1-p_1) + p_2(1-p_2)\right]}{(p_1 - p_2)^2}.
+  \label{eq:co-mau}
+\end{equation}
+Khi tỉ lệ nền chỉ khoảng 1\%, $n$ rất lớn: chênh lệch tương đối 10\% cần hàng trăm nghìn khách mỗi nhóm. Hai lỗi
+hay gặp cần kiểm soát. Một là \emph{lệch tỉ lệ mẫu} (SRM): số khách hai nhóm khác xa tỉ lệ thiết kế, phát hiện
+bằng kiểm định khi-bình phương, cho thấy việc gán nhóm bị hỏng. Hai là \emph{nhìn trộm}: xem $p$-value hằng ngày
+và dừng ngay khi $p < 0{,}05$ làm tỉ lệ dương tính giả cao hơn nhiều so với mức danh nghĩa 5\%.
+
+\paragraph{Interleaving.} Với interleaving kiểu team-draft, mỗi khách thấy một danh sách trộn từ hai chính sách,
+và mỗi lượt bấm được tính cho chính sách đã đưa sản phẩm đó vào danh sách~\cite{chapelle2012interleaving}. Mỗi
+khách tự so sánh hai chính sách nên cách này nhạy hơn A/B nhiều lần, nhưng chỉ cho biết chính sách nào được ưa
+hơn, không đo được tác động kinh doanh tuyệt đối.
+
+\paragraph{Bandit.} Thay vì chia cố định 50/50, lấy mẫu Thompson~\cite{chapelle2011empirical} giữ một phân phối
+Beta cho tỉ lệ thành công của mỗi chính sách, mỗi lượt rút một mẫu từ từng phân phối và chọn chính sách có mẫu lớn
+nhất. Lưu lượng dần dồn về chính sách tốt hơn, giảm tổn thất cơ hội (regret), đổi lại suy luận thống kê sau đó
+khó hơn A/B.
+
+\paragraph{Đánh giá ngoại tuyến chính sách (OPE).} Từ nhật ký của chính sách cũ $\pi_0$ có thăm dò, OPE ước lượng
+giá trị của chính sách mới $\pi$ mà không cần triển khai. Với ngữ cảnh $x_k$, hành động $a_k$ và phần thưởng $r_k$
+trong nhật ký, bộ ước lượng IPS là
+\begin{equation}
+  \hat{V}_{\mathrm{IPS}}(\pi) = \frac{1}{n} \sum_{k=1}^{n} \frac{\pi(a_k \mid x_k)}{\pi_0(a_k \mid x_k)}\, r_k .
+\end{equation}
+IPS không chệch nhưng phương sai lớn. SNIPS chia cho tổng trọng số thay vì $n$ để giảm phương sai. Phương pháp
+trực tiếp (DM) dùng một mô hình phần thưởng $\hat{r}(x, a)$ và chệch nếu mô hình đó sai. Bộ ước lượng
+DR~\cite{dudik2011doubly} kết hợp DM và IPS, và không chệch nếu một trong hai thành phần đúng.
+
+\section{Công nghệ sử dụng}\label{sec:cong-nghe}
+
+\Cref{tab:cong-nghe} liệt kê các thư viện và dịch vụ được dùng. Phần mô hình chạy được trên máy cá nhân. Phần dữ
+liệu và phục vụ chạy trên nền tảng lakehouse trên AWS mà đề tài dựa vào.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}p{4.2cm} X@{}}
+    \toprule
+    Nhóm & Công nghệ & Dùng để \\
+    \midrule
+    Ngôn ngữ, dữ liệu & Python 3.11, pandas, NumPy & Đặc trưng, đánh giá, mô phỏng online \\
+    Mô hình chính & LightGBM & Mô hình dạng dài, softmax kiểu Kaggle, SHAP (\texttt{pred\_contrib}) \\
+    Hiệu chỉnh & scikit-learn & Hồi quy isotonic theo sản phẩm \\
+    Đối chứng CF & NumPy; PyTorch & ItemKNN, EASE, ALS; LightGCN \\
+    KG embedding & PyTorch & TransE theo lát thời gian \\
+    Lưu trữ, xử lý & Amazon S3, Apache Iceberg, AWS Glue (Spark), Amazon Athena & Lớp silver, gold, bảng gợi ý \\
+    Phân quyền & AWS Lake Formation, IAM & Khách chỉ đọc dòng của mình \\
+    Phục vụ & AWS Lambda, Amazon DynamoDB & Reco API, bảng gợi ý tra nhanh \\
+    Ứng dụng & FastAPI, React; Streamlit & App nhân viên; portal kỹ thuật \\
+    Tri thức & RDF/OWL, SHACL & Ontology \texttt{fin:}, luật đủ điều kiện \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Thư viện và công nghệ sử dụng.}\label{tab:cong-nghe}
+\end{table}
 
 \section{Kết chương}
-\todo{Tóm tắt chương.}
+
+Đề tài phát biểu gợi ý sản phẩm ngân hàng thành bài toán dự đoán xác suất mua cho từng cặp (khách, sản phẩm), giải
+bằng LightGBM dạng dài và hiệu chỉnh isotonic. Cách làm softmax kiểu Kaggle dùng làm mốc so sánh cho độ chính xác xếp
+hạng. Lọc cộng tác và TransE trên KG là các họ đối chứng. Ngoài các độ đo xếp hạng, đề tài đo hiệu chỉnh, nhắm khách
+theo sản phẩm và ổn định, kèm bootstrap ghép cặp và lặp nhiều seed để tách tín hiệu khỏi nhiễu. Phía online, A/B,
+interleaving, bandit và OPE được kiểm chứng bằng mô phỏng. \Cref{ch:thiet-ke} mô tả cách các thành phần này được
+ghép thành một hệ thống chạy được.
