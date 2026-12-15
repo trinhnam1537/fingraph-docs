@@ -35,8 +35,7 @@ silver của lakehouse.
   \caption{Quy mô và chất lượng dữ liệu Santander.}\label{tab:santander-quy-mo}
 \end{table}
 
-Dữ liệu sạch hơn nhiều so với dữ liệu ngân hàng thường gặp: không có dòng trùng và không có giá trị
-sai kiểu sau khi ép kiểu. Thuộc tính thiếu nhiều nhất là thu nhập hộ gia đình (\SI{20.48}{\percent}),
+Sau khi ép kiểu, dữ liệu không có dòng trùng và không có giá trị sai kiểu. Thuộc tính thiếu nhiều nhất là thu nhập hộ gia đình (\SI{20.48}{\percent}),
 nhưng đề tài không điền giá trị thay thế: giá trị thiếu được giữ nguyên, và LightGBM tự học nên đưa
 giá trị thiếu sang nhánh nào ở mỗi nút chia. Các thuộc tính
 hồ sơ khác thiếu dưới \SI{1.4}{\percent}.
@@ -46,8 +45,8 @@ hồ sơ khác thiếu dưới \SI{1.4}{\percent}.
 phạm vi dữ liệu của nguồn, không phải tăng trưởng khách hàng. Cùng lúc đó, tỉ lệ khách có mua giảm từ
 khoảng \SI{4}{\percent} xuống khoảng \SI{3}{\percent}, nên các tháng trước và sau mốc này không hoàn toàn
 cùng phân bố. Thứ hai,
-tỉ lệ khách có mua dao động theo tháng, cao nhất ở 05/2015 (\SI{5.30}{\percent}) và 01/2016
-(\SI{3.95}{\percent}). Tập huấn luyện chưa đủ một năm nên không tách được mùa vụ. Vì vậy mô hình không
+tỉ lệ khách có mua dao động theo tháng: cao nhất ở 05/2015 (\SI{5.30}{\percent}); sau mốc 07/2015, cao
+nhất ở 01/2016 (\SI{3.95}{\percent}). Tập huấn luyện chưa đủ một năm nên không tách được mùa vụ. Vì vậy mô hình không
 dùng tháng dương lịch làm đặc trưng.
 
 \begin{figure}[htbp]
@@ -105,15 +104,19 @@ Hệ thống chỉ chào 4 sản phẩm: khoản vay, thẻ classic, thẻ junio
 mua một lần. Hai sản phẩm còn lại của Berka là thanh toán định kỳ và bảo hiểm không được gợi ý, vì nhãn
 của chúng bị lệch: \SI{70}{\percent} lượt ``mua'' thanh toán định kỳ rơi vào ba tháng đầu sau khi mở tài
 khoản, tức là thao tác mở tài khoản chứ không phải quyết định mua. Nhãn của một dòng là việc khách mua
-một sản phẩm chưa giữ trong ba tháng sau.
+một sản phẩm chưa giữ trong ba tháng sau, khác với cửa sổ một tháng của Santander. Vì cửa sổ nhãn khác
+nhau, tỉ lệ dương và các độ đo xếp hạng của hai miền không so trực tiếp được với nhau.
 
 Để có một ngân hàng ``đang chạy'', đề tài dời toàn bộ mốc thời gian của Berka thêm 24 năm. Từ tháng
 01/2023, một bộ mô phỏng sinh thêm giao dịch và khách mới cho các tháng tiếp theo, gọi là các tháng
-\emph{live}. Bộ mô phỏng không sinh lượt mua vay hay thẻ trong giai đoạn lịch sử, nên nhãn chỉ có tới
-tháng 12/2022. Mọi độ đo độ chính xác trên miền này vì vậy được tính trên phần lịch sử. Các tháng live
-chỉ dùng để chấm điểm phục vụ, đo độ trôi dữ liệu, và chạy vòng phản hồi ở \cref{sec:online}.
+\emph{live}. Nhãn dùng cho đánh giá offline cắt ở tháng
+12/2022. Từ năm 2023, lượt mua vay và thẻ do bộ mô phỏng sinh theo một hàm xu hướng ẩn, và tăng lên khi
+khách được chào. Những lượt mua này phản ánh giả định của bộ mô phỏng và bị ảnh hưởng bởi chính lời chào,
+nên không được dùng làm nhãn offline. Mọi độ đo độ chính xác trên miền này vì vậy được tính trên phần lịch
+sử. Các tháng live chỉ dùng để chấm điểm phục vụ, đo độ trôi dữ liệu, và chạy vòng phản hồi ở
+\cref{sec:online}.
 
-Điểm riêng quan trọng nhất của miền core banking là đồ thị tri thức. Khách, tài khoản, vị trí, sản
+Miền core banking có đồ thị tri thức. Khách, tài khoản, vị trí, sản
 phẩm đang giữ và danh mục sản phẩm đều có mặt trong KG, theo ontology \texttt{fin:} của nền tảng dữ
 liệu. Ontology còn chứa luật đủ điều kiện của từng sản phẩm, ví dụ thẻ vàng yêu cầu số dư bình quân ba
 tháng từ \num{50000} CZK. Vì vậy miền này được dùng cho RQ2. \Cref{tab:hai-mien} so sánh hai miền dữ
@@ -196,18 +199,22 @@ logarit.
 cùng tỉ lệ mua: tài khoản thanh toán \texttt{cco} có ở \SI{66.1}{\percent} dòng nhưng chỉ chiếm
 \SI{12.3}{\percent} lượt thêm, vì phần lớn khách đã có sẵn. Hai là ở nhiều sản phẩm, số lượt bỏ gần bằng
 số lượt thêm. Ví dụ \texttt{nom\_pens} có \num{84709} lượt thêm và \num{76068} lượt bỏ: khách bật rồi tắt sản
-phẩm nhiều lần, nên nhiều lượt ``thêm'' thực chất là mở lại một sản phẩm khách từng giữ. Điều này có ba hệ quả:
+phẩm nhiều lần. Bằng chứng trực tiếp hơn có ở \cref{sec:ket-qua}: luật chỉ gợi ý lại sản phẩm khách vừa bỏ
+hoặc từng giữ đã đúng ở vị trí đầu với \SI{70.8}{\percent} khách có mua, trong khi đoán ngẫu nhiên chỉ đúng
+\SI{6.5}{\percent}. Nhiều lượt ``thêm'' vì vậy là mở lại một sản phẩm khách từng giữ. Điều này có ba hệ quả:
 \begin{itemize}
   \item Lịch sử giữ và bỏ của chính sản phẩm đang xét là đặc trưng mạnh nhất, và một luật đơn giản
         ``gợi ý lại sản phẩm từng giữ'' phải có mặt trong nhóm đối chứng.
-  \item Dòng không mua chiếm khoảng \SI{96}{\percent}, nên khi huấn luyện cần lấy mẫu bớt dòng không mua
-        và bù lại bằng trọng số.
+  \item Dòng (khách, tháng) không mua chiếm khoảng \SI{96}{\percent}; ở mức ô (khách, tháng, sản phẩm) của
+        bảng dài, tỉ lệ ô âm còn cao hơn, khoảng \SI{99.8}{\percent}. Khi huấn luyện cần lấy mẫu bớt phần âm
+        và bù lại sai lệch do lấy mẫu (\cref{sec:cai-dat}).
   \item Các sản phẩm hiếm như vay mua nhà (\texttt{hip}) hay vay cá nhân (\texttt{pres}) gần như không có
         lượt thêm trong tháng kiểm thử, nên độ chính xác trên các sản phẩm này không đánh giá được.
 \end{itemize}
 
-Miền core banking còn khó hơn về mặt này. Trên tập kiểm thử, mỗi dòng có trung bình 3,85 sản phẩm đủ
-điều kiện và 1,01 sản phẩm được mua, nên đoán ngẫu nhiên đã đúng ở vị trí đầu với xác suất 0,266.
+Miền core banking còn khó hơn về mặt này. Trên 1.369 dòng kiểm thử có mua, mỗi dòng có trung bình 3,85
+sản phẩm đủ điều kiện và 1,01 sản phẩm được mua (tính trên mọi dòng kiểm thử thì trung bình là 3,73 sản phẩm
+đủ điều kiện), nên đoán ngẫu nhiên đã đúng ở vị trí đầu với xác suất 0,266.
 \SI{75}{\percent} dòng kiểm thử không giữ sản phẩm nào trong 4 sản phẩm được chào. Thông tin ``khách
 đang giữ gì'' vì vậy gần như không phân biệt được các khách với nhau, đây là lý do các mô hình lọc cộng
 tác thuần không áp dụng được ở miền này (\cref{sec:ket-qua}).
@@ -216,7 +223,7 @@ tác thuần không áp dụng được ở miền này (\cref{sec:ket-qua}).
 
 \subsection{Yêu cầu chức năng}
 
-Hệ gợi ý phục vụ bốn nhóm người dùng, mỗi nhóm cần một chức năng khác nhau (\cref{tab:chuc-nang}).
+Hệ gợi ý phục vụ năm nhóm người dùng, kể cả các hệ thống khác, mỗi nhóm cần một chức năng khác nhau (\cref{tab:chuc-nang}).
 Điểm chung là mọi chức năng đọc cùng một bảng gợi ý trên lakehouse, nên một lần chấm điểm cho ra một bộ
 gợi ý thống nhất trên mọi giao diện.
 
@@ -311,9 +318,14 @@ thông tin tương lai. Từ đó tính được các đặc trưng như giữ �
 
 \paragraph{Chia tập.} Dữ liệu Santander được chia theo tháng như \cref{tab:chia-tap}. Tập huấn luyện bắt
 đầu từ tháng 06/2015 vì mỗi dòng cần đủ 6 tháng lịch sử; nếu lấy cả các tháng sớm hơn thì đặc trưng ``số
-tháng đã giữ'' ở đầu chuỗi và cuối chuỗi mang nghĩa khác nhau. Tập huấn luyện giữ mọi dòng có mua và
-\SI{5}{\percent} dòng không mua với trọng số 20. Tập kiểm định và kiểm thử chọn khách bằng hàm băm mã khách,
-không nhìn nhãn, nên vẫn đại diện cho toàn bộ khách. Tập kiểm thử có \num{184885} khách, trong đó
+tháng đã giữ'' ở đầu chuỗi và cuối chuỗi mang nghĩa khác nhau. Việc lấy mẫu có hai tầng. Ở mức (khách, tháng), tập
+huấn luyện giữ mọi dòng có mua và \SI{5}{\percent} dòng không mua với trọng số 20, tức trọng số nghịch đảo
+xác suất được giữ, nên ước lượng không bị chệch. Ở mức ô của bảng dài, mọi ô dương được giữ và \SI{25}{\percent}
+ô âm được giữ không trọng số; tầng này được bù bằng công thức ở \cref{sec:phan-loai}. Tập kiểm định và kiểm thử
+chọn khách bằng hàm băm mã khách, không nhìn nhãn, nên vẫn đại diện cho toàn bộ khách. Tập được chia theo tháng,
+nên khách của tập kiểm thử vẫn có mặt ở các tháng huấn luyện trước đó; đây là đúng bối cảnh dự đoán tháng sau
+cho khách hiện hữu. Bước nhảy số khách ở 07/2015 nằm trong khoảng huấn luyện, nên mô hình học trên cả hai
+giai đoạn và tháng kiểm thử thuộc giai đoạn sau. Tập kiểm thử có \num{184885} khách, trong đó
 \num{5644} khách có thêm sản phẩm.
 
 \begin{table}[htbp]

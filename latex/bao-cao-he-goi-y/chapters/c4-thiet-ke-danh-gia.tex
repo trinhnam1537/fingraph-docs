@@ -186,10 +186,11 @@ và ``vì sao không chào sản phẩm Y'' (\cref{sec:kg}).
 \subsection{Các họ thuật toán gợi ý chuẩn trên core banking}\label{sec:ho-thuat-toan}
 
 Để kiểm tra lựa chọn học có giám sát, đề tài cài thêm các họ thuật toán thường gặp trong môn học và chạy trên cùng
-tập kiểm thử core banking: ItemKNN với độ tương tự cosine \parencite{sarwar2001item}, EASE \parencite{steck2019ease},
-ALS cho phản hồi ngầm \parencite{hu2008collaborative}, chuỗi Markov trên tập sản phẩm đang giữ, LightGCN
-\parencite{he2020lightgcn}, và TransE trên KG (\cref{sec:kg-ly-thuyet}). Siêu tham số chọn trên tập kiểm định;
-EASE dùng $\lambda = 10$, ALS dùng 3 nhân tử với mức phạt 100. Các mô hình lọc cộng tác dùng sản phẩm khách giữ
+tập kiểm thử core banking: ItemKNN với độ tương tự cosine~\cite{sarwar2001item}, EASE~\cite{steck2019ease},
+ALS cho phản hồi ngầm~\cite{hu2008collaborative}, chuỗi Markov trên tập sản phẩm đang giữ, LightGCN~\cite{he2020lightgcn}, và TransE trên KG (\cref{sec:kg-ly-thuyet}). Siêu tham số chọn trên tập kiểm định;
+EASE dùng $\lambda = 10$; ALS dùng 3 nhân tử, $\alpha = 1$, mức phạt 100, 15 vòng lặp. LightGCN dùng vector 16 chiều, 3 tầng
+lan truyền, học bằng hàm mất mát BPR với Adam (tốc độ học 0,01, phạt L2 $10^{-4}$) trong 200 epoch. TransE dùng cấu
+hình ở \cref{sec:kg-ly-thuyet}. Các mô hình lọc cộng tác dùng sản phẩm khách giữ
 \emph{tại tháng chấm} (fold-in), nên không đọc được dữ liệu tương lai. Các mô hình có khởi tạo ngẫu nhiên chạy 3
 seed. Kết quả ở \cref{sec:ket-qua}.
 
@@ -378,7 +379,7 @@ liên quan đến gợi ý gồm:
         Khách nhóm đối chứng chỉ hiện thông báo không chào trong tháng.
   \item \textbf{Chiến dịch.} Bộ phận marketing chọn sản phẩm, số khách cần liên hệ và chi phí một lần liên hệ. App
         trả danh sách khách xếp theo xác suất mua, số khách kỳ vọng nhận lời, so sánh với chọn ngẫu nhiên, doanh thu
-        và ROI kỳ vọng, và cho tải về dạng CSV. Màn hình này chỉ làm được vì mô hình cho xác suất biên so được giữa
+        và ROI kỳ vọng, và cho tải về dạng CSV. Màn hình này chỉ làm được vì mô hình cho xác suất mua so được giữa
         các khách.
   \item \textbf{Vòng đời mô hình.} Xem các vòng chấm, phiên bản đang phục vụ, phản hồi của khách, báo cáo đánh giá và
         độ lệch phân bố. Người thuộc nhóm \texttt{data-platform} duyệt mô hình mới khi vòng huấn luyện lại đề xuất

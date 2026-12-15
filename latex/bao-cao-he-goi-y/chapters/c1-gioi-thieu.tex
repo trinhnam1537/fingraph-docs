@@ -8,12 +8,12 @@ Một ngân hàng bán lẻ có hàng chục sản phẩm: tài khoản thanh to
 bảo hiểm, quỹ đầu tư. Mỗi khách hàng chỉ giữ một vài sản phẩm trong số đó. Bài toán \emph{next-best-offer}
 (NBO) đặt ra câu hỏi: nên chào sản phẩm nào cho khách nào, vào lúc nào. Chào đúng giúp khách dùng được
 dịch vụ phù hợp và giúp ngân hàng tăng doanh thu trên mỗi khách. Chào sai vừa tốn chi phí liên hệ, vừa
-làm phiền khách và làm giảm hiệu quả của các lần chào sau. Hệ gợi ý là công cụ tự nhiên cho bài toán này:
+làm phiền khách và làm giảm hiệu quả của các lần chào sau. Hệ gợi ý là công cụ phù hợp cho bài toán này:
 dựa trên dấu vết hành vi, hệ thống đề xuất những sản phẩm phù hợp với nhu cầu của từng người~\cite{ricci2022handbook}.
 
 Tuy nhiên, gợi ý sản phẩm ngân hàng khác nhiều so với gợi ý phim, nhạc hay trò chơi. Thứ nhất, danh mục
 rất nhỏ trong khi số khách rất lớn. Bộ dữ liệu \emph{Santander Product Recommendation}~\cite{santander2016kaggle}
-có 24 sản phẩm nhưng khoảng 930 nghìn khách ở tháng cuối. Miền core banking xây từ dữ liệu ngân hàng
+có 24 sản phẩm nhưng khoảng 930 nghìn khách ở tháng cuối (tập kiểm thử của đề tài lấy một mẫu khách, xem \cref{tab:chia-tap}). Miền core banking xây từ dữ liệu ngân hàng
 Berka~\cite{berka1999pkdd} chỉ có 4 sản phẩm được chào. Với danh mục nhỏ như vậy, tín hiệu ``khách
 giống nhau thì thích sản phẩm giống nhau'' mà lọc cộng tác dựa vào trở nên rất nghèo. Thứ hai, việc mua
 mới rất hiếm: mỗi tháng chỉ khoảng 3\% đến 5\% khách Santander thêm một sản phẩm, và năm sản phẩm
@@ -23,18 +23,19 @@ hình có điểm cao chưa chắc đã giỏi phát hiện nhu cầu mới.
 
 Khó khăn tiếp theo nằm ở cách ngân hàng dùng kết quả gợi ý. Ngoài danh sách sản phẩm xếp hạng cho từng
 khách, bộ phận kinh doanh còn chạy chiến dịch cho từng sản phẩm. Muốn chọn những khách đáng liên hệ và
-so lợi ích kỳ vọng với chi phí liên hệ, họ cần \emph{xác suất mua} có thể tin được. Các lời giải đứng đầu
-bảng xếp hạng của cuộc thi Santander thường huấn luyện một bộ phân loại softmax chỉ trên những dòng có
-mua. Cách này cho thứ hạng tốt nhưng chỉ trả lời câu hỏi ``nếu khách mua thì sẽ mua gì'', còn điểm số của
-nó không phải xác suất khách mua. Vì vậy câu hỏi đặt ra là: muốn có xác suất dùng được thì phải trả giá
-bao nhiêu độ chính xác xếp hạng.
+so lợi ích kỳ vọng với chi phí liên hệ, họ cần \emph{xác suất mua} có thể tin được. Trong cuộc thi
+Santander, cách phát biểu phổ biến là phân loại đa lớp với hàm mất mát log đa lớp trên các lượt thêm sản
+phẩm~\cite{kweon2017santander}, dù lời giải hạng hai lại dùng mô hình nhị phân riêng cho từng sản
+phẩm~\cite{vandewiele2017second}. Cách đa lớp chỉ trả lời câu hỏi ``nếu khách mua thì sẽ mua gì'', còn điểm
+số của nó không phải xác suất khách mua. Từ đó nảy sinh câu hỏi: muốn có xác suất dùng được thì phải trả
+giá bao nhiêu độ chính xác xếp hạng.
 
 Ngân hàng còn là ngành có yêu cầu cao về giải thích và tuân thủ. Một lời gợi ý cần đi kèm lý do mà
-chuyên viên quan hệ khách hàng (RM) đọc hiểu được và nói lại được với khách. Lý do đó không được dựa trên
-những thuộc tính nhạy cảm như giới tính hay tuổi. Ngoài ra, nhiều sản phẩm có điều kiện mua rõ ràng, ví
+chuyên viên quan hệ khách hàng (RM) đọc hiểu được và nói lại được với khách. Lý do đó không được nêu
+những thuộc tính nhạy cảm như giới tính hay tuổi, kể cả khi mô hình có dùng tuổi làm đặc trưng. Ngoài ra, nhiều sản phẩm có điều kiện mua rõ ràng, ví
 dụ hạn mức số dư hoặc độ tuổi. Những tri thức này có thể biểu diễn trong một ontology và một đồ thị tri
-thức (KG). Câu hỏi đặt ra là tri thức đồ thị giúp được gì: tăng độ chính xác, hỗ trợ khách mới chưa có
-lịch sử, hay chỉ giúp giải thích.
+thức (KG). Vấn đề là tri thức đồ thị giúp được gì: tăng độ chính xác, hỗ trợ khách mới chưa có lịch sử,
+hay chỉ giúp giải thích.
 
 Cuối cùng là bài toán đánh giá. Các độ đo offline trên dữ liệu lịch sử không cho biết gợi ý có thực sự
 làm khách mua nhiều hơn hay không. Thử nghiệm A/B trực tuyến trả lời được câu hỏi đó~\cite{kohavi2020trustworthy},
@@ -43,10 +44,10 @@ kiểm chứng phương pháp đánh giá online trước khi có người dùng
 
 \section{Mục tiêu và phạm vi đề tài}\label{sec:muc-tieu}
 
-Từ các khó khăn trên, đề tài đặt ra câu hỏi xuyên suốt: \emph{ngoài độ chính xác xếp hạng, một hệ gợi ý
+Từ các khó khăn trên, đề tài đặt ra câu hỏi chung: \emph{ngoài độ chính xác xếp hạng, một hệ gợi ý
 sản phẩm ngân hàng cần những gì để dùng được trong thực tế, và mỗi thứ đó tốn bao nhiêu độ chính xác?}
-Mục tiêu không phải đạt điểm cao nhất trên bảng xếp hạng. Mục tiêu là đo được những đánh đổi đó trên dữ
-liệu thật, có khoảng tin cậy, và nói rõ chỗ nào chưa kết luận được. Câu hỏi xuyên suốt được cụ thể hóa
+Mục tiêu của đề tài là đo được những đánh đổi đó trên dữ liệu thật, có khoảng tin cậy, và nói rõ chỗ nào
+chưa kết luận được, thay vì đạt điểm cao nhất trên bảng xếp hạng. Câu hỏi chung được cụ thể hóa
 thành ba câu hỏi nghiên cứu trong \cref{tab:rq}.
 
 \begin{table}[htbp]
@@ -89,7 +90,7 @@ là giả định, chỉ dùng để so sánh các chính sách với nhau.
 đủ điều kiện ở tháng $t+1$. Từ các xác suất này, hệ thống tạo hai loại đầu ra. Loại thứ nhất là danh sách
 top-$K$ sản phẩm cho từng khách, phục vụ RM. Loại thứ hai là danh sách khách xếp theo xác suất cho từng
 sản phẩm, phục vụ chiến dịch. Các mô hình được chọn để đại diện cho các cách tiếp cận gợi ý chính
-(\cref{tab:mo-hinh}). Mỗi mô hình có một vai trò riêng trong thí nghiệm.
+(\cref{tab:mo-hinh}).
 
 \begin{table}[htbp]
   \centering
@@ -99,10 +100,11 @@ sản phẩm, phục vụ chiến dịch. Các mô hình được chọn để �
     \midrule
     Không cá nhân hóa & Độ phổ biến (\texttt{\small popularity}) & Ngưỡng sàn mà mọi mô hình phải vượt \\
     Luật nghiệp vụ & Gợi ý lại sản phẩm từng giữ (\texttt{\small repeat}) & Đối chứng mạnh, đo phần ``mở lại'' \\
-    Học có giám sát & Softmax trên dòng có mua (\texttt{\small kaggle\_\allowbreak multiclass}) & Mốc so sánh chính cho RQ1 \\
+    Học có giám sát & Đa lớp trên dòng có mua (\texttt{\small kaggle\_\allowbreak multiclass}) & Mốc so sánh chính cho RQ1 \\
     Học có giám sát & \textbf{v2}: LightGBM nhị phân dùng chung trên bảng dài~\cite{ke2017lightgbm} + hiệu chỉnh isotonic~\cite{zadrozny2002transforming} & Mô hình chính, đang phục vụ \\
     Lọc cộng tác & ItemKNN, EASE, ALS, LightGCN & Đối chứng trên core banking \\
-    Dựa trên tri thức & TransE trên KG~\cite{bordes2013transe}; luật đủ điều kiện kiểm bằng SHACL & RQ2: gợi ý và lý do từ đồ thị \\
+    Dựa trên tri thức & Luật đủ điều kiện trong ontology, kiểm bằng SHACL & Lọc gợi ý, sinh ``vì sao không'' \\
+    KG embedding & TransE trên KG~\cite{bordes2013transe} & RQ2: gợi ý và đặc trưng từ đồ thị \\
     \bottomrule
   \end{tabularx}
   \caption{Các mô hình và cách tiếp cận tương ứng.}\label{tab:mo-hinh}
@@ -120,20 +122,24 @@ nghiệp vụ không cần huấn luyện lại mô hình.
   \item \textbf{Một quy trình đánh giá tái lập được.} Quy trình gồm chia dữ liệu theo thời gian, đối chứng
         có cả lời giải phổ biến của cuộc thi Kaggle, khoảng tin cậy cho các chênh lệch, và các nhóm chỉ số
         ngoài độ chính xác: hiệu chỉnh, nhắm khách, độ phủ, công bằng.
-  \item \textbf{Câu trả lời cho RQ1 trên dữ liệu thật.} Có xác suất hiệu chỉnh tốn 0,0064 MAP@3 so với
-        softmax kiểu Kaggle (khoảng tin cậy 95\% [0,0026; 0,0104]). Đổi lại, sai số hiệu chỉnh ECE dưới
-        0,001 ở cả 22 sản phẩm, và nhóm 1\% khách được xếp cao nhất mua thẻ tín dụng hoặc nhận lương qua
-        tài khoản nhiều gấp khoảng 58--60 lần so với chọn ngẫu nhiên.
+  \item \textbf{Câu trả lời cho RQ1 trên dữ liệu thật.} Cách tiếp cận cho xác suất mua của từng cặp khách,
+        sản phẩm thấp hơn mô hình đa lớp kiểu Kaggle 0,0064 MAP@3 (khoảng tin cậy 95\% [0,0026; 0,0104]).
+        Chênh lệch này đến từ cả cách phát biểu, bộ đặc trưng và tham số; bản thân bước hiệu chỉnh không
+        làm giảm độ chính xác. Đổi lại, xác suất sau hiệu chỉnh dùng được để chọn khách cho chiến dịch: với
+        hai sản phẩm nhiều lượt mua nhất là thẻ tín dụng và nhận lương qua tài khoản, nhóm 1\% khách điểm
+        cao nhất có tỉ lệ mua gấp 58 và 60 lần chọn ngẫu nhiên (trần lý thuyết là 100), tức 27\% và 43\%
+        số khách trong nhóm này mua.
   \item \textbf{Câu trả lời cho RQ2, kể cả phần kết quả âm.} Khi đã có dữ liệu hành vi, đặc trưng KG
-        embedding không cộng thêm gì: MAP@3 giảm từ 0,899 xuống 0,881. Ngược lại, gợi ý thuần từ KG vượt độ
-        phổ biến khoảng 20 điểm Hit@1 (0,549 so với 0,351). Vai trò hợp lý của KG vì vậy là hỗ trợ khách
-        mới và giải thích gợi ý: 99,6\% gợi ý có lý do, và không lý do nào dùng thuộc tính nhạy cảm. Trên
-        danh mục 4 sản phẩm, các mô hình lọc cộng tác thuần đều suy biến về độ phổ biến.
+        embedding không cộng thêm gì: MAP@3 giảm từ 0,899 $\pm$ 0,001 xuống 0,881 $\pm$ 0,019 (3 seed).
+        Ngược lại, gợi ý thuần từ KG vượt độ phổ biến khoảng 20 điểm phần trăm Hit@1 (0,549 $\pm$ 0,016 so
+        với 0,351). Vai trò đã kiểm chứng được của KG vì vậy là giải thích gợi ý: 99,6\% gợi ý có lý do
+        (không tính luật), và không lý do nào nêu thuộc tính nhạy cảm. Trên danh mục 4 sản phẩm, các mô
+        hình lọc cộng tác suy biến về độ phổ biến hoặc kém hơn nó.
   \item \textbf{Một phân tích đánh giá online bằng mô phỏng (RQ3).} Thử nghiệm A/B với khoảng 20 nghìn
         khách không đủ để kết luận ($p = 0{,}31$), vì muốn phát hiện mức tăng 10\% cần khoảng 150 nghìn
         khách mỗi nhóm. Nếu xem kết quả hằng ngày và dừng sớm, tỉ lệ dương tính giả tăng từ 5\% lên 21\%. Trên
-        vòng phản hồi khép kín với bộ mô phỏng core banking, khoảng tin cậy của tác động ước lượng chứa
-        đúng hệ số thật, nhờ vậy phương pháp đo được kiểm chứng.
+        vòng phản hồi khép kín với bộ mô phỏng core banking, ước lượng tác động của lời chào ở hạng 1 và
+        hạng 2 nhất quán với hệ số thật trong một lần chạy; hạng 3 không đủ lượt mua để ước lượng.
 \end{enumerate}
 
 \section{Bố cục báo cáo}\label{sec:bo-cuc}
@@ -152,7 +158,7 @@ pháp đánh giá online và các công nghệ sử dụng.
 \Cref{ch:thiet-ke} mô tả kiến trúc hệ thống, cách cài đặt các mô hình, giao thức đánh giá, kết quả chính
 và ứng dụng minh họa gồm Reco API và portal cho RM.
 
-\Cref{ch:dong-gop} trình bày bốn đóng góp chính: đánh đổi giữa xác suất hiệu chỉnh và độ chính xác, nhắm
+\Cref{ch:dong-gop} trình bày bốn đóng góp chính: đánh đổi giữa xác suất mua và độ chính xác xếp hạng, nhắm
 khách theo sản phẩm và giá trị kinh doanh, tri thức đồ thị cho gợi ý có giải thích, và đánh giá online
 bằng mô phỏng.
 

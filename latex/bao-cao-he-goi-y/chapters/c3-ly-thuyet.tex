@@ -18,7 +18,7 @@ và sản phẩm. Với phản hồi ngầm, phân tích ma trận có trọng s
 phiên (ALS)~\cite{hu2008collaborative}, là cách làm chuẩn. EASE~\cite{steck2019ease} học thẳng một ma trận
 trọng số giữa các sản phẩm bằng nghiệm dạng đóng. LightGCN~\cite{he2020lightgcn} lan truyền biểu diễn trên
 đồ thị hai phía người dùng -- sản phẩm. Điểm chung của các mô hình này là chúng cần nhiều đồng xuất hiện
-giữa các sản phẩm để học được điều gì đó vượt qua độ phổ biến.
+giữa các sản phẩm thì mới cho ra thứ hạng khác với độ phổ biến.
 
 \emph{Gợi ý dựa trên nội dung} dùng thuộc tính của sản phẩm để tìm sản phẩm tương tự với những gì người dùng
 đã thích. \emph{Gợi ý dựa trên tri thức} dùng luật và ràng buộc tường minh, ví dụ ``thẻ vàng chỉ dành cho
@@ -34,7 +34,8 @@ dùng cách này làm mô hình chính, giữ lọc cộng tác làm đối ch�
 \section{Gợi ý như bài toán phân loại theo sản phẩm}\label{sec:phan-loai}
 
 Ký hiệu khách là $u$, tháng là $t$, và tập sản phẩm đủ điều kiện của khách $u$ ở tháng $t$ là
-$\mathcal{E}_{u,t}$, tức các sản phẩm khách chưa giữ. Nhãn $y_{u,t,i} = 1$ nếu khách thêm sản phẩm $i$ ở
+$\mathcal{E}_{u,t} = \{i \text{ khách chưa giữ}\} \cap \{i \text{ thỏa luật đủ điều kiện}\}$. Santander không có
+luật, nên ở miền này $\mathcal{E}_{u,t}$ chỉ là các sản phẩm khách chưa giữ. Nhãn $y_{u,t,i} = 1$ nếu khách thêm sản phẩm $i$ ở
 tháng $t+1$. Đặc trưng gồm hai phần: $\mathbf{x}_{u,t}$ mô tả khách (hồ sơ, sản phẩm đang giữ, hành vi), và
 $\mathbf{h}_{u,t,i}$ mô tả lịch sử của khách với riêng sản phẩm $i$ (giữ ở các tháng trước, số tháng đã giữ,
 đã bỏ được bao lâu). Có hai cách phát biểu phổ biến.
@@ -48,31 +49,44 @@ duy nhất học
 \end{equation}
 bằng hàm mất mát log trên mọi cặp (khách, sản phẩm) đủ điều kiện. Vì mọi sản phẩm dùng chung một tập cây,
 sản phẩm hiếm mượn được quy luật học từ sản phẩm phổ biến, và điểm của các sản phẩm nằm trên cùng một thang.
-Kết quả là xác suất \emph{biên} khách mua sản phẩm $i$, dùng được cho cả hai việc: xếp hạng sản phẩm cho một
-khách, và xếp hạng khách cho một sản phẩm.
+Kết quả là xác suất khách mua sản phẩm $i$, \emph{không} điều kiện theo việc khách có mua gì hay không. Gọi
+gọn là xác suất mua, nó dùng được cho cả hai việc: xếp hạng sản phẩm cho một khách, và xếp hạng khách cho một
+sản phẩm.
 
-\paragraph{Softmax trên dòng có mua.} Đây là cách làm của nhiều lời giải đứng đầu cuộc thi Santander. Chỉ
-những dòng có ít nhất một lượt mua được giữ lại, mỗi lượt mua thành một mẫu, và một bộ phân loại đa lớp học
+\paragraph{Đa lớp trên dòng có mua.} Đây là cách phát biểu phổ biến trong cuộc thi
+Santander~\cite{kweon2017santander}. Chỉ những dòng có ít nhất một lượt mua được giữ lại, mỗi lượt mua thành
+một mẫu, và một bộ phân loại softmax học trên toàn bộ $C$ sản phẩm (22 lớp)
 \begin{equation}
   q_{u,t,i} = P\bigl(\text{mua } i \mid \mathbf{x}_{u,t}, \text{khách có mua}\bigr)
-  = \frac{\exp s_i(\mathbf{x}_{u,t})}{\sum_{j \in \mathcal{E}_{u,t}} \exp s_j(\mathbf{x}_{u,t})}.
+  = \frac{\exp s_i(\mathbf{x}_{u,t})}{\sum_{j=1}^{C} \exp s_j(\mathbf{x}_{u,t})}.
   \label{eq:softmax}
 \end{equation}
-Nếu mỗi khách mua nhiều nhất một sản phẩm thì $q_{u,t,i} \approx p_{u,t,i} / \sum_j p_{u,t,j}$, nên
-trong cùng một khách hai cách cho cùng thứ tự về lý thuyết. Khác biệt nằm ở hai chỗ. Thứ nhất, softmax chỉ
-học từ khoảng \SI{4}{\percent} dòng có mua và dồn toàn bộ dung lượng mô hình vào câu hỏi ``mua gì''; trên
-Santander, cách này xếp hạng tốt hơn mô hình dạng dài một chút (\cref{sec:hieu-chinh}). Thứ hai, $q$ bỏ mất thông tin ``khách có mua hay không'', nên
-không so sánh được giữa các khách và không dùng được để chọn khách cho chiến dịch. RQ1 đo xem cái giá của
-việc giữ lại thông tin đó là bao nhiêu.
+Khi xếp hạng, các sản phẩm ngoài $\mathcal{E}_{u,t}$ bị che đi; chuẩn hóa lại trên $\mathcal{E}_{u,t}$ không
+đổi thứ tự.
 
-\paragraph{Lấy mẫu dòng không mua.} Dòng không mua chiếm khoảng \SI{96}{\percent}, nên khi huấn luyện mô hình
-dạng dài, đề tài chỉ giữ một tỉ lệ $r$ dòng không mua. Việc này nhân tỉ số odds của mô hình lên $1/r$ lần.
-Xác suất gốc được khôi phục bằng
+Khi mỗi lượt mua được nhân thành một mẫu, mục tiêu của softmax ở mức tổng thể là
+$q_{u,t,i} = \mathbb{E}[y_{u,t,i} \mid \text{có mua}] / \mathbb{E}[\sum_j y_{u,t,j} \mid \text{có mua}]
+= p_{u,t,i} / \sum_j p_{u,t,j}$, vì $y_{u,t,i} = 1$ kéo theo khách có mua. Đẳng thức này đúng chính xác, không
+cần giả định khách chỉ mua một sản phẩm. Hai cách vì vậy có cùng mục tiêu thứ tự trong một khách, và chênh lệch
+xếp hạng giữa chúng là sai số \emph{ước lượng}: softmax chỉ học từ khoảng \SI{4}{\percent} dòng có mua và dồn
+toàn bộ dung lượng mô hình vào câu hỏi ``mua gì''. Khác biệt thật nằm ở chỗ $q$ bỏ mất thông tin ``khách có
+mua hay không'', nên không so được giữa các khách và không dùng được để chọn khách cho chiến dịch. RQ1 đo cái
+giá của việc giữ lại thông tin đó. Đẳng thức trên cũng cho một lựa chọn thứ ba, mô hình hai tầng: nhân một bộ
+phân loại $P(\text{có mua} \mid \mathbf{x})$ với $q$ cũng cho xác suất mua của từng sản phẩm. Đề tài chưa
+cài đặt đối chứng này (\cref{ch:ket-luan}).
+
+\paragraph{Lấy mẫu và bù lấy mẫu.} Phần âm áp đảo ở cả hai mức: khoảng \SI{96}{\percent} dòng (khách, tháng)
+không mua, và khoảng \SI{99.8}{\percent} ô (khách, tháng, sản phẩm) của bảng dài là âm. Đề tài lấy mẫu hai tầng.
+Ở mức dòng, chỉ giữ một phần dòng không mua và gán trọng số bằng nghịch đảo xác suất được giữ. Trọng số là cần
+thiết ở tầng này, vì việc giữ một ô phụ thuộc vào việc khách có mua sản phẩm \emph{khác} hay không. Ở mức ô,
+mọi ô dương được giữ và chỉ giữ một tỉ lệ $r$ ô âm, không trọng số. Vì xác suất giữ một ô chỉ phụ thuộc nhãn
+của chính ô đó, việc lấy mẫu này nhân tỉ số odds của mô hình lên đúng $1/r$ lần, và xác suất gốc được khôi
+phục bằng
 \begin{equation}
   p = \frac{r \cdot o}{1 + r \cdot o}, \qquad o = \frac{\hat{p}}{1 - \hat{p}},
   \label{eq:bu-lay-mau}
 \end{equation}
-trong đó $\hat{p}$ là đầu ra của mô hình học trên dữ liệu đã lấy mẫu.
+trong đó $\hat{p}$ là đầu ra của mô hình học trên dữ liệu đã lấy mẫu. Hệ thống dùng $r = 0{,}25$.
 
 \section{Cây tăng cường độ dốc và LightGBM}\label{sec:lightgbm}
 
@@ -80,20 +94,26 @@ Mô hình tăng cường độ dốc~\cite{friedman2001greedy} biểu diễn hà
 \begin{equation}
   F_M(\mathbf{x}) = F_0 + \eta \sum_{m=1}^{M} f_m(\mathbf{x}),
 \end{equation}
-trong đó cây $f_m$ được học để khớp với gradient âm của hàm mất mát tại $F_{m-1}$, và $\eta$ là tốc độ học. Với
-bài toán nhị phân, hàm mất mát là log loss và đầu ra $F_M$ là log-odds.
+trong đó cây $f_m$ được học để khớp với gradient âm của hàm mất mát tại $F_{m-1}$, và $\eta$ là tốc độ học.
+Các cài đặt hiện đại như LightGBM dùng xấp xỉ bậc hai: giá trị ở mỗi lá và độ lợi của mỗi điểm chia được tính
+từ cả gradient lẫn đạo hàm bậc hai (hessian) của hàm mất mát. Với bài toán nhị phân, hàm mất mát là log loss và
+đầu ra $F_M$ là log-odds.
 
 LightGBM~\cite{ke2017lightgbm} là một cài đặt hiệu quả của phương pháp này. Nó chia giá trị đặc trưng thành các
 khoảng (histogram) để tìm điểm chia nhanh, phát triển cây theo lá có lợi lớn nhất thay vì theo từng tầng, và
 xử lý trực tiếp biến phân loại lẫn giá trị thiếu: ở mỗi nút, giá trị thiếu được đưa về nhánh làm giảm mất mát
 nhiều hơn. Ba tính chất này hợp với dữ liệu của đề tài: bảng dạng dài có hàng triệu dòng, mã sản phẩm là biến
-phân loại, và thu nhập thiếu ở \SI{20}{\percent} dòng. Cấu hình chung của hệ thống là 63 lá mỗi cây, tốc độ học
-0,05, tối thiểu 200 mẫu mỗi lá, dừng sớm theo average precision trên tập kiểm định với kiên nhẫn 100 vòng.
+phân loại, và thu nhập thiếu ở \SI{20}{\percent} dòng. Bài báo LightGBM còn đề xuất hai kỹ thuật tăng tốc là
+lấy mẫu theo gradient (GOSS) và gộp đặc trưng loại trừ nhau (EFB); đề tài dùng chế độ GBDT mặc định, không bật
+GOSS. Toàn bộ tham số được liệt kê ở \cref{tab:tham-so}.
 
 Để giải thích từng dự đoán, đề tài dùng giá trị SHAP~\cite{lundberg2017unified}. Với mô hình cây, SHAP phân rã
 log-odds của một dự đoán thành tổng đóng góp của từng đặc trưng,
 $F(\mathbf{x}) = \phi_0 + \sum_j \phi_j(\mathbf{x})$, và LightGBM tính được các giá trị này một cách chính xác.
 Lý do gợi ý ở \cref{ch:dong-gop} được dựng từ những đặc trưng có $\phi_j > 0$ lớn cho đúng sản phẩm được gợi ý.
+Lưu ý rằng SHAP được tính trên log-odds thô của mô hình, \emph{trước} bù lấy mẫu và hiệu chỉnh, còn xác suất hiển
+thị là xác suất sau hiệu chỉnh. Lý do cho biết đặc trưng nào đẩy điểm lên, chứ không phân rã đúng con số xác suất
+được hiển thị.
 
 \section{Hiệu chỉnh xác suất}\label{sec:hieu-chinh-ly-thuyet}
 
@@ -108,7 +128,9 @@ mẫu lại và dừng sớm theo một độ đo xếp hạng.
 \end{equation}
 Nghiệm là một hàm bậc thang, tìm được bằng thuật toán gộp các khối vi phạm thứ tự (PAV). Isotonic không giả định
 dạng sigmoid như phương pháp Platt, nên hợp với dữ liệu lớn. Đề tài học một hàm isotonic riêng cho mỗi sản phẩm
-trên tập kiểm định.
+trên tập kiểm định. Cách làm này có rủi ro với sản phẩm hiếm: khi tập kiểm định chỉ có vài mẫu dương, hàm bậc
+thang dễ quá khớp. Hệ thống hiện không đặt ngưỡng số mẫu dương tối thiểu và không lùi về phương pháp Platt hay
+hằng số cho các sản phẩm này; \cref{sec:hieu-chinh} cho thấy hệ quả.
 
 Hiệu chỉnh isotonic có một tác dụng phụ quan trọng: vì là hàm bậc thang, nó tạo ra nhiều điểm bằng nhau và có thể
 đổi thứ tự giữa các sản phẩm của cùng một khách. Hệ thống vì vậy tách hai vai trò của điểm số. Điểm dùng để
@@ -125,7 +147,11 @@ $\hat{p}$, rồi lấy trung bình có trọng số độ lệch giữa xác su�
   \label{eq:ece}
 \end{equation}
 Với nhãn hiếm, nhóm chia theo phân vị đảm bảo mỗi nhóm có đủ mẫu, điều mà nhóm chia đều theo giá trị không làm
-được.
+được. Tuy vậy, ECE có cùng thang với tỉ lệ nền: khi chỉ 0,5\% khách mua một sản phẩm, ECE đã nhỏ hơn 0,005 với gần
+như mọi mô hình. Vì vậy đề tài dùng thêm hai chỉ số không phụ thuộc thang. \emph{Điểm kỹ năng Brier}
+$\mathrm{BSS} = 1 - \mathrm{Brier} / \mathrm{Brier}_0$, với $\mathrm{Brier}_0$ là điểm Brier của dự đoán hằng số
+bằng tỉ lệ nền, dương khi mô hình tốt hơn dự đoán hằng số. \emph{Tỉ số tổng} $\bar{p} / \bar{y}$ so xác suất
+trung bình với tỉ lệ dương thực tế, bằng 1 khi tổng số người mua kỳ vọng khớp thực tế.
 
 \section{Đồ thị tri thức trong hệ gợi ý}\label{sec:kg-ly-thuyet}
 
@@ -149,9 +175,13 @@ có biên
 \begin{equation}
   \mathcal{L} = \sum_{(h,r,t)} \max\bigl(0,\; \gamma + d(h, r, t) - d(h, r, t')\bigr),
 \end{equation}
-trong đó $t'$ là một thực thể đuôi lấy ngẫu nhiên để tạo bộ ba sai. Để gợi ý, hệ thống chấm điểm bộ ba
-(khách, \emph{giữ}, sản phẩm) cho mọi sản phẩm khách chưa giữ. Vector học được cũng có thể dùng làm đặc trưng cho
-mô hình có giám sát.
+trong đó $t'$ là một thực thể đuôi lấy ngẫu nhiên để tạo bộ ba sai. Đề tài dùng chuẩn L2, chuẩn hóa vector
+thực thể về độ dài 1 trước mỗi bước cập nhật như bài báo gốc, $\gamma = 1$, một bộ ba sai cho mỗi bộ ba đúng,
+vector 32 chiều, 100 epoch với Adam (tốc độ học 0,01). Đồ thị gồm năm quan hệ: khách \emph{giữ} sản phẩm, khách
+\emph{ở} quận, quận \emph{thuộc} vùng, khách \emph{có} tài khoản, và lớp con \emph{là một loại} lớp cha. Nút đầu
+của quan hệ ``giữ'' là khách. Để gợi ý, hệ thống chấm điểm bộ ba (khách, \emph{giữ}, sản phẩm) bằng
+$-d(h, r, t)$ cho mọi sản phẩm khách chưa giữ. Vector học được cũng có thể dùng làm đặc trưng cho mô hình có giám
+sát.
 
 \emph{Luật và lý do} dùng KG như nguồn tri thức tường minh: kiểm điều kiện mua và truy ra bằng chứng cho lý do gợi
 ý, ví dụ ``đang dùng thanh toán định kỳ từ 05/08/2017''.
@@ -186,10 +216,17 @@ vị trí đầu.
     MRR & Trung bình nghịch đảo vị trí của sản phẩm đúng đầu tiên. \\
     ROC-AUC, PR-AUC & Diện tích dưới đường ROC và đường precision -- recall khi xếp mọi khách theo xác suất mua
       một sản phẩm. Với nhãn hiếm, PR-AUC phản ánh chất lượng tốt hơn ROC-AUC. \\
-    Lift@$q$ & Tỉ lệ mua trong nhóm $q\%$ khách có xác suất cao nhất, chia cho tỉ lệ mua chung. \\
+    Precision@$q$ & Tỉ lệ mua trong nhóm $q\%$ khách đủ điều kiện có xác suất cao nhất. \\
+    Lift@$q$ & Precision@$q$ chia cho tỉ lệ mua chung của các khách đủ điều kiện. Khi tỉ lệ nền dưới $q\%$, trần
+      của Lift@$q$ là $100/q$. \\
     Recall@$q$ & Tỉ lệ người mua nằm trong nhóm $q\%$ khách có xác suất cao nhất. \\
-    Brier, ECE & Đo hiệu chỉnh, xem \cref{sec:hieu-chinh-ly-thuyet}. \\
+    Brier, ECE, BSS & Đo hiệu chỉnh, xem \cref{sec:hieu-chinh-ly-thuyet}. \\
     Độ phủ & Tỉ lệ sản phẩm xuất hiện ở vị trí đầu của ít nhất một khách. \\
+    Gini hiển thị & Hệ số Gini của số lần mỗi sản phẩm đứng đầu; thấp nghĩa là gợi ý trải đều trên danh mục. \\
+    Cá nhân hóa & 1 trừ độ trùng trung bình của danh sách top-$k$ giữa hai khách chọn ngẫu nhiên; bằng 0 khi mọi
+      khách nhận cùng danh sách. \\
+    Chênh lệch nhóm & Tỉ số MAP@3 của nhóm khách xấu nhất trên nhóm tốt nhất theo một thuộc tính (giới tính,
+      tuổi, vùng); dùng để đo công bằng. \\
     PSI & Chỉ số ổn định quần thể giữa phân bố điểm (hoặc đặc trưng) của hai giai đoạn,
       $\sum_b (a_b - e_b)\ln(a_b / e_b)$; trên 0,25 được coi là trôi đáng kể. \\
     \bottomrule
@@ -199,8 +236,12 @@ vị trí đầu.
 
 Để biết chênh lệch giữa hai mô hình là thật hay là nhiễu, đề tài dùng \emph{bootstrap ghép cặp}: lấy mẫu có hoàn
 lại 1000 lần trên các dòng của tập kiểm thử, mỗi lần tính chênh lệch độ đo của hai mô hình trên cùng mẫu, rồi lấy
-phân vị 2,5\% và 97,5\% làm khoảng tin cậy 95\%. Khoảng này chỉ phản ánh nhiễu do tập kiểm thử. Nhiễu do huấn
-luyện (khởi tạo, lấy mẫu) được đo riêng bằng cách lặp nhiều seed.
+phân vị 2,5\% và 97,5\% làm khoảng tin cậy 95\%. Với Santander, tập kiểm thử chỉ có một tháng nên mỗi dòng là
+một khách. Với core banking, một khách có nhiều tháng, các dòng của cùng khách không độc lập, nên phải lấy mẫu
+theo \emph{khách} (bootstrap cụm); lấy theo dòng cho khoảng tin cậy hẹp giả. Bước so sánh mô hình khi huấn luyện
+lại và phép đo vòng phản hồi đã lấy mẫu theo khách. Báo cáo offline của core banking hiện còn lấy theo dòng, nên
+khoảng tin cậy ở đó cần đọc như cận dưới của độ bất định. Ngoài ra, khoảng tin cậy bootstrap chỉ phản ánh nhiễu
+do tập kiểm thử. Nhiễu do huấn luyện (khởi tạo, lấy mẫu) được đo riêng bằng cách lặp nhiều seed.
 
 \section{Đánh giá online}\label{sec:online-ly-thuyet}
 
@@ -211,20 +252,22 @@ nào, và khách có mệt mỏi khi bị chào lặp lại không.
 \paragraph{Thử nghiệm A/B.} Khách được chia ngẫu nhiên vào nhóm đối chứng và nhóm thử~\cite{kohavi2020trustworthy}.
 Đơn vị phân tích là khách, không phải lượt hiển thị, vì các lượt hiển thị của cùng một khách không độc lập. Chỉ
 số chính là tỉ lệ khách nhận lời chào, so bằng kiểm định $z$ cho hai tỉ lệ. Cỡ mẫu mỗi nhóm để phát hiện chênh
-lệch từ $p_1$ lên $p_2$ với mức ý nghĩa $\alpha$ và độ mạnh $1-\beta$ là
+lệch từ $p_1$ lên $p_2$ với mức ý nghĩa $\alpha$ và độ mạnh $1-\beta$, theo dạng phương sai không gộp, là
 \begin{equation}
   n = \frac{\left(z_{1-\alpha/2} + z_{1-\beta}\right)^2 \left[p_1(1-p_1) + p_2(1-p_2)\right]}{(p_1 - p_2)^2}.
   \label{eq:co-mau}
 \end{equation}
-Khi tỉ lệ nền chỉ khoảng 1\%, $n$ rất lớn: chênh lệch tương đối 10\% cần hàng trăm nghìn khách mỗi nhóm. Hai lỗi
+Khi tỉ lệ nền chỉ khoảng 1\%, $n$ rất lớn: với $p_1 = 1{,}08\%$, $\alpha = 0{,}05$, độ mạnh 80\%, muốn phát hiện
+mức tăng tương đối 10\% cần khoảng \num{151000} khách mỗi nhóm. Hai lỗi
 hay gặp cần kiểm soát. Một là \emph{lệch tỉ lệ mẫu} (SRM): số khách hai nhóm khác xa tỉ lệ thiết kế, phát hiện
 bằng kiểm định khi-bình phương, cho thấy việc gán nhóm bị hỏng. Hai là \emph{nhìn trộm}: xem $p$-value hằng ngày
 và dừng ngay khi $p < 0{,}05$ làm tỉ lệ dương tính giả cao hơn nhiều so với mức danh nghĩa 5\%.
 
 \paragraph{Interleaving.} Với interleaving kiểu team-draft, mỗi khách thấy một danh sách trộn từ hai chính sách,
 và mỗi lượt bấm được tính cho chính sách đã đưa sản phẩm đó vào danh sách~\cite{chapelle2012interleaving}. Mỗi
-khách tự so sánh hai chính sách nên cách này nhạy hơn A/B nhiều lần, nhưng chỉ cho biết chính sách nào được ưa
-hơn, không đo được tác động kinh doanh tuyệt đối.
+khách tự so sánh hai chính sách, nên về nguyên tắc cách này cần ít người dùng hơn A/B để phát hiện cùng một
+khác biệt. Đổi lại, nó chỉ cho biết chính sách nào được ưa hơn, không đo được tác động kinh doanh tuyệt đối, và
+độ nhạy thực tế phụ thuộc vào việc hai danh sách khác nhau nhiều hay ít (\cref{sec:online}).
 
 \paragraph{Bandit.} Thay vì chia cố định 50/50, lấy mẫu Thompson~\cite{chapelle2011empirical} giữ một phân phối
 Beta cho tỉ lệ thành công của mỗi chính sách, mỗi lượt rút một mẫu từ từng phân phối và chọn chính sách có mẫu lớn
@@ -237,7 +280,8 @@ trong nhật ký, bộ ước lượng IPS là
 \begin{equation}
   \hat{V}_{\mathrm{IPS}}(\pi) = \frac{1}{n} \sum_{k=1}^{n} \frac{\pi(a_k \mid x_k)}{\pi_0(a_k \mid x_k)}\, r_k .
 \end{equation}
-IPS không chệch nhưng phương sai lớn. SNIPS chia cho tổng trọng số thay vì $n$ để giảm phương sai. Phương pháp
+IPS không chệch với điều kiện $\pi_0(a \mid x) > 0$ ở mọi hành động $a$ mà $\pi$ có thể chọn, tức chính sách cũ
+phải có thăm dò đủ rộng; đổi lại phương sai của nó lớn. SNIPS chia cho tổng trọng số thay vì $n$ để giảm phương sai. Phương pháp
 trực tiếp (DM) dùng một mô hình phần thưởng $\hat{r}(x, a)$ và chệch nếu mô hình đó sai. Bộ ước lượng
 DR~\cite{dudik2011doubly} kết hợp DM và IPS, và không chệch nếu một trong hai thành phần đúng.
 
