@@ -75,6 +75,10 @@ Ghi kết quả vào cột cuối (✅ / ❌ + ghi chú). Nếu một dòng ❌ 
 | 6.2 | Tải CSV, mở bằng Excel | Tiếng Việt đúng dấu, số tài khoản giữ số 0 ở đầu | |
 | 6.3 | Trùng tên cấm vận: đổi ngưỡng tin cậy | Danh sách đổi theo | |
 | 6.4 | Gian lận thẻ | Bảng chất lượng luật và biểu đồ theo ngày | |
+| 6.5 | Tổng quan tuân thủ (`/tuan-thu`) | 4 ô số liệu; bảng chất lượng 4 luật rửa tiền; bảng tỉ lệ vụ phát hiện theo kiểu hình. Chưa chạy `gold.aml_detect` thì báo "Chưa có cảnh báo", không lỗi | |
+| 6.6 | Cảnh báo rửa tiền (`/canh-bao`): lọc kiểu hình "Tiền quay vòng", mức "Cao" | Danh sách đổi theo; mỗi dòng có "Mở hồ sơ" | |
+| 6.7 | Mở một hồ sơ | Sơ đồ dòng tiền (tài khoản bị cảnh báo tô màu), bảng chủ tài khoản, bảng giao dịch có cột nhãn; log có `aml_alert_view` | |
+| 6.8 | Gõ tay `/canh-bao/abc` | Báo lỗi nhập, không truy vấn | |
 
 ## 7. Vòng đời mô hình
 
