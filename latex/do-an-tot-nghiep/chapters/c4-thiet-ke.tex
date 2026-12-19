@@ -1185,15 +1185,330 @@ hoặc qua tool \ma{sanctions\_review} của agent, và mọi kết quả đều
 ngày 06/12 có 19 ứng viên, độ tin cậy từ 0,61 đến 0,8, và không có cạnh nào được tạo tự động.
 
 \section{Ứng dụng}\label{sec:ung-dung}
-% Nguồn: etl/SAN-PHAM-CUOI.md; etl/KIEM-THU-APP.md
-\todo{Portal, app nhân viên, màn hình điều tra cảnh báo, dashboard; ảnh chụp.}
+% Nguồn: etl/SAN-PHAM-CUOI.md §2, §5, §6; etl/KIEM-THU-APP.md; ha-tang/SETUP-LOG.md (12-07, 12-10, 12-11/12)
+
+Người dùng nghiệp vụ không làm việc với Athena hay Neptune trực tiếp. Họ dùng bốn điểm vào, tóm tắt ở
+\cref{tab:diem-vao}. Mục này mô tả cách triển khai cổng web và các màn hình mà phiếu giao nhiệm vụ yêu cầu.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Điểm vào của người dùng}\label{tab:diem-vao}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{4.2cm}X@{}}
+\toprule
+Điểm vào & Người dùng & Truy cập \\
+\midrule
+Cổng web nhân viên & RM, marketing, chuyên viên AML, phân tích, nhóm dữ liệu & HTTPS qua CloudFront, đăng nhập Cognito có MFA \\
+Grafana realtime & Chuyên viên chống gian lận & SSM port forward, cổng 3000 chỉ nghe trên máy \\
+MCP server & Chuyên viên phân tích dùng Claude Desktop hoặc Claude Code & Profile AWS của persona analyst \\
+Reco API & Kênh số (app ngân hàng, tổng đài, email) & Function URL, ký SigV4 bằng role IAM được cấp \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Triển khai cổng web}
+
+Cổng web chạy trên một máy EC2 t4g.small on-demand riêng (AL2023, arm64), tách khỏi máy nguồn Kafka. Lý do tách là máy
+Kafka phải giữ credential của nhiều persona, và ai mở được SSM trên máy đó là chọn được persona bất kỳ. Máy cổng web
+có các đặc điểm sau:
+\begin{itemize}
+  \item security group \emph{không có} ingress, chỉ egress cổng 443. Người dùng vào qua CloudFront với VPC origin;
+  \item IMDSv2 bắt buộc, EBS mã hoá;
+  \item role của máy chỉ assume được role \ma{fingraph-dev-analyst}, nên cổng web thấy dữ liệu đúng như persona analyst:
+        cột PII bị che bởi Lake Formation (\cref{sec:ha-tang});
+  \item quyền duyệt mô hình gợi ý đi qua một role riêng \ma{fingraph-dev-portal-model-approver}, chỉ được khởi chạy
+        vòng duyệt của Step Functions, không ghi S3.
+\end{itemize}
+
+\textbf{Phát hành.} Job CI \ma{portal-image} của repo ETL dựng image Docker arm64, kiểm import trong image rồi đẩy lên ECR
+với tag là SHA của commit. Trên máy, một systemd timer chạy mỗi 2 phút để đọc con trỏ SSM \ma{/fingraph/dev/etl/release}.
+Khi SHA đổi, máy kéo image mới và thay container; khi chưa có image thì giữ bản cũ. Lùi phiên bản chỉ là đặt con trỏ về
+SHA cũ. Đây cùng là con trỏ mà Glue dùng để chọn mã nguồn (\cref{sec:sourcing}), nên một lần phát hành đổi đồng thời
+cả pipeline và giao diện.
+
+\textbf{Hai giao diện trên một image.} Image chứa hai ứng dụng. App nhân viên viết bằng React và FastAPI (Uvicorn), là
+giao diện chính trên link. Ứng dụng Streamlit cũ chạy ở \ma{127.0.0.1:8502}, chỉ vào được bằng SSM port forward, giữ các
+trang kỹ thuật như truy vấn SQL, danh mục dữ liệu và vận hành. Con trỏ SSM \ma{/fingraph/dev/portal/ui} (\ma{web} hoặc
+\ma{streamlit}) quyết định link phục vụ giao diện nào, nên chuyển đổi hay quay lại mất khoảng 2 phút mà không cần
+\ma{terraform apply}. Link chuyển sang app React ngày 12/12 (bản \ma{2cb40b1}).
+
+\textbf{Bảo mật phía web.} Khi chưa đăng nhập, mọi \ma{/api/*} trả 401. Đăng nhập Cognito có MFA; tài khoản phải thuộc
+nhóm \ma{staff} hoặc \ma{data-platform}, nếu không ứng dụng báo chưa được cấp quyền. Chỉ nhóm \ma{data-platform} thấy nút
+duyệt và quay về phiên bản mô hình. Phản hồi có header CSP với \ma{frame-ancestors 'none'}, HSTS và
+\ma{cache-control: no-store}; cookie phiên có tiền tố \ma{\_\_Host-}, cờ \ma{Secure}, \ma{HttpOnly} và
+\ma{SameSite=Lax}. Thao tác nghiệp vụ (ghi phản hồi của khách, mở hồ sơ cảnh báo) được ghi một dòng \ma{[audit]} vào
+CloudWatch Logs \ma{/fingraph/dev/portal}.
+
+\subsection{Các màn hình chính}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Các nhóm màn hình của app nhân viên}\label{tab:man-hinh}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}X@{}}
+\toprule
+Nhóm & Nội dung \\
+\midrule
+Tư vấn khách & Tìm khách theo tên không dấu, số tài khoản hoặc mã khách; hồ sơ 360 (số dư, dòng tiền, sản phẩm đang giữ, đồ thị quan hệ tải khi bấm); gợi ý kèm lý do, ``vì sao không chào sản phẩm khác'' và câu mở lời; ghi phản hồi của khách, giữ lại khi mất mạng và tự gửi lại \\
+Trợ lý AI & Agent nhân viên của \cref{sec:agent}: chữ hiện dần, hiện các bước tra dữ liệu, trích dẫn bấm được; hạn mức số câu mỗi ngày \\
+Chiến dịch & Chọn sản phẩm và số khách, ước tính kết quả và ROI theo chi phí liên hệ, tải CSV \\
+Rủi ro & Tổng quan tuân thủ, cảnh báo rửa tiền và hồ sơ điều tra, trùng tên cấm vận theo ngưỡng tin cậy, chất lượng luật gian lận thẻ theo ngày \\
+Vòng đời mô hình & Các vòng huấn luyện lại, phiên bản, báo cáo đánh giá và độ lệch; duyệt hoặc quay về phiên bản (chỉ nhóm \ma{data-platform}) \\
+Kênh số (demo) & Mô phỏng app ngân hàng cho vài khách mẫu: ưu đãi và lý do viết cho khách, không lộ xác suất hay câu mở lời của RM \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Phiếu giao nhiệm vụ yêu cầu một dashboard tuân thủ và một màn hình điều tra cảnh báo. Hai màn hình này nằm trong nhóm
+Rủi ro và đọc kết quả của \ma{gold.aml\_detect} (\cref{sec:rui-ro}):
+\begin{itemize}
+  \item \textbf{Tổng quan tuân thủ} (\ma{/tuan-thu}): bốn ô số liệu, bảng chất lượng của bốn luật rửa tiền và bảng tỉ lệ
+        vụ được phát hiện theo kiểu hình. Khi job chưa chạy, trang báo ``Chưa có cảnh báo'' thay vì lỗi;
+  \item \textbf{Danh sách cảnh báo} (\ma{/canh-bao}): lọc theo kiểu hình (ví dụ ``Tiền quay vòng'') và mức độ; mỗi dòng có
+        nút ``Mở hồ sơ'';
+  \item \textbf{Hồ sơ cảnh báo} (\ma{/canh-bao/<id>}): sơ đồ dòng tiền với tài khoản bị cảnh báo được tô màu, bảng chủ tài
+        khoản và bảng giao dịch có cột nhãn. Mỗi lần mở hồ sơ ghi một sự kiện \ma{aml\_alert\_view} vào log kiểm toán. Mã
+        hồ sơ sai định dạng bị chặn ngay ở API, trước khi có truy vấn nào.
+\end{itemize}
+Với gian lận thẻ, màn hình theo dõi theo thời gian thực là dashboard Grafana đã mô tả ở \cref{sec:rui-ro}; app nhân viên
+chỉ hiện chất lượng luật tính từ lake.
+\todo{Chèn ảnh chụp: trang Tổng quan tuân thủ, hồ sơ một cảnh báo AML, dashboard Grafana realtime, trang gợi ý cho khách.}
+
+\subsection{Reco API cho kênh số}
+
+Kênh số không nên đọc Athena: mỗi truy vấn mất vài giây và tính tiền theo lượng dữ liệu quét. Vì vậy kết quả chấm điểm
+của hệ gợi ý được đẩy sang bảng DynamoDB \ma{fingraph-dev-reco-serving} (khoá \ma{client\_id}) ngay khi ghi gold. Một
+Lambda với Function URL \ma{AuthType = AWS\_IAM} phục vụ năm endpoint:
+\begin{itemize}
+  \item \ma{GET /v1/recommendations/\{client\_id\}}: danh sách gợi ý kèm lý do;
+  \item \ma{GET /v1/why-not/\{client\_id\}/\{product\}}: vì sao một sản phẩm không được chào;
+  \item \ma{GET /v1/catalog}: danh mục sản phẩm và luật, lấy từ ontology;
+  \item \ma{POST /v1/events}: ghi sự kiện phản hồi;
+  \item \ma{GET /v1/health}: phiên bản mô hình và tháng chấm điểm đang phục vụ.
+\end{itemize}
+Sự kiện hiển thị, nhấp, chấp nhận và từ chối đi qua S3 rồi được nạp vào
+\ma{silver\_corebank.reco\_event} như mọi nguồn khác, khép vòng phản hồi bằng dữ liệu trên lake. Khách thuộc nhóm đối
+chứng nhận danh sách rỗng, để giữ thiết kế đo mức tăng. Phần ontology của hệ gợi ý được trình bày ở \cref{sec:dg-goi-y}.
 
 \section{Kiểm thử}\label{sec:kiem-thu}
-\todo{Viết.}
+% Nguồn: repo ETL commit 2cb40b1, pytest --collect-only (19/12); .github/workflows/ci.yml; etl/KIEM-THU-APP.md;
+% ha-tang/SETUP-LOG.md (lockdown 05/12); etl/onto-acceptance.md
+
+Hệ thống được kiểm ở bốn mức, từ rẻ đến đắt:
+\begin{enumerate}
+  \item \textbf{Test tự động} trong repo ETL, chạy ở CI cho mỗi pull request;
+  \item \textbf{Kiểm thử thủ công sau triển khai} theo checklist, cho những gì chỉ thấy trên hệ thống thật;
+  \item \textbf{Nghiệm thu trên AWS}: phân quyền, đồ thị và bảo trì bảng, chạy bằng script chỉ đọc;
+  \item \textbf{Đánh giá chất lượng}: bộ câu hỏi của agent và backtest luật rủi ro, trình bày ở \cref{ch:dong-gop}.
+\end{enumerate}
+
+\subsection{Test tự động}
+
+Workflow \ma{ci} chạy pytest trên hai phiên bản Python: 3.9 (bản Python của Glue Python Shell) và 3.12. Phần giao diện
+React chạy \ma{npm audit} (chặn lỗ hổng mức cao trong thư viện được đóng gói), \ma{npm test} và \ma{npm run build}, bước
+build kiểm luôn kiểu TypeScript. Test Spark chạy với Spark cục bộ, không cần AWS. \Cref{tab:test} đếm test theo bộ tại
+commit \ma{2cb40b1} của nhánh \ma{main}.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Số test tự động theo bộ (pytest, commit \ma{2cb40b1})}\label{tab:test}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.9cm}r X@{}}
+\toprule
+Bộ & Số test & Phạm vi chính \\
+\midrule
+\ma{sourcing} & 297 & Sáu reader, cấu hình, profile, trạng thái và checkpoint, writer, khung Spark \\
+\ma{orchestrator} & 78 & Lambda trigger, lịch theo profile, giới hạn song song \\
+\ma{recsys} & 63 & Pipeline gợi ý, giải thích, luật ưu đãi, vòng huấn luyện lại \\
+\ma{silver} & 57 & Kiểu và DDL, manifest, đầu vào của runner, writer Spark (SCD2, SCD4a, simple) \\
+\ma{agent} & 56 & Tool, kiểm căn cứ, tầng chỉ số, bộ chấm đánh giá \\
+\ma{ontology} & 49 & TBox, mapping, nạp schema, dựng đồ thị, kiểm SHACL \\
+\ma{portal} & 39 + 18 & Phân quyền persona, dữ liệu, gợi ý; 18 test trang cần Streamlit \\
+\ma{transforms} & 27 & Bảng gold, đánh giá luật thẻ, bảo trì Iceberg, thu thập số liệu vận hành \\
+\ma{web} & 27 & API FastAPI của app nhân viên (cần FastAPI) \\
+\ma{deploy} & 21 & Đóng gói và đẩy mã lên S3, con trỏ phát hành \\
+\ma{simulators} & 4 & Bộ mô phỏng mua sản phẩm \\
+\midrule
+Tổng & 736 & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Con số 736 gồm 691 test thu được trong môi trường chỉ có thư viện pipeline, cộng 45 hàm test của hai module cần Streamlit
+và FastAPI (đếm theo hàm, chưa tính tham số hoá). Hai module này chỉ chạy ở job Python 3.12, nơi CI cài thêm thư viện của ứng dụng. Test của \ma{gold.aml\_detect}
+nằm ở nhánh tính năng riêng, chưa tính vào bảng.
+
+\subsection{Kiểm thử thủ công sau triển khai}
+
+Test tự động không phủ được Cognito, CloudFront, dữ liệu thật trên Athena và giao diện trên trình duyệt. Sau mỗi lần
+triển khai, checklist \ma{KIEM-THU-APP.md} được chạy theo tám nhóm: đăng nhập và phân quyền, khách nhóm đối chứng không
+bao giờ được chào, tư vấn khách và phản hồi, trang kênh số, trợ lý AI, chiến dịch và rủi ro, vòng đời mô hình, cổng nội
+bộ. Mỗi dòng ghi bước làm, kết quả mong đợi và kết quả thật. Nếu một dòng hỏng mà không sửa ngay được, link được trả về
+giao diện cũ bằng con trỏ SSM.
+
+Ví dụ về lỗi chỉ lộ ra ở mức này: lần kiểm ngày 10/12 phát hiện cổng web cũ hiện lời chào cho 398 trên 3.571 khách thuộc
+nhóm đối chứng. Lỗi được sửa trong bản \ma{8ae7f37} cùng ngày, và nhóm thứ hai của checklist dành riêng cho trường hợp này.
+
+\subsection{Nghiệm thu trên AWS}
+
+\begin{itemize}
+  \item \textbf{Phân quyền:} script \ma{lf-check} kiểm từng persona chỉ thấy đúng cột và dòng được phép (cột PII bị che,
+        dòng bị lọc theo khách). Lần khoá quyền ngày 18/11 đạt 9/9 mục; ngày 05/12, sau khi thêm persona khách hàng,
+        đạt 17/17 mục;
+  \item \textbf{Đồ thị:} script nghiệm thu đối soát số nút, số cạnh, uid và luật suy diễn với bảng nguồn (O1--O10). Lần
+        nghiệm thu ngày 06/12 đạt 11/11 mục (\cref{sec:onto});
+  \item \textbf{Bảo trì Iceberg:} mỗi lần chạy so số dòng của từng bảng trước và sau khi gộp file, lệch là dừng
+        (\cref{sec:gold}).
+\end{itemize}
 
 \section{Hiệu năng, chi phí và so sánh công nghệ}\label{sec:hieu-nang}
-% Nguồn: etl/PERF.md; etl/BAO-CAO-KY-THUAT.md §7
-\todo{Độ trễ, thông lượng, thời gian truy vấn, chi phí.}
+% Nguồn: etl/PERF.md (12-12, scripts/perf_bench.py); etl/BAO-CAO-KY-THUAT.md §7 (Cost Explorer, benchmark 18/11);
+% ha-tang/SETUP-LOG.md "Đo độ trễ streaming" (12-12)
+
+Các số đo trong mục này lấy từ hai nguồn. Thời gian truy vấn được đo ngày 12/12 bằng script \ma{perf\_bench.py} với
+persona chỉ đọc, từ máy cá nhân tới vùng \ma{ap-southeast-1}, nên mọi con số đã gồm độ trễ mạng Việt Nam--Singapore. Thời
+gian chạy job lấy từ log của các lần chạy thành công, không chạy thêm job nào để đo.
+
+\subsection{Thời gian phản hồi truy vấn}
+
+Mỗi loại truy vấn chạy 8 lần (Reco API và DynamoDB 30 lần), bỏ lần đầu để làm nóng. Cột ``Athena engine'' là thời gian
+Athena tự báo, không gồm mạng và chờ hàng đợi.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Thời gian phản hồi truy vấn (ms, đo 12/12)}\label{tab:truy-van}
+\begin{tabularx}{\linewidth}{@{}X r r r r@{}}
+\toprule
+Truy vấn & p50 & p95 & Engine p50 & Quét (MB) \\
+\midrule
+DynamoDB \ma{GetItem} & 57,5 & 79,3 & -- & -- \\
+Reco API (Lambda + DynamoDB) & 250,8 & 307,3 & -- & -- \\
+Athena: gợi ý của 1 khách (gold) & 1.057 & 1.895 & 657 & 0,05 \\
+Athena: hồ sơ 360 một khách trên đồ thị & 2.177 & 6.131 & 1.779 & 131,9 \\
+Athena: 2 bước vụ rửa tiền $\to$ tài khoản $\to$ chủ & 1.999 & 2.733 & 1.542 & 69,5 \\
+Athena: tổng hợp toàn đồ thị (8,4 triệu cạnh) & 1.895 & 3.602 & 1.370 & 124,4 \\
+Athena: Santander theo tháng $\times$ phân khúc (13,6 triệu dòng) & 1.926 & 2.199 & 1.377 & 21,1 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\Cref{tab:truy-van} cho thấy ba mức độ trễ rõ rệt, và đó là cơ sở chọn công nghệ cho từng đường phục vụ. Cùng câu hỏi
+``khách X được gợi ý gì'', DynamoDB trả lời trong 57,5~ms; qua Reco API là 250,8~ms, gấp 4,4 lần vì thêm Lambda và
+Function URL; Athena trên Iceberg mất khoảng 1~giây, gấp 18,4 lần. Vì vậy kênh số đi qua DynamoDB, còn Athena dùng cho
+phân tích và truy vết, nơi cần time travel và lọc dòng, cột bằng Lake Formation chứ không cần phản hồi tức thời. Truy vấn
+trên toàn đồ thị 8,4 triệu cạnh vẫn có trung vị dưới 2~giây, nhưng p95 của hồ sơ 360 lên tới 6,1~giây. Với truy vấn nhiều
+bước trong điều tra, hệ thống dùng thêm Neptune theo phiên (\cref{sec:onto}).
+
+\subsection{Thông lượng và độ trễ xử lý}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Khối lượng và thời gian xử lý lô (log tới 18/11)}\label{tab:thong-luong}
+\begin{tabularx}{\linewidth}{@{}X r r r@{}}
+\toprule
+Tầng & Số lần chạy & Bản ghi & Tổng thời gian (s) \\
+\midrule
+Sourcing & 1.126 & 84,7 triệu & 13.900 \\
+Silver & 78 & 83,6 triệu & 5.777 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Bảng silver lớn nhất là \ma{aml\_transfer} với 31,9 triệu dòng, chạy trong 507~giây, tức khoảng 69,6 nghìn dòng mỗi
+giây, tốn 0,70 DPU-giờ (khoảng 0,31 USD). Với nguồn nhỏ, chi phí cố định chiếm phần lớn: \ma{berka\_district} 77 dòng mất
+khoảng 61~giây ở sourcing và 2~phút ở silver (\cref{sec:sourcing}), tức chi phí cố định của mỗi lần chạy job lớn hơn nhiều so với phần xử lý dữ liệu.
+
+Độ trễ của luồng thẻ gồm hai đoạn. Từ ClickHouse nhận giao dịch đến khi có cảnh báo, hai luật dựa trên materialized view
+mất khoảng 2~giây, luật \ma{VELOCITY\_2H} chạy mỗi phút (\cref{tab:luat-the}). Đoạn từ Kafka đến ClickHouse chưa đo được,
+vì thời điểm giao dịch là đồng hồ của bộ mô phỏng, có thể chạy nhanh hơn giờ thật. Cột \ma{kafka\_ts} lấy thời điểm
+Kafka nhận tin đã được thêm ngày 12/12 để đo đoạn này.
+\todo{Bật streaming, chạy stream-latency.ps1 30 phút, điền p50/p95/p99 Kafka→ClickHouse và độ trễ phát hiện theo luật.}
+
+\subsection{So sánh cấu hình Glue}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Các job đồ thị chạy với nhiều cấu hình worker (USD = DPU-giờ $\times$ 0,44)}\label{tab:glue-cau-hinh}
+\begin{tabularx}{\linewidth}{@{}X l r l r r@{}}
+\toprule
+Transform & Worker & Lần & Ngày & Trung vị (s) & USD/lần \\
+\midrule
+\ma{build\_graph} & 2 $\times$ G.1X & 1 & 06/11 & 267 & 0,065 \\
+\ma{build\_graph} & 10 $\times$ G.1X & 4 & 07/11 & 457 & 0,559 \\
+\ma{build\_graph} & 4 $\times$ G.2X & 6 & 22/11--06/12 & 608 & 0,595 \\
+\ma{derive} & 4 $\times$ G.1X & 4 & 07/11 & 110 & 0,054 \\
+\ma{derive} & 4 $\times$ G.2X & 5 & 22/11--06/12 & 77 & 0,075 \\
+\ma{export\_neptune} & 2 $\times$ G.1X & 3 & 07/11--22/11 & 188 & 0,046 \\
+\ma{export\_neptune} & 10 $\times$ G.1X & 1 & 07/11 & 143 & 0,175 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\Cref{tab:glue-cau-hinh} \emph{không} phải một thí nghiệm có kiểm soát. Các cấu hình chạy vào những ngày khác nhau, và dữ
+liệu vào đã lớn lên: đồ thị có khoảng 0,27 triệu nút ngày 06/11 và 3,4 triệu nút từ 22/11. Vì vậy không thể đọc dòng
+\ma{build\_graph} với 2 worker là nhanh hơn 4 worker. Nhận xét chắc chắn duy nhất là
+mở rộng quy mô ở đây chỉ cần đổi cấu hình worker trong YAML, không phải viết lại mã (\cref{tab:profile}): cùng một
+job đã chạy được từ 0,27 đến 3,4 triệu nút. Muốn kết luận về khả năng mở rộng ngang cần chạy cùng một bộ dữ liệu với nhiều cấu hình.
+
+\subsection{Chi phí}
+
+Theo Cost Explorer, tổng chi phí từ 01/09 đến 17/11/2026 là 43,10~USD, khoảng 16,6~USD cho mỗi 30 ngày, thấp hơn nhiều
+so với ngân sách 80~USD/tháng (\cref{sec:ha-tang}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Chi phí thực tế theo nhóm dịch vụ, 01/09--17/11/2026}\label{tab:chi-phi}
+\begin{tabularx}{\linewidth}{@{}X r r@{}}
+\toprule
+Nhóm & USD & Tỉ trọng \\
+\midrule
+Máy nguồn EC2 spot t3.medium, EBS, IP (Redpanda, Postgres, ClickHouse) & 26,18 & 61\% \\
+Glue ETL & 6,99 & 16\% \\
+Thuế & 3,91 & 9\% \\
+Mạng VPC & 3,59 & 8\% \\
+Secrets Manager, KMS & 1,70 & 4\% \\
+S3 & 0,50 & 1\% \\
+Neptune & 0,19 & 0,4\% \\
+\midrule
+Tổng & 43,10 & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Máy chạy liên tục chiếm phần lớn chi phí, còn phần serverless (Glue, Athena, S3) chỉ tốn theo lượng dùng. Hai quyết định
+ở \cref{sec:ha-tang} giữ chi phí thấp: không dùng NAT gateway (khoảng 32~USD/tháng), và bật Neptune theo phiên thay vì
+chạy thường trực. Từ 18/11, báo cáo CUR 2.0 ghi chi phí theo từng tài nguyên, và tag phân bổ chi phí đã được kích hoạt.
+Các thành phần thêm sau ngày 17/11 (máy cổng web, CloudFront, vòng huấn luyện lại trên Fargate) chưa có trong bảng.
+\todo{Cập nhật bảng chi phí tới tháng 12 từ Cost Explorer hoặc CUR, gồm máy cổng web t4g.small và Fargate.}
+
+\subsection{So sánh công nghệ theo đường phục vụ}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Lựa chọn công nghệ theo yêu cầu của từng đường}\label{tab:so-sanh-cong-nghe}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3cm}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{3cm}X@{}}
+\toprule
+Đường & Yêu cầu & Công nghệ & Bằng chứng \\
+\midrule
+Tra cứu theo khoá cho kênh số & Dưới 100~ms, chi phí cố định thấp & DynamoDB on-demand & p50 57,5~ms; qua API 250,8~ms \\
+Phân tích, truy vết, kiểm toán & Phân quyền dòng/cột, time travel & Athena trên Iceberg, Lake Formation & 1--2~s; quét 0,05--132~MB \\
+Duyệt đồ thị nhiều bước & Truy vấn đường đi, khám phá & Neptune theo phiên & Chạy theo phiên, 0,19~USD trong 2,5 tháng \\
+Cảnh báo thẻ & Vài giây, liên tục & Redpanda, ClickHouse, Grafana & Luật MV khoảng 2~s \\
+Biến đổi lô & Mở rộng theo dữ liệu & Glue Spark, Python Shell & 69,6 nghìn dòng/s ở silver \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Nguyên tắc chung là tách lớp tính toán khỏi lớp phục vụ: lớp lô (Glue, Athena) ghi kết quả vào gold, lớp phục vụ giữ bản
+mới nhất theo khoá, còn lớp tốc độ xử lý luồng thẻ. Mỗi lớp chọn công nghệ theo yêu cầu về độ trễ và khối lượng của
+mình. So sánh định tính giữa kho dữ liệu, hồ dữ liệu và lakehouse đã trình bày ở \cref{ch:khao-sat}.
 
 \section{Kết chương}
-\todo{Viết.}
+
+Chương này đã trình bày thiết kế và triển khai nền tảng theo năm khối. Lakehouse trên AWS nạp 12 nhóm nguồn bằng cấu
+hình YAML, chạy lại không trùng dữ liệu nhờ CDC, checkpoint và SCD2, và được quản trị bằng persona cùng Lake Formation;
+toàn bộ hạ tầng khai báo bằng Terraform. Tầng ngữ nghĩa dựng đồ thị 3,4 triệu nút, 8,5 triệu cạnh ngay trong Iceberg,
+từ một TBox duy nhất, với suy diễn tính sẵn và luật kiểm bằng SHACL. AI agent trả lời trên đồ thị và gold bằng 13 công
+cụ, mọi câu trả lời phải có trích dẫn kiểm chứng được. Ba luồng phát hiện rủi ro (gian lận thẻ, rửa tiền, cấm vận) dùng
+lại cả ba khối trên, và được đưa tới người dùng qua cổng web, Grafana, MCP và Reco API.
+
+Các số đo cho thấy đường tra cứu và đường phân tích đáp ứng yêu cầu độ trễ của mình, với chi phí
+khoảng 16,6~USD mỗi 30 ngày tính tới 17/11; độ trễ đầu cuối của luồng thẻ còn chờ đo. Chương
+tiếp theo đi sâu vào những giải pháp nổi bật nhất và đánh giá định lượng chất lượng của chúng.

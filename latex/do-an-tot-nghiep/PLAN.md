@@ -82,3 +82,13 @@ Cuối quyển: các phụ lục rồi tài liệu tham khảo. Đề mục đ�
 | Ngày | Việc | Trạng thái |
 |---|---|---|
 | 19/12 | Khung: soict.sty, bìa, phần đầu, khung 6 chương, phụ lục, refs.bib | xong |
+| 19/12 | Chương 4 đủ 12 mục (4.1–4.12), build 0 cảnh báo | xong |
+
+### `\todo` còn mở cần tác giả cung cấp hoặc chạy
+
+- `gold.aml_detect` chưa chạy thật: chưa có kết quả AML cho 5.5 và trang `/tuan-thu`.
+- Độ trễ Kafka → ClickHouse (`stream-latency.ps1`, cần bật streaming) cho 4.11.2.
+- Bảng chi phí cập nhật tới tháng 12 (cổng web, Fargate) cho 4.11.4.
+- Ảnh chụp: tổng quan tuân thủ, hồ sơ cảnh báo AML, Grafana realtime, trang gợi ý (4.9.2).
+- Số dòng bảng AML / Santander (4.4); đối chiếu tên bảng gold với Glue catalog (4.5).
+- Lời cảm ơn, tên GVHD, kiểm email sinh viên.
