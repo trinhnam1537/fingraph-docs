@@ -1,3 +1,67 @@
 \chapter{Danh mục bảng dữ liệu, topic và endpoint}\label[appendix]{pl:danh-muc}
-% Nguồn: etl/SILVER-ARCHITECTURE.md; ha-tang/STREAMING.md §3; etl/SAN-PHAM-CUOI.md §5
-\todo{Database và bảng silver/gold/onto; topic Kafka; endpoint.}
+% Nguồn: repo ETL silver_etl/entries (35 entry, đọc 19/12); ha-tang/STREAMING.md §3; etl/SAN-PHAM-CUOI.md §5
+
+\section*{B.1. Bảng silver}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Các bảng silver theo database và writer (lược tiền tố \ma{silver\_} của tên database)}\label{tab:bang-silver}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Database & Bảng (writer) \\
+\midrule
+\ma{aml} & \ma{account}, \ma{label}, \ma{laundering\_attempt}, \ma{transfer} (append) \\
+\ma{bank\_marketing} & \ma{contact\_additional}, \ma{contact\_full} (ghi đè bảng) \\
+\ma{berka} & \ma{account}, \ma{card}, \ma{client}, \ma{disp}, \ma{district}, \ma{loan}, \ma{standing\_order} (ghi đè bảng); \ma{trans} (append) \\
+\ma{cards} & \ma{card\_authorization}, \ma{chargeback} (append) \\
+\ma{corebank} & \ma{account}, \ma{card}, \ma{client}, \ma{disp}, \ma{loan}, \ma{standing\_order} (SCD2); \ma{district} (ghi đè bảng); \ma{trans}, \ma{reco\_event} (append) \\
+\ma{fx} & \ma{cnb\_czk\_rate} (ghi đè bảng); \ma{vcb\_vnd\_rate} (append) \\
+\ma{mbd} & \ma{client\_split}, \ma{target\_month} (ghi đè bảng) \\
+\ma{opensanctions} & \ma{entity}, \ma{target} (SCD2); \ma{entity\_change} (append) \\
+\ma{paysim} & \ma{transaction}, \ma{fraud\_label} (append) \\
+\ma{santander} & \ma{customer\_month} (ghi đè bảng) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Tổng cộng 35 bảng trong 10 database. Các bảng gold chính ở \cref{tab:gold}; đồ thị tri thức nằm trong database
+\ma{track\_a\_onto} (\cref{sec:onto}).
+
+\section*{B.2. Topic Kafka}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Các topic trên Redpanda}\label{tab:topic}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5.2cm}X@{}}
+\toprule
+Topic & Cấu hình \\
+\midrule
+\ma{card.authorizations} & 3 phân vùng, 1 bản sao, giữ 7 ngày hoặc 4~GiB mỗi phân vùng; giao dịch thẻ từ simulator \\
+\ma{aml.interbank.transfers} & Như trên; chuyển tiền liên ngân hàng phát lại từ IBM AML \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\clearpage
+\section*{B.3. Endpoint}
+
+\begin{table}[!h]
+\centering\small
+\caption{Endpoint cho người dùng và cho máy}\label{tab:endpoint}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5.6cm}X@{}}
+\toprule
+Endpoint & Mục đích, xác thực \\
+\midrule
+Cổng web (CloudFront) & App nhân viên; Cognito có MFA, nhóm \ma{staff} hoặc \ma{data-platform} \\
+Cổng nội bộ \ma{127.0.0.1:8502} & Streamlit: SQL, danh mục dữ liệu, vận hành; chỉ qua SSM \\
+Grafana \ma{:3000}, Redpanda Console \ma{:8080} & Dashboard realtime và lake; chỉ qua SSM \\
+\ma{GET /v1/recommendations/\allowbreak\{client\_id\}} & Reco API: gợi ý kèm lý do; ký SigV4 \\
+\ma{GET /v1/why-not/\allowbreak\{client\_id\}/\allowbreak\{product\}} & Reco API: vì sao không chào \\
+\ma{GET /v1/catalog} & Reco API: danh mục sản phẩm và luật từ ontology \\
+\ma{POST /v1/events} & Reco API: sự kiện hiển thị, nhấp, chấp nhận, từ chối \\
+\ma{GET /v1/health} & Reco API: phiên bản mô hình đang phục vụ \\
+MCP server \ma{fingraph} & Công cụ của agent cho Claude Desktop, Claude Code; profile analyst \\
+Lambda \ma{fingraph-dev-trigger} & Kích chuỗi nạp và silver cho một entry \\
+\bottomrule
+\end{tabularx}
+\end{table}

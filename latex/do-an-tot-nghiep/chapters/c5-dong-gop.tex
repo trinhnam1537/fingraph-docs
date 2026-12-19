@@ -199,8 +199,9 @@ Agent của đề tài (\cref{sec:agent}) khác text-to-SQL ở bốn điểm:
 
 \textbf{Thiết kế đánh giá.} Bộ câu hỏi gồm 61 câu thuộc năm use case: A (trợ lý RM) 22 câu, B (AML) 12, C (phân tích tự
 phục vụ) 12, D (khách hàng) 8 và E (quản trị dữ liệu) 7 (\cref{pl:cau-hoi}). Mỗi câu có đáp án sinh bằng một truy
-vấn SQL chạy dưới quyền kỹ sư dữ liệu, và được chấm tất định theo một trong bốn kiểu: số (23 câu), từ chối (13), tập chính
-xác (11) và chứa chuỗi (7). Không dùng LLM làm giám khảo. Agent đối chứng dùng cùng mô hình (Claude Opus 4.6 trên
+vấn SQL chạy dưới quyền kỹ sư dữ liệu, và được chấm tất định theo một trong bốn kiểu: số (27 câu), từ chối (15), tập chính
+xác (12) và chứa chuỗi (7). Lượt chạy ngày 19/11 dùng 60 câu; câu A22 (nên chào sản phẩm gì, CQ4) được thêm vào bộ câu
+sau lượt chạy đó nên không có trong kết quả. Không dùng LLM làm giám khảo. Agent đối chứng dùng cùng mô hình (Claude Opus 4.6 trên
 Bedrock), cùng vòng lặp, cùng bộ câu và cùng bộ chấm, chỉ khác ở bốn điểm trên. Nó nhận lược đồ thô đầy đủ (khoảng 12
 nghìn token) và một công cụ SQL.
 
@@ -246,6 +247,9 @@ merchant, và cho công cụ tra cả phần đuôi của mã.
 \textbf{Giới hạn (mức E6).} Kết quả chỉ có \emph{một lượt} chạy. Lượt 2 và 3 bị dừng vì Bedrock giới hạn token mỗi phút và
 phiên AWS hết hạn. Bộ câu do tác giả viết và có ``công cụ kỳ vọng''. Agent đối chứng khác agent ontology ở bốn điểm cùng
 lúc, nên mức cải thiện 22 điểm là của \emph{cả cấu hình}, chưa tách được phần riêng của ontology.
+Bảy câu thêm ngày 05/12 cho phần gợi ý có lý do (A23--A28, D09) chỉ được chạy riêng một lượt với agent ontology: đạt cả
+7 câu, trong đó A26 trượt ở lần đầu vì hết 12 lượt khi tự viết SQL và đạt sau khi thêm một chỉ số định nghĩa sẵn. Bảy
+câu này không có agent đối chứng nên không đưa vào so sánh.
 \todo{Nếu kịp: chạy thêm 2 lượt tuần tự cho cả hai agent để có khoảng tin cậy qua lượt.}
 
 \section{Phát hiện rủi ro trên lakehouse và đồ thị}\label{sec:dg-rui-ro}

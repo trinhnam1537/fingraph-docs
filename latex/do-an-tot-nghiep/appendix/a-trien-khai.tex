@@ -1,3 +1,64 @@
 \chapter{Hướng dẫn triển khai và chạy lại hệ thống}\label[appendix]{pl:trien-khai}
-% Nguồn: ha-tang/RUNBOOK-KHOI-DONG.md; ha-tang/SETUP-LOG.md §3
-\todo{Yêu cầu, Terraform bootstrap và dev, khởi động và tạm dừng hệ thống demo.}
+% Nguồn: ha-tang/RUNBOOK-KHOI-DONG.md; ha-tang/SETUP-LOG.md; terraform/bootstrap/*.tf; .github/workflows (hai repo)
+
+Phụ lục này tóm tắt các bước dựng lại nền tảng từ một tài khoản AWS trống, và cách bật, tắt các thành phần chạy theo
+phiên. Chi tiết từng lệnh nằm trong nhật ký \ma{SETUP-LOG} và runbook của repo tài liệu.
+
+\section*{A.1. Công cụ cần có}
+
+Terraform, AWS CLI v2 kèm plugin Session Manager, Python 3.12 (môi trường của repo ETL), PowerShell và quyền quản trị trên
+một tài khoản AWS. Mọi thao tác dùng vùng \ma{ap-southeast-1}.
+
+\section*{A.2. Thứ tự dựng hạ tầng}
+
+\begin{enumerate}
+  \item \textbf{Bootstrap} (\ma{terraform/bootstrap}, chạy một lần bằng quyền quản trị): bucket S3 chứa state (mã hoá,
+        bật version, chặn truy cập công khai); nhà cung cấp OIDC của GitHub và role cho GitHub Actions; role
+        \ma{etl-deployer} cho repo ETL; nhóm IAM cho người phát triển và cho người dùng persona.
+  \item \textbf{Môi trường \ma{dev}} (\ma{terraform/envs/dev}): mở pull request để workflow \ma{terraform-plan} chạy
+        \ma{fmt}, \ma{validate}, \ma{plan}; sau khi merge, chạy tay workflow \ma{terraform-apply}, chọn \ma{dev} và gõ
+        \ma{APPLY}. Lần apply đầu dựng 16 module (\cref{tab:module-tf}).
+  \item \textbf{Khoá quyền Lake Formation}: chạy \ma{lf-lockdown.ps1} để bỏ quyền mặc định khi tạo bảng, rồi chạy
+        \ma{lf-check.py} để kiểm từng persona (\cref{ssec:persona}).
+  \item \textbf{Phát hành mã ETL}: merge vào nhánh \ma{main} của repo ETL; workflow \ma{ci} chạy test, đóng gói
+        \ma{etl.zip}, đặt con trỏ \ma{/fingraph/dev/etl/release} và đồng bộ YAML vào \ma{job\_config}. Lịch chạy được
+        \ma{schedule-sync} tạo tự động.
+  \item \textbf{Nạp lần đầu}: kích Lambda \ma{fingraph-dev-trigger} cho từng nhóm nguồn, rồi chạy các job gold và chuỗi
+        đồ thị \ma{onto.load\_schema}, \ma{onto.build\_graph}, \ma{onto.derive}; cuối cùng chạy script nghiệm thu đồ thị.
+\end{enumerate}
+
+\section*{A.3. Thông tin xác thực}
+
+Lệnh \ma{scripts/iam/assume-all.ps1} hỏi mã MFA rồi ghi bốn profile: quản trị hạ tầng, kỹ sư dữ liệu, analyst và persona
+khách hàng mẫu. Mỗi role cần một mã MFA mới. Phiên sống tối đa 12 giờ; lệnh nào treo hoặc báo \ma{ExpiredToken} thì chạy
+lại bước này.
+
+\section*{A.4. Bật và tắt theo phiên}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Các thành phần chạy theo phiên}\label{tab:theo-phien}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.2cm}@{}}
+\toprule
+Thành phần & Lệnh & Ghi chú \\
+\midrule
+Luồng thẻ & \ma{streaming.sh start|stop|status} trên máy nguồn (qua SSM) & Bật trước demo ít nhất 30 phút để dashboard có số liệu \\
+Máy cổng web & \ma{portal.ps1 start|stop|status} & Container sẵn sàng sau khoảng 1 phút \\
+Giao diện trên link & \ma{portal.ps1 ui web|streamlit} & Đổi sau khoảng 2 phút \\
+Neptune & \ma{neptune-session.ps1 start|stop|load} & Khởi động 5--10 phút; AWS tự bật lại sau 7 ngày dừng \\
+Grafana, Redpanda Console & SSM port forward cổng 3000 và 8080 & Không mở cổng ra Internet \\
+Vòng huấn luyện lại & \ma{mlops.ps1 schedule on|off} & Tắt trước demo để số liệu không đổi \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Máy nguồn Kafka không tắt, vì nó giữ Postgres của core banking (nguồn nạp hằng ngày), Redpanda, ClickHouse và Grafana. Máy
+nguồn là spot nên định danh máy đổi mỗi lần bị thay; các script luôn tra máy theo tag tên thay vì dùng định danh cũ. Topic
+Kafka giữ tin 7 ngày, nên luồng thẻ phải được bật ít nhất một lần trong mỗi 7 ngày để tầng nạp không mất phần tin chưa
+ghi xuống lake.
+
+\section*{A.5. Lùi phiên bản}
+
+Mã ETL và cổng web cùng đọc con trỏ SSM \ma{/fingraph/dev/etl/release}. Lùi phiên bản là đặt con trỏ về mã băm commit cũ:
+Glue dùng bản cũ ở lần chạy kế tiếp, máy cổng web đổi container trong khoảng 2 phút. Hạ tầng lùi bằng cách revert commit
+Terraform rồi apply lại.
