@@ -2,19 +2,13 @@
 % Nguồn: bao-cao/recsys/v2/reports/santander/data.md; etl/RECSYS-SANTANDER.md §1, §3, §6.1;
 %        etl/RECSYS-V2.md §1, §4-7, §12.1, §14.1; bao-cao/recsys/v2/reports/corebank/offline.md
 
-Chương này khảo sát hai miền dữ liệu của đề tài, chỉ ra những đặc điểm quyết định cách thiết kế mô hình
-và cách đánh giá, rồi phân tích yêu cầu đối với hệ thống. Phần cuối trình bày cách làm sạch dữ liệu,
-định nghĩa nhãn và chia dữ liệu theo thời gian.
-
 \section{Bộ dữ liệu Santander}\label{sec:santander}
 
 Bộ dữ liệu \emph{Santander Product Recommendation}~\cite{santander2016kaggle} được ngân hàng Santander
-công bố cho một cuộc thi trên Kaggle năm 2016. Mỗi dòng là một cặp (khách, tháng) với 48 cột. Phần đầu
-là hồ sơ khách: tuổi, thâm niên, thu nhập hộ gia đình, phân khúc, kênh mở tài khoản, tỉnh, cờ khách
-hoạt động. Phần sau là 24 cờ cho biết khách có đang giữ từng sản phẩm hay không. Dữ liệu không có giao
-dịch, số dư hay lịch sử liên hệ, nên mọi tín hiệu hành vi phải suy ra từ việc khách giữ và bỏ sản phẩm
-qua các tháng. \Cref{tab:santander-quy-mo} tóm tắt quy mô và chất lượng của dữ liệu sau khi nạp vào lớp
-silver của lakehouse.
+công bố cho một cuộc thi trên Kaggle năm 2016. Mỗi dòng là một cặp (khách, tháng) với 48 cột: hồ sơ khách
+(tuổi, thâm niên, thu nhập hộ gia đình, phân khúc, kênh mở tài khoản, tỉnh, cờ hoạt động) và 24 cờ giữ
+sản phẩm. Dữ liệu không có giao dịch, số dư hay lịch sử liên hệ, nên mọi tín hiệu hành vi phải suy ra từ
+việc khách giữ và bỏ sản phẩm qua các tháng (\cref{tab:santander-quy-mo}).
 
 \begin{table}[htbp]
   \centering
@@ -35,19 +29,13 @@ silver của lakehouse.
   \caption{Quy mô và chất lượng dữ liệu Santander.}\label{tab:santander-quy-mo}
 \end{table}
 
-Sau khi ép kiểu, dữ liệu không có dòng trùng và không có giá trị sai kiểu. Thuộc tính thiếu nhiều nhất là thu nhập hộ gia đình (\SI{20.48}{\percent}),
-nhưng đề tài không điền giá trị thay thế: giá trị thiếu được giữ nguyên, và LightGBM tự học nên đưa
-giá trị thiếu sang nhánh nào ở mỗi nút chia. Các thuộc tính
-hồ sơ khác thiếu dưới \SI{1.4}{\percent}.
-
-\Cref{fig:santander-thang} cho thấy hai đặc điểm theo thời gian. Thứ nhất, số khách tăng đột ngột từ
-\num{632110} ở tháng 06/2015 lên \num{829817} ở tháng 07/2015, sau đó chỉ tăng chậm. Đây là thay đổi
-phạm vi dữ liệu của nguồn, không phải tăng trưởng khách hàng. Cùng lúc đó, tỉ lệ khách có mua giảm từ
-khoảng \SI{4}{\percent} xuống khoảng \SI{3}{\percent}, nên các tháng trước và sau mốc này không hoàn toàn
-cùng phân bố. Thứ hai,
-tỉ lệ khách có mua dao động theo tháng: cao nhất ở 05/2015 (\SI{5.30}{\percent}); sau mốc 07/2015, cao
-nhất ở 01/2016 (\SI{3.95}{\percent}). Tập huấn luyện chưa đủ một năm nên không tách được mùa vụ. Vì vậy mô hình không
-dùng tháng dương lịch làm đặc trưng.
+Giá trị thiếu, nhiều nhất ở thu nhập hộ gia đình, được giữ nguyên: LightGBM tự học nên đưa giá trị thiếu
+sang nhánh nào ở mỗi nút chia. \Cref{fig:santander-thang} cho thấy hai đặc điểm theo thời gian. Số khách
+tăng đột ngột từ \num{632110} (06/2015) lên \num{829817} (07/2015) do nguồn đổi phạm vi dữ liệu, cùng lúc
+tỉ lệ khách có mua giảm từ khoảng \SI{4}{\percent} xuống khoảng \SI{3}{\percent}, nên hai giai đoạn không
+hoàn toàn cùng phân bố. Tỉ lệ có mua còn dao động theo tháng: cao nhất ở 05/2015 (\SI{5.30}{\percent}); sau
+mốc 07/2015, cao nhất ở 01/2016 (\SI{3.95}{\percent}). Tập huấn luyện chưa đủ một năm nên không tách được
+mùa vụ, và mô hình không dùng tháng dương lịch làm đặc trưng.
 
 \begin{figure}[htbp]
   \centering
@@ -94,33 +82,20 @@ dùng tháng dương lịch làm đặc trưng.
 
 \section{Bộ dữ liệu core banking}\label{sec:corebank}
 
-Miền core banking xây từ bộ dữ liệu ngân hàng Berka~\cite{berka1999pkdd}, gồm khách, tài khoản, giao
-dịch, khoản vay và thẻ của một ngân hàng Séc giai đoạn 1993--1998. Sau khi tổng hợp theo tháng, dữ liệu
-có \num{4500} khách trong 66 tháng, tổng cộng \num{158615} dòng (khách, tháng). Khác với Santander, Berka
-có giao dịch và số dư, nên đặc trưng hành vi phong phú hơn: số dư bình quân, dòng tiền vào ra, số lần
-rút tiền mặt, thâm niên tài khoản.
+Miền core banking xây từ dữ liệu ngân hàng Berka~\cite{berka1999pkdd} (khách, tài khoản, giao dịch, khoản
+vay, thẻ của một ngân hàng Séc, 1993--1998): \num{4500} khách, 66 tháng, \num{158615} dòng (khách, tháng).
+Khác Santander, Berka có giao dịch và số dư. Hệ thống chào 4 sản phẩm, mỗi sản phẩm khách chỉ mua một lần.
+Thanh toán định kỳ và bảo hiểm không được gợi ý vì nhãn lệch: \SI{70}{\percent} lượt ``mua'' thanh toán định
+kỳ rơi vào ba tháng đầu sau khi mở tài khoản, tức là thao tác mở tài khoản chứ không phải quyết định mua. Nhãn
+là việc khách mua một sản phẩm chưa giữ trong \emph{ba} tháng sau, nên tỉ lệ dương và độ đo xếp hạng của hai
+miền không so trực tiếp được.
 
-Hệ thống chỉ chào 4 sản phẩm: khoản vay, thẻ classic, thẻ junior và thẻ vàng. Mỗi sản phẩm khách chỉ
-mua một lần. Hai sản phẩm còn lại của Berka là thanh toán định kỳ và bảo hiểm không được gợi ý, vì nhãn
-của chúng bị lệch: \SI{70}{\percent} lượt ``mua'' thanh toán định kỳ rơi vào ba tháng đầu sau khi mở tài
-khoản, tức là thao tác mở tài khoản chứ không phải quyết định mua. Nhãn của một dòng là việc khách mua
-một sản phẩm chưa giữ trong ba tháng sau, khác với cửa sổ một tháng của Santander. Vì cửa sổ nhãn khác
-nhau, tỉ lệ dương và các độ đo xếp hạng của hai miền không so trực tiếp được với nhau.
-
-Để có một ngân hàng ``đang chạy'', đề tài dời toàn bộ mốc thời gian của Berka thêm 24 năm. Từ tháng
-01/2023, một bộ mô phỏng sinh thêm giao dịch và khách mới cho các tháng tiếp theo, gọi là các tháng
-\emph{live}. Nhãn dùng cho đánh giá offline cắt ở tháng
-12/2022. Từ năm 2023, lượt mua vay và thẻ do bộ mô phỏng sinh theo một hàm xu hướng ẩn, và tăng lên khi
-khách được chào. Những lượt mua này phản ánh giả định của bộ mô phỏng và bị ảnh hưởng bởi chính lời chào,
-nên không được dùng làm nhãn offline. Mọi độ đo độ chính xác trên miền này vì vậy được tính trên phần lịch
-sử. Các tháng live chỉ dùng để chấm điểm phục vụ, đo độ trôi dữ liệu, và chạy vòng phản hồi ở
-\cref{sec:online}.
-
-Miền core banking có đồ thị tri thức. Khách, tài khoản, vị trí, sản
-phẩm đang giữ và danh mục sản phẩm đều có mặt trong KG, theo ontology \texttt{fin:} của nền tảng dữ
-liệu. Ontology còn chứa luật đủ điều kiện của từng sản phẩm, ví dụ thẻ vàng yêu cầu số dư bình quân ba
-tháng từ \num{50000} CZK. Vì vậy miền này được dùng cho RQ2. \Cref{tab:hai-mien} so sánh hai miền dữ
-liệu.
+Đề tài dời mốc thời gian của Berka thêm 24 năm; từ 01/2023, một bộ mô phỏng sinh giao dịch và khách mới cho
+các tháng \emph{live}. Lượt mua ở các tháng này do bộ mô phỏng sinh theo một hàm xu hướng ẩn và tăng khi
+khách được chào, nên không dùng làm nhãn offline: nhãn offline cắt ở 12/2022, còn các tháng live chỉ dùng
+để chấm điểm, đo độ trôi và chạy vòng phản hồi (\cref{sec:online}). Khách, tài khoản, vị trí, sản phẩm đang
+giữ và danh mục sản phẩm có mặt trong KG theo ontology \texttt{fin:}; ontology còn chứa luật đủ điều kiện,
+ví dụ thẻ vàng yêu cầu số dư bình quân ba tháng từ \num{50000} CZK. \Cref{tab:hai-mien} so sánh hai miền.
 
 \begin{table}[htbp]
   \centering
@@ -142,12 +117,9 @@ liệu.
 
 \section{Đặc điểm hành vi mua sản phẩm}\label{sec:hanh-vi}
 
-Lượt thêm sản phẩm phân bố rất lệch giữa các sản phẩm. Trên toàn bộ các tháng có nhãn của Santander, năm
-sản phẩm chiếm \SI{80.1}{\percent} số lượt thêm (\cref{tab:top-san-pham}). Ở chiều ngược lại, sáu sản
-phẩm có dưới 200 lượt thêm trong cả 16 tháng, và hai sản phẩm tiết kiệm (\texttt{ahor}) và bảo lãnh
-(\texttt{aval}) chỉ có 2 và 4 lượt. Hai sản phẩm này bị bỏ khỏi danh sách gợi ý vì không có đủ mẫu để
-học hay để đánh giá. \Cref{fig:luot-them} biểu diễn số lượt thêm của cả 24 sản phẩm trên thang
-logarit.
+Lượt thêm phân bố rất lệch: trên mọi tháng có nhãn của Santander, năm sản phẩm chiếm \SI{80.1}{\percent}
+số lượt thêm (\cref{tab:top-san-pham}), trong khi sáu sản phẩm có dưới 200 lượt trong cả 16 tháng. Tiết kiệm
+(\texttt{ahor}) và bảo lãnh (\texttt{aval}) chỉ có 2 và 4 lượt nên bị bỏ khỏi danh sách gợi ý.
 
 \begin{table}[htbp]
   \centering
@@ -171,34 +143,8 @@ logarit.
   \label{tab:top-san-pham}
 \end{table}
 
-\begin{figure}[htbp]
-  \centering
-  \begin{tikzpicture}
-    \begin{axis}[
-      xbar, xmode=log, log origin=infty,
-      width=0.82\linewidth, height=10.5cm,
-      bar width=6pt, enlarge y limits=0.03,
-      xmin=1, xmax=500000,
-      xlabel={Số lượt thêm (thang logarit)},
-      symbolic y coords={ahor,aval,viv,hip,cder,pres,deme,ctju,plan,ctpp,deco,fond,ctop,valo,ctma,reca,dela,ecue,cno,cco,tjcr,nomina,nom\_pens,recibo},
-      ytick=data, yticklabel style={font=\footnotesize\ttfamily},
-      xmajorgrids, grid style={gray!25},
-      ]
-      \addplot[fill=chinh, draw=none] coordinates {
-        (2,ahor) (4,aval) (70,viv) (75,hip) (136,cder) (147,pres) (250,deme) (482,ctju)
-        (618,plan) (2418,ctpp) (3061,deco) (3693,fond) (3869,ctop) (4848,valo) (6856,ctma)
-        (9234,reca) (12659,dela) (26361,ecue) (37098,cno) (69103,cco) (69118,tjcr)
-        (73753,nomina) (84709,nom\_pens) (153146,recibo)};
-    \end{axis}
-  \end{tikzpicture}
-  \caption{Số lượt thêm của 24 sản phẩm Santander trên toàn bộ các tháng có nhãn.}
-  \label{fig:luot-them}
-\end{figure}
-
-\Cref{tab:top-san-pham} còn cho thấy hai điều ảnh hưởng tới thiết kế. Một là tỉ lệ đang giữ không đi
-cùng tỉ lệ mua: tài khoản thanh toán \texttt{cco} có ở \SI{66.1}{\percent} dòng nhưng chỉ chiếm
-\SI{12.3}{\percent} lượt thêm, vì phần lớn khách đã có sẵn. Hai là ở nhiều sản phẩm, số lượt bỏ gần bằng
-số lượt thêm. Ví dụ \texttt{nom\_pens} có \num{84709} lượt thêm và \num{76068} lượt bỏ: khách bật rồi tắt sản
+Tỉ lệ đang giữ không đi cùng tỉ lệ mua: \texttt{cco} có ở \SI{66.1}{\percent} dòng nhưng chỉ chiếm
+\SI{12.3}{\percent} lượt thêm. Ở nhiều sản phẩm, số lượt bỏ gần bằng số lượt thêm, ví dụ \texttt{nom\_pens} có \num{84709} lượt thêm và \num{76068} lượt bỏ: khách bật rồi tắt sản
 phẩm nhiều lần. Bằng chứng trực tiếp hơn có ở \cref{sec:ket-qua}: luật chỉ gợi ý lại sản phẩm khách vừa bỏ
 hoặc từng giữ đã đúng ở vị trí đầu với \SI{70.8}{\percent} khách có mua, trong khi đoán ngẫu nhiên chỉ đúng
 \SI{6.5}{\percent}. Nhiều lượt ``thêm'' vì vậy là mở lại một sản phẩm khách từng giữ. Điều này có ba hệ quả:
@@ -212,23 +158,19 @@ hoặc từng giữ đã đúng ở vị trí đầu với \SI{70.8}{\percent} k
         lượt thêm trong tháng kiểm thử, nên độ chính xác trên các sản phẩm này không đánh giá được.
 \end{itemize}
 
-Miền core banking còn khó hơn về mặt này. Trên 1.369 dòng kiểm thử có mua, mỗi dòng có trung bình 3,85
-sản phẩm đủ điều kiện và 1,01 sản phẩm được mua (tính trên mọi dòng kiểm thử thì trung bình là 3,73 sản phẩm
-đủ điều kiện), nên đoán ngẫu nhiên đã đúng ở vị trí đầu với xác suất 0,266.
-\SI{75}{\percent} dòng kiểm thử không giữ sản phẩm nào trong 4 sản phẩm được chào. Thông tin ``khách
-đang giữ gì'' vì vậy gần như không phân biệt được các khách với nhau, đây là lý do các mô hình lọc cộng
-tác thuần không áp dụng được ở miền này (\cref{sec:ket-qua}).
+Ở core banking, mỗi dòng kiểm thử có mua có trung bình 3,85 sản phẩm đủ điều kiện và 1,01 sản phẩm được
+mua, nên đoán ngẫu nhiên đã đúng ở vị trí đầu với xác suất 0,266. \SI{75}{\percent} dòng kiểm thử không
+giữ sản phẩm nào trong 4 sản phẩm được chào, nên ``khách đang giữ gì'' gần như không phân biệt được các
+khách; đây là lý do lọc cộng tác thuần không áp dụng được ở miền này (\cref{sec:ket-qua}).
 
 \section{Phân tích yêu cầu}\label{sec:yeu-cau}
 
-\subsection{Yêu cầu chức năng}
-
-Hệ gợi ý phục vụ năm nhóm người dùng, kể cả các hệ thống khác, mỗi nhóm cần một chức năng khác nhau (\cref{tab:chuc-nang}).
-Điểm chung là mọi chức năng đọc cùng một bảng gợi ý trên lakehouse, nên một lần chấm điểm cho ra một bộ
-gợi ý thống nhất trên mọi giao diện.
+Hệ gợi ý phục vụ năm nhóm người dùng (\cref{tab:chuc-nang}). Mọi chức năng đọc cùng một bảng gợi ý trên
+lakehouse, nên một lần chấm điểm cho ra một bộ gợi ý thống nhất trên mọi giao diện.
 
 \begin{table}[htbp]
   \centering
+  \small
   \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.3cm} X@{}}
     \toprule
     Người dùng & Chức năng \\
@@ -240,8 +182,7 @@ gợi ý thống nhất trên mọi giao diện.
       Chọn một sản phẩm, số khách cần liên hệ và chi phí một lần liên hệ. Nhận danh sách khách xếp theo
       xác suất, số khách kỳ vọng nhận lời và lợi nhuận kỳ vọng so với chọn ngẫu nhiên. \\
     Khách hàng &
-      Xem tối đa 2 ưu đãi dành cho mình kèm lý do. Đánh dấu quan tâm hoặc ẩn ưu đãi; ưu đãi đã ẩn không
-      được chào lại trong 60 ngày. \\
+      Xem tối đa 2 ưu đãi kèm lý do. Đánh dấu quan tâm hoặc ẩn ưu đãi; ưu đãi đã ẩn không được chào lại trong 60 ngày. \\
     Hệ thống khác &
       Gọi Reco API để lấy gợi ý của một khách và gửi sự kiện phản hồi (hiển thị, bấm, nhận, bỏ qua). \\
     Người vận hành mô hình &
@@ -252,76 +193,36 @@ gợi ý thống nhất trên mọi giao diện.
   \caption{Chức năng chính của hệ thống gợi ý.}\label{tab:chuc-nang}
 \end{table}
 
-\subsection{Yêu cầu đối với quy trình đánh giá}
-
-Với dữ liệu có nhãn hiếm và phân bố lệch, một quy trình đánh giá lỏng lẻo dễ cho ra con số đẹp nhưng sai.
-Đề tài đặt ra các yêu cầu sau:
-\begin{itemize}
-  \item \textbf{Không rò rỉ thời gian.} Đặc trưng tại tháng $t$ chỉ dùng dữ liệu tới hết tháng $t$; nhãn là
-        hành vi sau $t$. Dữ liệu được chia theo tháng, không chia ngẫu nhiên.
-  \item \textbf{Chọn trên tập kiểm định, báo cáo trên tập kiểm thử.} Mọi siêu tham số và lựa chọn mô hình
-        dùng tập kiểm định. Tập kiểm thử chỉ được chấm một lần cho mỗi phiên bản mô hình.
-  \item \textbf{Có đối chứng bắt buộc.} Mô hình phải vượt độ phổ biến và luật hành vi đơn giản; trên
-        Santander còn phải so với lời giải phổ biến của cuộc thi.
-  \item \textbf{Báo cáo độ khó của bài toán.} Mọi độ đo xếp hạng được đọc so với mức của đoán ngẫu nhiên
-        trong các sản phẩm đủ điều kiện, không so với 0.
-  \item \textbf{Có khoảng tin cậy.} Chênh lệch giữa hai mô hình được kiểm bằng bootstrap ghép cặp 1000 lần;
-        không kết luận từ chênh lệch nằm trong nhiễu.
-  \item \textbf{Đo ngoài độ chính xác.} Ngoài xếp hạng còn đo nhắm khách theo sản phẩm, hiệu chỉnh xác
-        suất, độ phủ, chênh lệch giữa các nhóm khách, độ ổn định theo tháng và giá trị kinh doanh.
-\end{itemize}
-
-\subsection{Yêu cầu phi chức năng}
-
-\begin{itemize}
-  \item \textbf{Giải thích được và không phân biệt đối xử.} Mỗi gợi ý có lý do bằng tiếng Việt, đúng với
-        điều mô hình đã dùng. Giới tính, tuổi và vùng không bao giờ được nêu làm lý do, kể cả khi mô hình
-        có dùng chúng để dự đoán.
-  \item \textbf{Phân quyền dữ liệu.} RM và marketing đọc được gợi ý của mọi khách; khách chỉ đọc được dòng
-        của chính mình. Sự kiện phản hồi không chứa thông tin định danh cá nhân.
-  \item \textbf{Truy vết và quay lui.} Mỗi dòng gợi ý ghi phiên bản mô hình và tháng chấm. Đổi phiên bản
-        đang phục vụ chỉ cần đổi một con trỏ trong kho mô hình rồi chấm lại.
-  \item \textbf{Tách mô hình khỏi chính sách.} Luật nghiệp vụ, ngưỡng xác suất và chính sách liên hệ đổi
-        được mà không cần huấn luyện lại mô hình.
-\end{itemize}
+Yêu cầu phi chức năng gồm bốn điểm. \textbf{Giải thích được và không phân biệt đối xử}: mỗi gợi ý có lý do
+tiếng Việt đúng với điều mô hình đã dùng; giới tính, tuổi và vùng không bao giờ được nêu làm lý do, kể cả khi
+mô hình có dùng chúng. \textbf{Phân quyền}: RM và marketing đọc gợi ý của mọi khách, khách chỉ đọc dòng của
+mình; sự kiện phản hồi không chứa thông tin định danh. \textbf{Truy vết và quay lui}: mỗi dòng gợi ý ghi phiên
+bản mô hình và tháng chấm; đổi phiên bản chỉ cần đổi một con trỏ trong kho mô hình rồi chấm lại. \textbf{Tách
+mô hình khỏi chính sách}: luật nghiệp vụ, ngưỡng và chính sách liên hệ đổi được mà không cần huấn luyện lại.
+Với nhãn hiếm và phân bố lệch, quy trình đánh giá cũng phải chặt: không rò rỉ thời gian, có đối chứng bắt
+buộc, đọc độ đo so với mức ngẫu nhiên, có khoảng tin cậy, và đo cả ngoài độ chính xác; \cref{sec:giao-thuc}
+trình bày cụ thể.
 
 \section{Tiền xử lý và chia dữ liệu}\label{sec:tien-xu-ly}
 
-\paragraph{Làm sạch.} Tệp gốc của Santander là CSV với mọi cột dạng chuỗi. Lớp silver của lakehouse ép
-kiểu từng cột và xử lý các lỗi của nguồn trong \cref{tab:loi-nguon}. Job nạp dữ liệu dừng lại nếu số dòng
-dưới 13 triệu hoặc có khóa (khách, tháng) bị trùng, để không lặng lẽ huấn luyện trên một tệp bị cắt.
-
-\begin{table}[htbp]
-  \centering
-  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{6.2cm} X@{}}
-    \toprule
-    Lỗi của nguồn & Cách xử lý \\
-    \midrule
-    Giá trị thiếu ghi là \texttt{NA}, có khoảng trắng đệm & Chuyển thành NULL trước khi ép kiểu \\
-    Số nguyên có đuôi \texttt{.0} (cùng cột có \texttt{1} và \texttt{1.0}) & Bỏ đuôi rồi ép kiểu \\
-    Thâm niên bằng \num{-999999} & Chuyển thành NULL \\
-    Cờ dạng \texttt{S}/\texttt{N} & Chuyển thành kiểu logic \\
-    Thiếu cờ nhận lương, nhận lương hưu & Silver giữ NULL; khi gán nhãn coi là không giữ \\
-    \bottomrule
-  \end{tabularx}
-  \caption{Lỗi của dữ liệu nguồn Santander và cách xử lý ở lớp silver.}\label{tab:loi-nguon}
-\end{table}
+\paragraph{Làm sạch.} Tệp gốc Santander là CSV với mọi cột dạng chuỗi. Lớp silver ép kiểu từng cột và sửa
+các lỗi của nguồn: \texttt{NA} có khoảng trắng đệm và thâm niên \num{-999999} chuyển thành NULL, số nguyên có
+đuôi \texttt{.0} được bỏ đuôi, cờ \texttt{S}/\texttt{N} thành kiểu logic; cờ nhận lương và lương hưu bị thiếu
+được giữ NULL và coi là không giữ khi gán nhãn. Job nạp dừng nếu số dòng dưới 13 triệu hoặc có khóa
+(khách, tháng) trùng, để không lặng lẽ huấn luyện trên một tệp bị cắt.
 
 \paragraph{Nhãn.} Một sản phẩm được tính là ``mua'' ở tháng $m$ nếu khách chưa giữ nó ở tháng $m$ và có
 giữ ở tháng $m+1$, đúng với định nghĩa của cuộc thi. Khách không còn xuất hiện ở tháng $m+1$ thì không biết
 kết quả, nên dòng đó bị loại khỏi tập có nhãn thay vì bị tính là ``không mua''.
 
-\paragraph{Lịch sử.} Với mỗi sản phẩm, lịch sử giữ của khách được nén thành một số nguyên, trong đó bit
-thứ $i$ bằng 1 nếu khách giữ sản phẩm ở tháng thứ $i$. Số này chỉ cộng dồn tới tháng $m$, nên không chứa
-thông tin tương lai. Từ đó tính được các đặc trưng như giữ ở 1, 2, 3 tháng trước, số tháng đã giữ, đã bỏ
-được bao lâu, số lần mở lại.
+\paragraph{Lịch sử.} Lịch sử giữ mỗi sản phẩm được nén thành một số nguyên (bit $i$ bằng 1 nếu khách giữ
+sản phẩm ở tháng $i$), chỉ cộng dồn tới tháng $m$. Từ đó tính các đặc trưng giữ ở 1, 2, 3 tháng trước, số
+tháng đã giữ, đã bỏ bao lâu, số lần mở lại.
 
 \paragraph{Chia tập.} Dữ liệu Santander được chia theo tháng như \cref{tab:chia-tap}. Tập huấn luyện bắt
 đầu từ tháng 06/2015 vì mỗi dòng cần đủ 6 tháng lịch sử; nếu lấy cả các tháng sớm hơn thì đặc trưng ``số
-tháng đã giữ'' ở đầu chuỗi và cuối chuỗi mang nghĩa khác nhau. Việc lấy mẫu có hai tầng. Ở mức (khách, tháng), tập
-huấn luyện giữ mọi dòng có mua và \SI{5}{\percent} dòng không mua với trọng số 20, tức trọng số nghịch đảo
-xác suất được giữ, nên ước lượng không bị chệch. Ở mức ô của bảng dài, mọi ô dương được giữ và \SI{25}{\percent}
-ô âm được giữ không trọng số; tầng này được bù bằng công thức ở \cref{sec:phan-loai}. Tập kiểm định và kiểm thử
+tháng đã giữ'' ở đầu chuỗi và cuối chuỗi mang nghĩa khác nhau. Cách lấy mẫu hai tầng trên tập huấn luyện được
+mô tả ở \cref{sec:cai-dat}. Tập kiểm định và kiểm thử
 chọn khách bằng hàm băm mã khách, không nhìn nhãn, nên vẫn đại diện cho toàn bộ khách. Tập được chia theo tháng,
 nên khách của tập kiểm thử vẫn có mặt ở các tháng huấn luyện trước đó; đây là đúng bối cảnh dự đoán tháng sau
 cho khách hiện hữu. Bước nhảy số khách ở 07/2015 nằm trong khoảng huấn luyện, nên mô hình học trên cả hai
@@ -355,10 +256,7 @@ kiểm định); áp dụng cho đánh giá offline là việc của \cref{ch:ke
 
 \section{Kết chương}
 
-Hai miền dữ liệu bổ sung cho nhau. Santander lớn, có tên sản phẩm và là chuẩn công khai, nhưng không có
-giao dịch và không có tri thức về khách ngoài hồ sơ. Core banking nhỏ, chỉ 4 sản phẩm và có phần mô phỏng,
-nhưng có giao dịch, KG và luật đủ điều kiện. Ở cả hai miền, lượt mua hiếm. Ở Santander, phần lớn lượt mua
-còn là mở lại sản phẩm cũ; ở core banking mỗi sản phẩm chỉ mua một lần nên không có mở lại, và tín hiệu
-nằm ở hành vi giao dịch. Vì thế quy trình đánh giá phải có đối chứng ``gợi ý lại sản phẩm cũ'', phải báo cáo độ khó
-của bài toán và khoảng tin cậy, và phải đo cả những gì nằm ngoài độ chính xác. \Cref{ch:ly-thuyet} trình
-bày cơ sở lý thuyết cho các mô hình và độ đo đó.
+Santander lớn, có tên sản phẩm nhưng không có giao dịch; core banking nhỏ, có phần mô phỏng nhưng có giao
+dịch, KG và luật đủ điều kiện. Ở cả hai miền lượt mua hiếm; ở Santander phần lớn lượt mua là mở lại sản phẩm
+cũ, còn ở core banking tín hiệu nằm ở hành vi giao dịch. Vì thế đánh giá phải có đối chứng ``gợi ý lại sản phẩm
+cũ'', báo cáo độ khó của bài toán và khoảng tin cậy, và đo cả ngoài độ chính xác.

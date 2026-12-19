@@ -4,49 +4,35 @@
 % corebank/{offline,kge,kge_ablation,explain_eval,shacl,fairness,online_loop,online_loop_first,online_loop_all}.md;
 % etl/RECSYS-V2.md §3.4, §13.3, §14.3.
 
-\Cref{ch:thiet-ke} đã cho kết quả xếp hạng chính. Chương này đi sâu vào bốn vấn đề mà bảng xếp hạng không trả lời được:
-xác suất của mô hình có dùng được không (\cref{sec:hieu-chinh}), dùng xác suất đó để chọn khách cho chiến dịch thì được
-gì (\cref{sec:nham-khach}), đồ thị tri thức thực sự đóng góp ở đâu (\cref{sec:kg}), và cần gì để đánh giá online cho đúng
-(\cref{sec:online}). Mỗi mục trình bày theo ba phần: vấn đề, giải pháp, kết quả. Phần kết quả nêu cả những điều chưa làm
-được.
+Chương này đi sâu vào bốn vấn đề mà bảng xếp hạng ở \cref{sec:ket-qua} không trả lời được. Mỗi mục gồm vấn đề, giải
+pháp và kết quả, kể cả những điều chưa làm được.
 
 \section{Xác suất hiệu chỉnh và độ chính xác xếp hạng}\label{sec:hieu-chinh}
 % RQ1. Nguồn: santander/offline.md §1, §3, §7; corebank/offline.md §3
 
 \subsection{Vấn đề}
 
-Lời giải phổ biến của cuộc thi Kaggle (\texttt{kaggle\_multiclass}) học phân phối $q_i$ của sản phẩm được mua
-\emph{với điều kiện khách có mua}. Phân phối này đủ để xếp hạng, nhưng không cho biết khách có mua hay không. Nhân viên
-quan hệ khách hàng cần con số ``khả năng mua 7\%'' đúng nghĩa xác suất, còn bộ phận chiến dịch cần ước lượng có bao nhiêu
-người mua trong nhóm sẽ liên hệ. Cả hai đều cần xác suất không điều kiện $p_{u,t,i}$ và cần nó \emph{được hiệu chỉnh}.
-
-Câu hỏi RQ1 vì vậy có hai vế: có được xác suất dùng được không, và phải trả giá bao nhiêu độ chính xác xếp hạng.
+\texttt{kaggle\_multiclass} học phân phối $q_i$ của sản phẩm được mua \emph{với điều kiện khách có mua}: đủ để xếp
+hạng, nhưng không cho biết khách có mua hay không. RM cần con số ``khả năng mua 7\%'' đúng nghĩa xác suất, còn chiến
+dịch cần ước lượng số người mua trong nhóm sẽ liên hệ; cả hai cần xác suất không điều kiện $p_{u,t,i}$ \emph{đã hiệu
+chỉnh}. RQ1 vì vậy có hai vế: có được xác suất dùng được không, và phải trả giá bao nhiêu độ chính xác xếp hạng.
 
 \subsection{Giải pháp}
 
-Mô hình v2 học trực tiếp $p_{u,t,i}$ trên bảng dài (\cref{eq:dang-dai}), sau đó qua hai bước hiệu chỉnh
-(\cref{sec:hieu-chinh-ly-thuyet}): bù tỉ lệ lấy mẫu âm theo \cref{eq:bu-lay-mau}, rồi hồi quy isotonic riêng cho từng
-sản phẩm, học trên tập kiểm định. Cách xếp hạng (theo điểm thô hay theo xác suất đã hiệu chỉnh) được chọn trên tập kiểm
-định bằng cross-fit; xác suất hiển thị và giá trị kỳ vọng luôn dùng bản đã hiệu chỉnh.
-
-Đánh giá hiệu chỉnh không dựa vào ECE. Với tỉ lệ nền từ \SI{0.0005}{\percent} tới \SI{1.3}{\percent}, ECE tự nhiên nhỏ cỡ
-tỉ lệ nền: trước isotonic đã có 19/22 sản phẩm có ECE dưới 0,001, và hai sản phẩm không có lượt mua nào ở tập kiểm thử.
-Đề tài dùng ba thước đo khác (\cref{tab:do-do}), chỉ cho tám sản phẩm có từ 100 lượt mua trở lên ở tập kiểm thử:
-\begin{itemize}
-  \item tỉ số $\bar p / \bar y$ giữa xác suất trung bình và tỉ lệ mua thật (bằng 1 là đúng ở mức tổng);
-  \item Brier skill score (BSS), tức phần Brier giảm được so với dự đoán hằng số bằng tỉ lệ nền;
-  \item số người mua kỳ vọng so với số thật trong nhóm 1\% khách điểm cao nhất. Đây là con số chiến dịch dùng trực tiếp.
-\end{itemize}
+Mô hình v2 học trực tiếp $p_{u,t,i}$ trên bảng dài (\cref{eq:dang-dai}), bù tỉ lệ lấy mẫu theo \cref{eq:bu-lay-mau}, rồi
+hiệu chỉnh isotonic riêng cho từng sản phẩm trên tập kiểm định; cách xếp hạng được chọn bằng cross-fit
+(\cref{sec:hieu-chinh-ly-thuyet}). Đánh giá hiệu chỉnh không dựa vào ECE: với tỉ lệ nền từ \SI{0.0005}{\percent} tới
+\SI{1.3}{\percent}, trước isotonic đã có 19/22 sản phẩm có ECE dưới 0,001, và hai sản phẩm không có lượt mua nào ở tập
+kiểm thử. Đề tài dùng ba thước đo cho tám sản phẩm có từ 100 lượt mua ở tập kiểm thử: tỉ số $\bar p / \bar y$ (bằng 1 là
+đúng ở mức tổng), BSS, và số người mua kỳ vọng so với số thật trong nhóm 1\% khách điểm cao nhất, con số chiến dịch dùng
+trực tiếp.
 
 \subsection{Kết quả}
 
-\paragraph{Giá về độ chính xác.} Như \cref{sec:ket-qua} đã nêu, v2 thấp hơn \texttt{kaggle\_multiclass} 0,0064 MAP@3
-(khoảng tin cậy 95\% [0,0026; 0,0104]). Phần chênh này không đến từ bước hiệu chỉnh: cùng mô hình v2, xếp theo xác suất
-đã hiệu chỉnh cho MAP@3 0,8577, cao hơn xếp theo điểm thô (0,8547). Chênh lệch 0,0064 là giá của cả gói: cách phát biểu
-bài toán, bộ đặc trưng và tham số (\cref{tab:tham-so}). Đề tài chưa tách được phần nào của gói gây ra chênh lệch. Một đối
-chứng còn thiếu là mô hình hai tầng: nhân xác suất ``có mua'' với $q_i$ của \texttt{kaggle\_multiclass}
-(\cref{sec:phan-loai}). Nếu đối chứng này giữ được độ chính xác của softmax mà vẫn cho xác suất hiệu chỉnh tốt, thì giá ở
-trên không bắt buộc phải trả.
+\paragraph{Giá về độ chính xác.} Chênh lệch 0,0064 MAP@3 ở \cref{sec:ket-qua} là giá của cả gói (cách phát biểu, bộ
+đặc trưng, tham số), không phải của bước hiệu chỉnh; đề tài chưa tách được phần nào của gói gây ra nó. Đối chứng còn
+thiếu là mô hình hai tầng, nhân xác suất ``có mua'' với $q_i$ của \texttt{kaggle\_multiclass} (\cref{sec:phan-loai}):
+nếu nó giữ được độ chính xác của softmax mà vẫn cho xác suất hiệu chỉnh tốt, thì giá này không bắt buộc phải trả.
 
 \paragraph{Chất lượng xác suất.} \Cref{tab:hieu-chinh-sp} cho kết quả theo từng sản phẩm.
 
@@ -76,40 +62,31 @@ trên không bắt buộc phải trả.
   \label{tab:hieu-chinh-sp}
 \end{table}
 
-Có bốn nhận xét.
-
 \begin{enumerate}
   \item \textbf{Isotonic sửa được lệch do lấy mẫu, nhưng sửa quá tay.} Trước isotonic, mô hình đánh giá cao xác suất ở
-        6/8 sản phẩm ($\bar p/\bar y$ từ 1,08 tới 1,35). Sau isotonic, bốn trong số đó (\texttt{recibo},
-        \texttt{nom\_pens}, \texttt{nomina}, \texttt{tjcr}) chuyển sang đánh giá thấp (0,86--0,94); \texttt{ecue} và
-        \texttt{ctma} vốn đã thấp, và \texttt{ctma} còn thấp hơn sau isotonic (0,78).
-  \item \textbf{BSS gần như không đổi.} Thay đổi lớn nhất là +0,018 (\texttt{ctma}); hai sản phẩm giảm nhẹ
-        (\texttt{nomina}, \texttt{ecue}). Isotonic là hàm đơn điệu nên không thay đổi thứ tự trong một sản phẩm; nó chỉ
-        dời mức xác suất. Phần lớn giá trị của BSS (0,18--0,32 ở bảy sản phẩm) đến từ chính mô hình.
-  \item \textbf{Ở nhóm điểm cao, mô hình thường dự đoán thiếu số người mua.} Năm trên tám sản phẩm bị dự đoán
-        thiếu: \texttt{ctma} 66 so với 88 (thiếu \SI{25}{\percent}), \texttt{ecue} 225 so với 276 (\SI{18}{\percent}),
-        \texttt{nomina} 550 so với 665 (\SI{17}{\percent}), \texttt{tjcr} 439 so với 487 (\SI{10}{\percent}) và
-        \texttt{nom\_pens} 605 so với 655 (\SI{8}{\percent}). Ba sản phẩm bị dự đoán thừa: \texttt{cco} 342 so với 302
-        (\SI{13}{\percent}), \texttt{cno} 269 so với 254 (\SI{6}{\percent}) và \texttt{recibo} 904 so với 879
-        (\SI{3}{\percent}).
+        6/8 sản phẩm ($\bar p/\bar y$ từ 1,08 tới 1,35); sau isotonic, bốn trong số đó (\texttt{recibo},
+        \texttt{nom\_pens}, \texttt{nomina}, \texttt{tjcr}) chuyển sang đánh giá thấp (0,86--0,94), còn \texttt{ctma}
+        vốn đã thấp lại thấp hơn (0,78).
+  \item \textbf{BSS gần như không đổi} (lớn nhất +0,018 ở \texttt{ctma}; \texttt{nomina}, \texttt{ecue} giảm nhẹ): isotonic
+        đơn điệu nên không đổi thứ tự trong một sản phẩm, và phần lớn BSS (0,18--0,32 ở bảy sản phẩm) đến từ chính mô hình.
+  \item \textbf{Ở nhóm điểm cao, mô hình thường dự đoán thiếu.} Năm sản phẩm thiếu: \texttt{ctma} \SI{25}{\percent},
+        \texttt{ecue} \SI{18}{\percent}, \texttt{nomina} \SI{17}{\percent}, \texttt{tjcr} \SI{10}{\percent},
+        \texttt{nom\_pens} \SI{8}{\percent}; ba sản phẩm thừa: \texttt{cco} \SI{13}{\percent}, \texttt{cno}
+        \SI{6}{\percent}, \texttt{recibo} \SI{3}{\percent}.
   \item \textbf{Ở sản phẩm hiếm, isotonic có thể làm xấu đi.} ECE tăng sau isotonic ở \texttt{nomina}, \texttt{ctma},
-        \texttt{ctop} và \texttt{reca} (\texttt{reca}: 0,00017 lên 0,00062). Với \texttt{ctju} (7 lượt mua), Brier sau
-        isotonic (0,00005) còn tệ hơn dự đoán hằng số (0,00004). Hàm bậc thang học trên vài chục lượt mua ở tập kiểm định
-        không đủ tin cậy.
+        \texttt{ctop} và \texttt{reca} (0,00017 lên 0,00062); với \texttt{ctju} (7 lượt mua), Brier sau isotonic (0,00005)
+        tệ hơn dự đoán hằng số (0,00004).
 \end{enumerate}
 
-Nhận xét 1 và 3 gợi ý một giả thuyết: isotonic học trên tập kiểm định (nhãn 04/2016), còn ở tháng kiểm thử (nhãn
-05/2016) một số sản phẩm có tỉ lệ mua cao hơn, nên hiệu chỉnh đúng cho tháng trước lại thiếu ở tháng sau. Giả thuyết này
-chưa được kiểm chứng. Tỉ lệ khách có mua nói chung chỉ tăng từ \SI{2.90}{\percent} lên \SI{3.01}{\percent} (khoảng
-\SI{4}{\percent}), trong khi \texttt{nomina} thiếu \SI{14}{\percent} ở mức tổng; nếu đúng là trôi thì trôi phải nằm ở
-từng sản phẩm, ví dụ tính mùa vụ theo kỳ trả lương của \texttt{nomina} và \texttt{nom\_pens}. Muốn kết luận cần so tỉ
-lệ mua của từng sản phẩm giữa hai tháng, việc đề tài chưa làm. Cách xử lý đề xuất: hiệu chỉnh lại trên tháng có nhãn gần nhất mỗi lần
-chấm, và gộp các sản phẩm có dưới khoảng 100 lượt mua về một hàm hiệu chỉnh chung hoặc giữ nguyên xác suất đã bù lấy mẫu.
-
-Trên core banking, độ lệch lớn hơn và theo chiều ngược lại. Trước isotonic, mô hình đánh giá thấp cả bốn sản phẩm; thẻ classic
-chỉ bằng 0,38 tỉ lệ thật. Sau isotonic, tỉ số này lên 0,68, BSS của thẻ classic tăng từ 0,021 lên 0,042, nhưng BSS của
-thẻ vàng giảm từ 0,019 xuống 0,009. Ở cả hai miền, BSS dưới 0,35. Xác suất có ích để so sánh và đếm, nhưng một con số
-riêng lẻ như ``\SI{7}{\percent}'' vẫn có sai số tương đối lớn.
+Nhận xét 1 và 3 gợi ý một giả thuyết chưa kiểm chứng: isotonic học trên tháng nhãn 04/2016, còn ở tháng kiểm thử
+(05/2016) một số sản phẩm có tỉ lệ mua cao hơn. Tỉ lệ khách có mua nói chung chỉ tăng từ \SI{2.90}{\percent} lên
+\SI{3.01}{\percent}, trong khi \texttt{nomina} thiếu \SI{14}{\percent} ở mức tổng, nên nếu là trôi thì trôi phải nằm ở
+từng sản phẩm (ví dụ mùa vụ theo kỳ trả lương). Cách xử lý đề xuất: hiệu chỉnh lại trên tháng có nhãn gần nhất mỗi lần
+chấm, và gộp các sản phẩm dưới khoảng 100 lượt mua về một hàm hiệu chỉnh chung. Trên core banking, độ lệch lớn hơn và
+ngược chiều: trước isotonic mô hình đánh giá thấp cả bốn sản phẩm (thẻ classic chỉ bằng 0,38 tỉ lệ thật); sau isotonic
+tỉ số này lên 0,68 và BSS thẻ classic tăng từ 0,021 lên 0,042, nhưng BSS thẻ vàng giảm từ 0,019 xuống 0,009. Ở cả hai
+miền BSS dưới 0,35: xác suất có ích để so sánh và đếm, nhưng một con số riêng lẻ như ``\SI{7}{\percent}'' vẫn có sai số
+tương đối lớn.
 
 \paragraph{Trả lời RQ1.} Xác suất của v2 dùng được ở mức nhóm khách: ở bảy sản phẩm có từ 400 lượt mua, tổng xác suất
 trong nhóm 1\% điểm cao lệch không quá \SI{20}{\percent} so với số người mua thật (\texttt{ctma}, 108 lượt mua, lệch
@@ -121,22 +98,16 @@ trong nhóm 1\% điểm cao lệch không quá \SI{20}{\percent} so với số n
 
 \subsection{Vấn đề}
 
-Ngân hàng thường chạy chiến dịch theo sản phẩm: chọn $N$ khách để gọi điện hoặc gửi thư mời mở thẻ tín dụng. Câu hỏi khi
-đó không phải ``sản phẩm nào xếp đầu cho khách này'' mà là ``khách nào có xác suất mua sản phẩm này cao nhất''. Độ đo xếp
-hạng theo khách như MAP@3 không trả lời câu hỏi này. Mô hình đa lớp trên dòng có mua cũng không trả lời được, vì nó không
-biết khách nào sẽ mua.
+Chiến dịch theo sản phẩm hỏi ``khách nào có xác suất mua sản phẩm này cao nhất'', câu hỏi mà MAP@3 theo khách và mô
+hình đa lớp trên dòng có mua đều không trả lời được.
 
 \subsection{Giải pháp}
 
-Với mỗi sản phẩm, xếp mọi khách đủ điều kiện (chưa giữ sản phẩm, qua luật) theo $p_{u,t,i}$ đã hiệu chỉnh, rồi đo trên
-nhóm $q$ đầu: precision@$q$, lift@$q$ (so với tỉ lệ mua trong khách đủ điều kiện) và recall@5\%. Lift@$q$ có trần là
-$\min(1/q,\ 1/\bar y)$; ở $q = 1\%$ trần là 100 với hầu hết sản phẩm. Đề tài chỉ báo lift cho sản phẩm có từ 50 lượt mua ở
-tập kiểm thử: với \texttt{ctju} (7 lượt mua) hay \texttt{dela} (9 lượt mua), lift 57 hay 67 chỉ tương ứng 4 hay 6 người
-mua trong nhóm đầu, và thay đổi hẳn nếu thêm hoặc bớt một người.
-
-Ngoài ra, đề tài tính giá trị chiến dịch với giá trị một lượt mua và chi phí một lần liên hệ \emph{giả định}, để minh họa
-cách đổi xác suất thành quyết định. Đề tài cũng thử đánh giá ngoại tuyến chính sách (OPE, \cref{sec:online-ly-thuyet}):
-ước lượng giá trị của chính sách mới từ nhật ký của chính sách cũ.
+Với mỗi sản phẩm, xếp mọi khách đủ điều kiện theo $p_{u,t,i}$ đã hiệu chỉnh và đo trên nhóm $q$ đầu: precision@$q$,
+lift@$q$ (so với tỉ lệ mua trong khách đủ điều kiện, trần $\min(1/q,\ 1/\bar y)$, tức 100 ở $q = 1\%$ với hầu hết sản
+phẩm) và recall@5\%. Lift chỉ được báo cho sản phẩm có từ 50 lượt mua: với \texttt{ctju} (7 lượt) hay \texttt{dela}
+(9 lượt), lift 57 hay 67 chỉ tương ứng 4 hay 6 người mua. Giá trị chiến dịch được tính với giá trị một lượt mua và chi
+phí liên hệ \emph{giả định}; đề tài cũng thử đánh giá ngoại tuyến chính sách (OPE, \cref{sec:online-ly-thuyet}).
 
 \subsection{Kết quả}
 
@@ -165,101 +136,62 @@ cách đổi xác suất thành quyết định. Đề tài cũng thử đánh g
   \label{tab:nham-khach}
 \end{table}
 
-Ở cả tám sản phẩm, nhóm 1\% có tỉ lệ mua gấp 39 tới 82 lần chọn ngẫu nhiên trong khách đủ điều kiện. Với hai sản phẩm
-thường được chào nhất là thẻ tín dụng và trả lương qua tài khoản, cứ khoảng 4 và 3 cuộc liên hệ thì có 1 người mua. Lift
-càng xuống sâu càng giảm: ở nhóm 5\% còn 13--19 lần, ở nhóm 10\% còn 8--10 lần, vì người mua dễ đoán nhất đã nằm ở nhóm
-đầu. Lift cao không có nghĩa precision cao: \texttt{ctma} có lift lớn nhất (81,5) nhưng chỉ \SI{4.8}{\percent} số khách
-được liên hệ mua, do tỉ lệ nền rất thấp.
+Ở cả tám sản phẩm, nhóm 1\% có tỉ lệ mua gấp 39 tới 82 lần chọn ngẫu nhiên trong khách đủ điều kiện; với thẻ tín
+dụng và trả lương qua tài khoản, khoảng 4 và 3 cuộc liên hệ có 1 người mua. Lift giảm khi xuống sâu (13--19 lần ở nhóm
+5\%, 8--10 lần ở nhóm 10\%). Lift cao không có nghĩa precision cao: \texttt{ctma} có lift lớn nhất (81,5) nhưng chỉ
+\SI{4.8}{\percent} khách được liên hệ mua. Cột ROI chỉ minh họa: đổi giá trị giả định của \texttt{ctma} từ 40 xuống 20
+EUR là ROI chuyển sang âm; điều kiểm chứng được là thứ tự khách và số người mua kỳ vọng. Trên core banking, lift@1\% là
+26,6 với khoản vay (338 lượt mua), 39,7 với thẻ junior (151), 16,3 với thẻ vàng (129) và chỉ 5,8 với thẻ classic (770),
+sản phẩm phổ biến nhất nhưng khó nhắm nhất.
 
-Có một chi tiết kỹ thuật ảnh hưởng tới bảng này. Isotonic là hàm bậc thang nên nhiều khách có cùng xác suất. Khi ranh
-giới 1\% cắt ngang một bậc, bộ đánh giá giữ thứ tự dòng trong dữ liệu (sắp xếp ổn định), tức chọn tùy ý trong số khách
-hòa điểm. Số mua kỳ vọng không đổi, vì các khách hòa có cùng xác suất, nhưng số mua thật ở ranh giới có thể lệch vài người.
-Tầng phục vụ cũng chưa giải quyết việc này. Nó chỉ xếp các sản phẩm \emph{trong một khách}, theo giá trị kỳ vọng cộng
-một số hạng rất nhỏ lấy từ điểm xếp hạng đã chọn trên tập kiểm định. Ở Santander, điểm xếp hạng là xác suất đã hiệu chỉnh
-cộng $10^{-9}$ lần điểm thô; khi cộng vào giá trị kỳ vọng, phần điểm thô bị nhân $10^{-9}$ thêm một lần nữa, nhỏ hơn độ
-phân giải của số thực 64 bit nên mất đi. Thực tế tầng phục vụ chỉ phá hòa bằng xác suất đã hiệu chỉnh. Khi chọn khách cho
-chiến dịch thật, cần phá hòa tường minh bằng điểm thô của mô hình; đây là một sửa đổi nhỏ trong mã phục vụ, chưa làm.
+Isotonic là hàm bậc thang nên nhiều khách có cùng xác suất; khi ranh giới 1\% cắt ngang một bậc, bộ đánh giá chọn tùy
+ý trong số khách hòa (sắp xếp ổn định), nên số mua thật ở ranh giới có thể lệch vài người dù số kỳ vọng không đổi. Tầng
+phục vụ cũng chưa giải quyết việc này: nó xếp sản phẩm \emph{trong một khách} theo giá trị kỳ vọng cộng $10^{-9}$ lần
+điểm xếp hạng, mà ở Santander điểm xếp hạng đã là xác suất hiệu chỉnh cộng $10^{-9}$ lần điểm thô, nên phần điểm thô
+(cỡ $10^{-18}$) nhỏ hơn độ phân giải của số thực 64 bit và mất đi. Khi chọn khách cho chiến dịch thật cần phá hòa tường
+minh bằng điểm thô; sửa đổi nhỏ này chưa làm.
 
-Cột ROI chỉ là minh họa: với cùng mô hình, đổi giá trị giả định của \texttt{ctma} từ 40 xuống 20 EUR là ROI chuyển sang
-âm. Điều đề tài kiểm chứng được là thứ tự khách và số người mua kỳ vọng (\cref{tab:hieu-chinh-sp}). Giá trị thật của một
-lượt mua phải lấy từ bộ phận kinh doanh.
-
-Trên core banking, lift@1\% là 26,6 với khoản vay (338 lượt mua), 39,7 với thẻ junior (151), 16,3 với thẻ vàng (129) và
-chỉ 5,8 với thẻ classic (770). Thẻ classic là sản phẩm phổ biến nhất nhưng khó nhắm nhất, vì người mua thẻ classic ít
-khác biệt với khách còn lại.
-
-\paragraph{Đánh giá ngoại tuyến chính sách.} \Cref{tab:ope} so bốn bộ ước lượng trên một nhật ký \emph{mô phỏng}: chính
-sách cũ chào sản phẩm phổ biến nhất, có thăm dò ngẫu nhiên với $\varepsilon = 0{,}3$, trên \num{184885} khách. Vì nhật ký
-được sinh từ nhãn thật, giá trị thật của chính sách mới (chào sản phẩm hạng 1 của v2) đã biết: 0,0248, so với 0,0101 của
-chính sách cũ.
-
-\begin{table}[htbp]
-  \centering
-  \begin{tabular}{@{}lcc@{}}
-    \toprule
-    Bộ ước lượng & Ước lượng & Độ chệch \\
-    \midrule
-    IPS   & 0,0254 & $+0{,}0006$ \\
-    SNIPS & 0,0251 & $+0{,}0003$ \\
-    DM    & 0,0236 & $-0{,}0013$ \\
-    DR    & 0,0249 & $+0{,}0001$ \\
-    \midrule
-    Giá trị thật & 0,0248 & \\
-    \bottomrule
-  \end{tabular}
-  \caption[Đánh giá ngoại tuyến chính sách trên nhật ký mô phỏng.]{Đánh giá ngoại tuyến chính sách chào hạng 1 của v2
-    trên nhật ký mô phỏng (Santander, $\varepsilon = 0{,}3$, một lần chạy).}
-  \label{tab:ope}
-\end{table}
-
-Cả bốn bộ ước lượng đều thấy chính sách mới tốt hơn khoảng 2,4 lần chính sách cũ. DM lệch nhiều nhất vì dựa hoàn toàn vào
-mô hình phần thưởng. Tuy nhiên, đây là \emph{một} lần chạy, chưa có phương sai qua nhiều seed. Các độ chệch từ 0,0001 tới
-0,0013 có thể nằm trong nhiễu, nên bảng này chưa đủ để nói DR chính xác nhất. Ngoài ra, $\varepsilon = 0{,}3$ là mức thăm
-dò rất cao so với một ngân hàng thật. Khi thăm dò thấp, trọng số $1/\pi_0$ của IPS sẽ lớn và phương sai tăng mạnh. Kết quả
-này chứng tỏ cài đặt bốn bộ ước lượng chạy đúng trên dữ liệu có đáp án, chưa chứng tỏ OPE dùng được trên nhật ký thật của
-ngân hàng.
+\paragraph{Đánh giá ngoại tuyến chính sách.} Trên một nhật ký \emph{mô phỏng} (chính sách cũ chào sản phẩm phổ biến nhất
+với thăm dò $\varepsilon = 0{,}3$, \num{184885} khách, sinh từ nhãn thật nên giá trị thật đã biết), chính sách chào hạng
+1 của v2 có giá trị thật 0,0248 so với 0,0101 của chính sách cũ. IPS, SNIPS, DM và DR ước lượng 0,0254, 0,0251, 0,0236
+và 0,0249: cả bốn đều thấy chính sách mới tốt hơn khoảng 2,4 lần, DM lệch nhiều nhất. Đây là \emph{một} lần chạy, các
+độ chệch 0,0001--0,0013 có thể nằm trong nhiễu, và $\varepsilon = 0{,}3$ cao hơn nhiều so với ngân hàng thật, nơi trọng
+số $1/\pi_0$ lớn làm phương sai IPS tăng mạnh. Kết quả chỉ chứng tỏ cài đặt chạy đúng trên dữ liệu có đáp án, chưa chứng
+tỏ OPE dùng được trên nhật ký thật.
 
 \section{Tri thức đồ thị cho gợi ý có giải thích}\label{sec:kg}
 % RQ2. Nguồn: corebank/kge.md, kge_ablation.md, explain_eval.md, shacl.md, fairness.md; RECSYS-V2.md §3.4
 
 \subsection{Vấn đề}
 
-Miền core banking có đồ thị tri thức: khách giữ sản phẩm, ở quận nào, thuộc vùng nào, đứng tên tài khoản nào, và phân cấp
-lớp sản phẩm từ ontology. Câu hỏi RQ2 là đồ thị này giúp được gì cho hệ gợi ý. Có ba vai trò có thể kiểm tra: (i) làm
-đặc trưng cho mô hình chính, (ii) tự gợi ý bằng dự đoán liên kết, và (iii) giải thích và kiểm soát gợi ý (lý do, ``vì sao
-không'', luật đủ điều kiện).
+RQ2 hỏi KG của miền core banking (khách giữ sản phẩm, ở quận, thuộc vùng, đứng tên tài khoản, phân cấp lớp sản phẩm)
+giúp được gì. Có ba vai trò kiểm tra được: làm đặc trưng cho mô hình chính, tự gợi ý bằng dự đoán liên kết, và giải
+thích, kiểm soát gợi ý.
 
 \subsection{Giải pháp}
 
-Cả ba vai trò được đo trên cùng tập kiểm thử core banking, mỗi biến thể lặp 3 seed.
-\begin{itemize}
-  \item \textbf{KG làm đặc trưng.} Hai cách: đặc trưng đếm trên đồ thị (tỉ lệ khách cùng quận, cùng vùng, cùng tài
-        khoản, cùng đối tác chuyển tiền đang giữ sản phẩm) và embedding TransE của khách (\texttt{own\_kge}). TransE học
-        lại mỗi 6 tháng, chỉ trên các cạnh có hiệu lực trước mốc, để không rò rỉ thông tin tương lai.
-  \item \textbf{KG tự gợi ý.} Xếp sản phẩm theo điểm TransE của bộ ba (khách, \texttt{holds}, sản phẩm). Thí nghiệm bỏ
-        từng loại cạnh (ablation) để xem loại cạnh nào đóng góp.
-  \item \textbf{KG giải thích.} Mỗi gợi ý kèm lý do lấy từ SHAP và từ đồ thị (sản phẩm đang giữ, khách cùng vùng); mỗi
-        sản phẩm không chào kèm lý do ``vì sao không''. Luật đủ điều kiện khai báo một lần trong ontology, phục vụ bằng
-        Python và kiểm bằng SHACL (\cref{sec:tang-phuc-vu}).
-\end{itemize}
+Cả ba vai trò được đo trên cùng tập kiểm thử core banking, mỗi biến thể lặp 3 seed. \textbf{KG làm đặc trưng}: đặc
+trưng đếm trên đồ thị (tỉ lệ khách cùng quận, vùng, tài khoản, đối tác chuyển tiền đang giữ sản phẩm) và embedding
+TransE của khách (\texttt{own\_kge}), học lại mỗi 6 tháng chỉ trên cạnh có hiệu lực trước mốc. \textbf{KG tự gợi ý}:
+xếp sản phẩm theo điểm TransE của bộ ba (khách, \texttt{holds}, sản phẩm), kèm ablation bỏ từng loại cạnh. \textbf{KG
+giải thích}: lý do lấy từ SHAP và từ đồ thị, lý do ``vì sao không'' cho mỗi sản phẩm không chào, và luật đủ điều kiện
+khai báo một lần trong ontology, phục vụ bằng Python và kiểm bằng SHACL (\cref{sec:tang-phuc-vu}).
 
 \subsection{Kết quả}
 
 \paragraph{KG làm đặc trưng: không cải thiện.} Thêm embedding TransE, MAP@3 trung bình 3 seed là 0,8807 $\pm$ 0,0192, so
-với 0,8985 $\pm$ 0,0007 khi không có; Hit@1 là 0,788 so với 0,810. Chênh lệch chỉ cỡ một độ lệch chuẩn của bản có KG, nên
-với 3 seed chưa thể nói embedding chắc chắn làm kết quả xấu đi; điều chắc chắn là nó không làm tốt lên. Mô hình \emph{có
-dùng} embedding: \texttt{own\_kge} chiếm \SI{3.9}{\percent} $\pm$ \SI{0.9}{\percent} tổng gain. Dùng mà không có ích, và độ
-lệch chuẩn qua seed tăng gần 30 lần, là dấu hiệu mô hình quá khớp vào embedding. Rõ nhất ở thẻ junior: PR-AUC giảm từ 0,131 xuống 0,100. Đặc trưng đếm trên
-đồ thị cũng không giúp: MAP@3 0,899 $\pm$ 0,008 khi không có đồ thị, 0,883 $\pm$ 0,007 với tỉ lệ thô, 0,899 $\pm$ 0,011
-khi chuẩn hóa theo tháng (thí nghiệm trên dữ liệu Berka gốc). Bốn nguyên nhân đo được: tỉ lệ cộng dồn trôi theo thời gian
-(PSI 8--12 ở bản thô), thông tin quận và vùng đã có sẵn trong đặc trưng gốc, láng giềng thưa (chỉ \SI{19}{\percent} khách
-có người cùng tài khoản, 25 trên \num{6064} tài khoản đối tác có từ hai khách trở lên), và các quy luật chuyển tiếp giữa
-sản phẩm đều có lift dưới 1. Thí nghiệm này cũng cho một bài học: với một seed, bootstrap báo bản chuẩn hóa kém hơn ``có ý
-nghĩa'' (Δ MAP@3 $-0{,}020$), nhưng qua 3 seed hai bản ngang nhau. Khoảng tin cậy bootstrap chỉ phản ánh nhiễu của tập
-kiểm thử, không phản ánh nhiễu do huấn luyện.
+với 0,8985 $\pm$ 0,0007 khi không có (Hit@1 0,788 so với 0,810). Chênh lệch chỉ cỡ một độ lệch chuẩn của bản có KG, nên
+chưa thể nói embedding chắc chắn làm xấu đi; điều chắc chắn là nó không làm tốt lên. Mô hình \emph{có dùng} embedding
+(\texttt{own\_kge} chiếm \SI{3.9}{\percent} $\pm$ \SI{0.9}{\percent} tổng gain), và độ lệch chuẩn qua seed tăng gần 30
+lần: dấu hiệu quá khớp vào embedding, rõ nhất ở thẻ junior (PR-AUC 0,131 xuống 0,100). Đặc trưng đếm trên đồ thị cũng
+không giúp (thí nghiệm trên dữ liệu Berka gốc): MAP@3 0,899 $\pm$ 0,008 khi không có, 0,883 $\pm$ 0,007 với tỉ lệ thô,
+0,899 $\pm$ 0,011 khi chuẩn hóa theo tháng. Bốn nguyên nhân đo được: tỉ lệ cộng dồn trôi theo thời gian (PSI 8--12 ở
+bản thô), quận và vùng đã có trong đặc trưng gốc, láng giềng thưa (\SI{19}{\percent} khách có người cùng tài khoản, 25
+trên \num{6064} tài khoản đối tác có từ hai khách), và các quy luật chuyển tiếp giữa sản phẩm đều có lift dưới 1. Với một
+seed, bootstrap báo bản chuẩn hóa kém hơn ``có ý nghĩa'' (Δ MAP@3 $-0{,}020$), nhưng qua 3 seed hai bản ngang nhau:
+bootstrap không phản ánh nhiễu do huấn luyện.
 
-\paragraph{KG tự gợi ý: vượt độ phổ biến, nhưng chưa tách được đóng góp từng phần.} \Cref{tab:kge-ablation} cho kết quả
-ablation.
+\paragraph{KG tự gợi ý: vượt độ phổ biến, nhưng chưa tách được đóng góp từng phần} (\cref{tab:kge-ablation}).
 
 \begin{table}[htbp]
   \centering
@@ -284,12 +216,10 @@ ablation.
 \end{table}
 
 Đồ thị đầy đủ vượt \texttt{popularity} khoảng 20 điểm phần trăm Hit@1, ổn định qua seed, và hạng 1 khác
-\texttt{popularity} ở \SI{64.7}{\percent} số dòng, tức gợi ý thật sự cá nhân hóa. Mọi biến thể bỏ bớt thành phần đều
-kém hơn và dao động mạnh giữa các seed. Tuy vậy, biến thể ``cạnh giữ SP bị xáo trộn'' cho kết quả ngang biến thể ``chỉ giữ
-SP'', và độ lệch chuẩn của các biến thể (0,07--0,11 Hit@1) lớn hơn khoảng cách giữa chúng. Đóng góp riêng của phân cấp lớp
-từ ontology vì vậy \emph{chưa tách được}. Kết luận chắc chắn chỉ là: đồ thị đầy đủ tốt hơn mọi phần của nó, và cần
-nhiều seed hơn để biết phần nào quan trọng. Dù vậy, TransE vẫn kém mô hình học có giám sát 25 điểm phần trăm Hit@1
-(\cref{tab:ket-qua-corebank}).
+\texttt{popularity} ở \SI{64.7}{\percent} số dòng. Mọi biến thể bỏ bớt đều kém hơn và dao động mạnh, nhưng biến thể
+``cạnh giữ SP bị xáo trộn'' ngang biến thể ``chỉ giữ SP'', và độ lệch chuẩn (0,07--0,11 Hit@1) lớn hơn khoảng cách giữa
+các biến thể. Đóng góp riêng của phân cấp lớp từ ontology vì vậy \emph{chưa tách được}; chỉ chắc rằng đồ thị đầy đủ
+tốt hơn mọi phần của nó. TransE vẫn kém mô hình học có giám sát 25 điểm phần trăm Hit@1 (\cref{tab:ket-qua-corebank}).
 
 \paragraph{KG giải thích: vai trò đã kiểm chứng.} \Cref{tab:giai-thich} tóm tắt chất lượng lý do trên tháng chấm
 01/2023 (\num{4534} khách, \num{4168} gợi ý).
@@ -316,28 +246,24 @@ nhiều seed hơn để biết phần nào quan trọng. Dù vậy, TransE vẫn
   \label{tab:giai-thich}
 \end{table}
 
-Cần nói rõ nguồn của các lý do này. Trong \num{13874} lý do hiển thị, \num{8738} (\SI{63}{\percent}) là lý do hành vi,
-lấy từ SHAP của LightGBM, ví dụ ``số dư trung bình 3 tháng cao''. Phần lấy từ KG và ontology chiếm khoảng \SI{37}{\percent}:
-sản phẩm đang giữ (\num{2847}), đủ điều kiện theo luật (\num{1879}) và khách cùng vùng đang giữ (410). Con số
-\SI{99.6}{\percent} vì vậy là độ phủ của \emph{cả hệ thống giải thích}, không phải của riêng KG. KG đóng góp rõ nhất ở chiều
-ngược lại, ``vì sao không'': trong \num{13968} lý do không chào, \num{4453} (\SI{32}{\percent}) là bị luật đủ điều kiện chặn
-và \num{1583} là khách đã giữ sản phẩm, đều lấy từ ontology và đồ thị; phần lớn còn lại (\num{7881}) là ``xác suất thấp'' từ
-mô hình.
+Trong \num{13874} lý do hiển thị, \num{8738} (\SI{63}{\percent}) là lý do hành vi từ SHAP, ví dụ ``số dư trung bình 3
+tháng cao''; khoảng \SI{37}{\percent} lấy từ KG và ontology: sản phẩm đang giữ (\num{2847}), đủ điều kiện theo luật
+(\num{1879}) và khách cùng vùng đang giữ (410). Con số \SI{99.6}{\percent} vì vậy là độ phủ của \emph{cả hệ thống giải
+thích}, không riêng KG. KG đóng góp rõ nhất ở ``vì sao không'': trong \num{13968} lý do không chào, \num{4453}
+(\SI{32}{\percent}) là bị luật đủ điều kiện chặn và \num{1583} là khách đã giữ sản phẩm, đều lấy từ ontology và đồ thị;
+phần lớn còn lại (\num{7881}) là ``xác suất thấp'' từ mô hình. Lý do hành vi trung thực: xóa các đặc trưng được nêu làm
+lý do làm xác suất giảm gấp khoảng 30 lần so với xóa ngẫu nhiên. Luật đủ điều kiện có hai cài đặt cho cùng kết quả:
+trên tháng 10/2023 với \num{18643} cặp ứng viên, SHACL và Python cùng tìm ra \num{5594} vi phạm, khớp \SI{100}{\percent};
+đổi ngưỡng chỉ cần sửa ontology. SHACL mất 14--54 giây cho khoảng \num{5800} khách nên chỉ dùng để kiểm định kỳ, không
+nằm trên đường phục vụ.
 
-Lý do hành vi không chỉ có mặt mà còn trung thực: xóa các đặc trưng được nêu làm lý do làm xác suất giảm gấp khoảng 30 lần
-so với xóa cùng số đặc trưng ngẫu nhiên. Luật đủ điều kiện có hai cài đặt cho cùng kết quả: trên tháng 10/2023 với \num{18643}
-cặp ứng viên, SHACL và Python cùng tìm ra \num{5594} vi phạm, khớp \SI{100}{\percent}. Mỗi vi phạm thành một câu ``vì sao
-không'' lấy từ định nghĩa của luật trong ontology. Đổi ngưỡng (ví dụ số dư tối thiểu của thẻ vàng) chỉ cần sửa ontology.
-SHACL mất 14--54 giây cho khoảng \num{5800} khách nên không nằm trên đường phục vụ; vai trò của nó là kiểm định kỳ.
-
-Cần phân biệt hai điều. ``Không lý do nào nêu thuộc tính nhạy cảm'' là một ràng buộc lên phần \emph{hiển thị}. Nó không có
-nghĩa mô hình không dùng các thuộc tính đó: \SI{30.8}{\percent} tỉ trọng SHAP ở gợi ý hạng 1 đến từ đặc trưng nhạy cảm
-hoặc bối cảnh (tuổi, giới, vùng, quận). Thí nghiệm bỏ các thuộc tính này cho thấy cái giá nếu muốn mô hình không dùng
-chúng: MAP@3 giảm từ 0,899 xuống 0,832 $\pm$ 0,003, chủ yếu do thẻ junior (PR-AUC 0,131 xuống 0,013). Thẻ junior có điều
-kiện tuổi trong ontology, nên tỉ số cơ hội được chào thẻ junior giữa nhóm tuổi thấp nhất và cao nhất là 0,011. Đây là bất
-bình đẳng do luật sản phẩm, không phải do mô hình học lệch. Bỏ thuộc tính nhạy cảm cũng không làm mọi tỉ số công bằng tốt
-lên: ở thẻ vàng, tỉ số giữa các vùng giảm từ 0,78 xuống 0,46. Đề tài vì vậy giữ thuộc tính nhạy cảm trong mô hình, không
-dùng chúng làm lý do hiển thị, và theo dõi tỉ số MAP@3 giữa các nhóm (0,96 theo tuổi, 0,98 theo giới, 0,86 theo vùng).
+``Không lý do nào nêu thuộc tính nhạy cảm'' là ràng buộc lên phần \emph{hiển thị}, không có nghĩa mô hình không dùng
+chúng: \SI{30.8}{\percent} tỉ trọng SHAP ở gợi ý hạng 1 đến từ tuổi, giới, vùng, quận. Bỏ các thuộc tính này làm MAP@3
+giảm từ 0,899 xuống 0,832 $\pm$ 0,003, chủ yếu do thẻ junior (PR-AUC 0,131 xuống 0,013), vốn có điều kiện tuổi trong
+ontology (tỉ số cơ hội được chào giữa nhóm tuổi thấp nhất và cao nhất là 0,011, bất bình đẳng do luật sản phẩm chứ không
+do mô hình). Bỏ thuộc tính nhạy cảm cũng không làm mọi tỉ số công bằng tốt lên: ở thẻ vàng, tỉ số giữa các vùng giảm từ
+0,78 xuống 0,46. Đề tài vì vậy giữ các thuộc tính này trong mô hình, không dùng làm lý do, và theo dõi tỉ số MAP@3 giữa
+các nhóm (0,96 theo tuổi, 0,98 theo giới, 0,86 theo vùng).
 
 \paragraph{Trả lời RQ2.} Khi đã có dữ liệu hành vi, KG không làm gợi ý chính xác hơn, cả ở dạng embedding lẫn dạng đặc
 trưng đếm. Khi không dùng hành vi, KG đầy đủ gợi ý tốt hơn độ phổ biến rõ rệt. Đề tài chưa thử trường hợp khách mới chưa
@@ -350,20 +276,16 @@ có lịch sử giao dịch, là nơi vai trò này có thể có ích. Vai trò
 
 \subsection{Vấn đề}
 
-Đánh giá offline chấm mô hình trên lịch sử, nơi khách mua mà không có lời chào nào. Khi đưa vào chạy thật, lời chào làm
-thay đổi hành vi, và danh sách khách thấy đã qua luật, ngưỡng và sắp xếp theo giá trị (\cref{sec:giao-thuc}). Câu hỏi đặt
-ra là có đo được tác động của hệ gợi ý khi chạy thật không, và cần bao nhiêu khách. Đề tài không có lưu lượng thật, nên
-không thể chạy thử nghiệm A/B thật.
+Offline chấm mô hình trên lịch sử không có lời chào; khi chạy thật, lời chào thay đổi hành vi, và danh sách khách thấy
+đã qua luật, ngưỡng và sắp xếp theo giá trị (\cref{sec:giao-thuc}). Đề tài không có lưu lượng thật, nên câu hỏi là:
+đo tác động của hệ gợi ý cần gì và cần bao nhiêu khách.
 
 \subsection{Giải pháp}
 
-Đề tài dùng hai môi trường mô phỏng với vai trò khác nhau.
-
-\textbf{Mô phỏng phản hồi trên Santander.} Khách ảo lấy từ tháng kiểm thử, phản hồi lời chào theo nhãn thật của tháng
-sau qua một mô hình phản hồi giả định (\cref{tab:mo-hinh-phan-hoi}). Khách thật sự mua sản phẩm thì dễ chú ý và nhận
-lời chào; khách không mua hầu như không nhận. Vì nhãn đã cố định, lời chào ở đây \emph{không} làm khách mua thêm: mô phỏng
-chỉ phản ánh lại độ chính xác offline qua một lớp hành vi giả định. Mục đích là kiểm tra các công cụ thống kê: cỡ mẫu,
-kiểm định lệch tỉ lệ chia nhóm (SRM), A/A và hiện tượng nhìn trộm, interleaving, bandit.
+\textbf{Mô phỏng phản hồi trên Santander.} Khách ảo lấy từ tháng kiểm thử phản hồi lời chào theo nhãn thật của tháng
+sau qua một mô hình phản hồi giả định (\cref{tab:mo-hinh-phan-hoi}). Vì nhãn đã cố định, lời chào \emph{không} làm khách
+mua thêm: mô phỏng chỉ phản ánh lại độ chính xác offline qua một lớp hành vi giả định, và dùng để kiểm tra các công cụ
+thống kê (cỡ mẫu, SRM, A/A và nhìn trộm, interleaving, bandit).
 
 \begin{table}[htbp]
   \centering
@@ -384,11 +306,10 @@ kiểm định lệch tỉ lệ chia nhóm (SRM), A/A và hiện tượng nhìn 
   \label{tab:mo-hinh-phan-hoi}
 \end{table}
 
-\textbf{Vòng phản hồi khép kín trên core banking.} Hệ gợi ý chấm tháng 02/2023, xuất \num{4056} lời chào và giữ lại 445
-gợi ý làm nhóm holdout (không chào). Bộ mô phỏng core banking có một hàm mua ẩn, trong đó lời chào ở hạng 1, 2, 3 nhân
-xác suất mua lên 2,5; 1,9 và 1,6 lần. Lượt mua sinh ra đi qua toàn bộ đường dữ liệu (sourcing, silver, gold) như dữ liệu
-thật, rồi hệ thống ước lượng tác động gia tăng bằng tỉ số giữa tỉ lệ mua khi được chào và khi ở holdout, cùng hạng. Vì hệ
-số thật đã biết, có thể kiểm tra phương pháp đo có đúng không.
+\textbf{Vòng phản hồi khép kín trên core banking.} Hệ gợi ý chấm tháng 02/2023, xuất \num{4056} lời chào và giữ 445 gợi ý
+làm nhóm holdout. Hàm mua ẩn của bộ mô phỏng nhân xác suất mua lên 2,5; 1,9 và 1,6 lần khi được chào ở hạng 1, 2, 3.
+Lượt mua sinh ra đi qua toàn bộ đường dữ liệu như dữ liệu thật, rồi hệ thống ước lượng tác động gia tăng bằng tỉ số tỉ
+lệ mua giữa nhóm được chào và holdout cùng hạng; vì hệ số thật đã biết, có thể đối chiếu.
 
 \subsection{Kết quả}
 
@@ -415,26 +336,18 @@ số thật đã biết, có thể kiểm tra phương pháp đo có đúng khô
   \label{tab:online-sim}
 \end{table}
 
-\paragraph{A/B không kết luận được, và điều đó đã có thể tính trước.} Tỉ lệ nhận lời chào ở nhóm đối chứng là 1,08\%.
-Muốn phát hiện mức tăng 10\% với độ mạnh 0,8 cần khoảng \num{151000} khách mỗi nhóm, gấp 15 lần số khách đã có. Phép tính
-cỡ mẫu theo \cref{eq:co-mau} vì vậy phải làm \emph{trước} khi chạy, không phải sau khi thấy $p = 0{,}31$. Từ mô hình phản
-hồi cũng thấy chênh lệch giữa hai chính sách tỉ lệ với $a_{\mathrm{buy}} c_{\mathrm{buy}} - a_{\mathrm{no}}
-c_{\mathrm{no}}$ (khoảng 0,35). Nếu khách thật ít phản hồi hơn giả định, ví dụ $a_{\mathrm{buy}}$ chỉ bằng một nửa, thì
-cả chênh lệch lẫn tỉ lệ nền giảm khoảng một nửa và cỡ mẫu cần tăng gần gấp đôi. Đề tài mới phân tích độ nhạy này bằng
-công thức, chưa chạy lại mô phỏng với các giá trị khác.
+\paragraph{A/B không kết luận được, và điều đó đã có thể tính trước.} Với tỉ lệ nền 1,08\%, phát hiện mức tăng 10\%
+với độ mạnh 0,8 cần khoảng \num{151000} khách mỗi nhóm, gấp 15 lần số khách đã có; phép tính theo \cref{eq:co-mau} phải
+làm \emph{trước} khi chạy. Chênh lệch giữa hai chính sách tỉ lệ với $a_{\mathrm{buy}} c_{\mathrm{buy}} - a_{\mathrm{no}}
+c_{\mathrm{no}}$ (khoảng 0,35): nếu khách thật phản hồi ít hơn, ví dụ $a_{\mathrm{buy}}$ chỉ bằng một nửa, cỡ mẫu cần
+tăng gần gấp đôi. Độ nhạy này mới được phân tích bằng công thức, chưa chạy lại mô phỏng.
 
-\paragraph{Nhìn trộm làm tăng dương tính giả gấp bốn lần.} Trong 300 thử nghiệm A/A, nếu xem kết quả hằng ngày và dừng
-ngay khi $p < 0{,}05$, có 21\% thử nghiệm báo khác biệt dù hai nhóm giống hệt nhau. Bảng A/B ở trên cũng cho thấy điều
-này: $p$ dao động từ 0,31 tới 0,93 qua 14 ngày. Quy tắc rút ra là cố định thời lượng trước, hoặc dùng kiểm định tuần tự.
-
-\paragraph{Interleaving không nhạy như kỳ vọng khi tín hiệu thưa.} Interleaving thường được coi là nhạy hơn A/B nhiều lần,
-vì so hai danh sách trên cùng một khách. Ở đây 94\% khách không nhận lời chào nào nên cho kết quả hòa, và phần còn lại
-chia đều. Ở 500 khách, tỉ lệ thắng của v2 là 0,66 ($p = 0{,}08$); ở \num{2000} khách đảo thành 0,42. Khi phần lớn khách
-không phản hồi, lợi thế về độ nhạy của interleaving mất đi.
-
-\paragraph{Bandit hội tụ về chính sách tốt nhất, nhưng chậm.} Sau \num{20000} lượt, bandit dồn 51\% lượt cho v2 và có
-regret bằng khoảng một nửa so với chia đều. Đây là một lần chạy; chênh lệch giá trị thật giữa v2 và \texttt{repeat} chỉ
-0,0010, nên tỉ lệ chọn v2 chưa vượt quá 52\%.
+\paragraph{Nhìn trộm, interleaving, bandit.} Trong 300 thử nghiệm A/A, xem kết quả hằng ngày và dừng khi $p < 0{,}05$ cho
+21\% dương tính giả dù hai nhóm giống hệt nhau (chính A/B ở trên có $p$ dao động từ 0,31 tới 0,93 qua 14 ngày); cần cố
+định thời lượng trước hoặc dùng kiểm định tuần tự. Interleaving mất lợi thế về độ nhạy khi tín hiệu thưa: 94\% khách
+không nhận lời chào nào nên hòa, phần còn lại chia đều; ở 500 khách tỉ lệ thắng của v2 là 0,66 ($p = 0{,}08$), ở
+\num{2000} khách đảo thành 0,42. Bandit dồn 51\% lượt cho v2 sau \num{20000} lượt với regret khoảng một nửa so với chia
+đều (một lần chạy), hội tụ chậm vì giá trị thật của hai chính sách chỉ chênh 0,0010.
 
 \paragraph{Vòng phản hồi khép kín: ước lượng nhất quán với hệ số thật ở hạng 1--2.} \Cref{tab:vong-phan-hoi} so hệ số ước
 lượng với hệ số thật của bộ mô phỏng.
@@ -460,23 +373,16 @@ lượng với hệ số thật của bộ mô phỏng.
   \label{tab:vong-phan-hoi}
 \end{table}
 
-Ở hạng 1 và 2, khoảng tin cậy chứa hệ số thật, cả trong lần chấm 02/2023 lẫn khi tính lần chào đầu tiên qua 7 tháng.
-Đây mới là sự nhất quán trong một lần chạy với nhóm holdout nhỏ, chưa phải bằng chứng phương pháp đo chính xác: ước lượng
-điểm ở hạng 1 (1,84) vẫn thấp hơn hệ số thật (2,50) khoảng \SI{26}{\percent}. Hạng
-3 không ước lượng được vì nhóm holdout chỉ có 36 cặp và không lượt mua nào. Khoảng tin cậy rất rộng (hạng 2: từ 1,2 tới
-10,6) do nhóm holdout chỉ có 15 và 4 lượt mua. Lần chấm 02/2023 còn có một lỗi đã biết: lượt mua trong 10 ngày đầu xảy ra
-khi module mua của bộ mô phỏng chưa đọc được lời chào, làm hệ số ước lượng nhỏ đi.
-
-Khi gộp mọi lần chào của 7 tháng để tăng cỡ mẫu, kết quả lệch: hạng 1 cho 1,97 [1,53; 2,64] và hạng 2 cho 1,45
-[1,08; 2,12], đều không chứa hệ số thật; hạng 3 cho 9,50 với 2 lượt mua ở holdout. Nguyên nhân là thiên lệch chọn mẫu
-theo thời gian: khách holdout không được chào nên ít mua và các cặp xác suất thấp của họ lặp lại mỗi tháng, còn danh
-sách của khách được chào thay đổi sau mỗi lần mua. Bài học là phải đo theo lần chào đầu tiên, và khi gộp nhiều tháng thì
-bootstrap theo cụm khách thật, vì các tháng của cùng một khách không độc lập.
-
-A/B trên vòng này (v2 so với \texttt{popularity}, hai nhóm khoảng \num{1200} khách) cho 15,0\% so với 13,5\%, $p = 0{,}30$:
-lại chưa đủ cỡ mẫu, đúng như phép tính ở trên dự báo. Lượt mua live cũng được dùng cho vòng huấn luyện lại có kiểm soát
-(\cref{sec:ung-dung}); ứng viên hơn champion $+0{,}0045$ MAP@3 với CI [$-0{,}0030$; $+0{,}0123$], nên cổng thăng hạng giữ
-champion.
+Ở hạng 1 và 2, khoảng tin cậy chứa hệ số thật, cả ở lần chấm 02/2023 lẫn khi tính lần chào đầu tiên qua 7 tháng.
+Đây mới là sự nhất quán trong một lần chạy với holdout nhỏ, chưa phải bằng chứng phương pháp đo chính xác: ước lượng
+điểm ở hạng 1 (1,84) thấp hơn hệ số thật (2,50) khoảng \SI{26}{\percent}, khoảng tin cậy rất rộng (holdout chỉ có 15 và 4
+lượt mua), hạng 3 không ước lượng được (36 cặp, không lượt mua nào), và lượt mua 10 ngày đầu của 02/2023 xảy ra khi bộ
+mô phỏng chưa đọc được lời chào. Gộp mọi lần chào của 7 tháng thì lệch: hạng 1 cho 1,97 [1,53; 2,64], hạng 2 cho 1,45
+[1,08; 2,12], đều không chứa hệ số thật, do thiên lệch chọn mẫu theo thời gian (khách holdout ít mua nên các cặp xác
+suất thấp của họ lặp lại mỗi tháng). Phải đo theo lần chào đầu tiên, và khi gộp nhiều tháng thì bootstrap theo cụm
+khách. A/B trên vòng này (v2 so với \texttt{popularity}, khoảng \num{1200} khách mỗi nhóm) cho 15,0\% so với 13,5\%,
+$p = 0{,}30$, lại chưa đủ cỡ mẫu; vòng huấn luyện lại có ứng viên hơn champion $+0{,}0045$ MAP@3 với CI [$-0{,}0030$;
+$+0{,}0123$], nên cổng thăng hạng giữ champion.
 
 \paragraph{Trả lời RQ3 (phần online).} Mô phỏng kiểm chứng \emph{công cụ thống kê}, không kiểm chứng mô hình. Trên dữ liệu có
 đáp án, các công cụ cho kết quả nhất quán: SRM đạt, A/A chỉ xem cuối kỳ cho 5\% dương tính giả, ước lượng tác động gia
@@ -486,37 +392,4 @@ hành vi khách chỉ đo được bằng thử nghiệm trên lưu lượng th�
 
 \section{Kết chương}
 
-\Cref{tab:tom-tat-dong-gop} tóm tắt bốn đóng góp và mức độ chắc chắn của từng kết quả.
-
-\begin{table}[htbp]
-  \centering
-  \small
-  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.6cm}@{}}
-    \toprule
-    Đóng góp & Kết quả chính & Mức chắc chắn \\
-    \midrule
-    Xác suất hiệu chỉnh (\cref{sec:hieu-chinh})
-      & Thua softmax 0,0064 MAP@3 [0,0026; 0,0104] do cả gói, không do hiệu chỉnh; số mua kỳ vọng ở top 1\% lệch tới
-        \SI{25}{\percent} (\texttt{ctma}); 5/8 sản phẩm dự đoán thiếu, 3/8 dự đoán thừa
-      & Một tháng kiểm thử; chưa có đối chứng hai tầng \\
-    Nhắm khách (\cref{sec:nham-khach})
-      & Top 1\%: lift 39--82, precision \SI{4.8}{\percent}--\SI{54.1}{\percent} ở 8 sản phẩm lớn; OPE ước lượng đúng
-        chiều trên nhật ký mô phỏng
-      & ROI dựa trên giá trị giả định; OPE một lần chạy \\
-    Tri thức đồ thị (\cref{sec:kg})
-      & KG làm đặc trưng: không cải thiện (0,899 so với 0,881 $\pm$ 0,019); KG tự gợi ý: hơn độ phổ biến 20 điểm phần trăm Hit@1; KG và ontology cho
-        \SI{37}{\percent} lý do chào và \SI{32}{\percent} lý do ``vì sao không'' qua luật; SHACL khớp Python
-        \SI{100}{\percent}
-      & 3 seed; đóng góp từng loại cạnh chưa tách được; chưa thử khách mới \\
-    Đánh giá online (\cref{sec:online})
-      & A/B cần $\sim$\num{151000} khách mỗi nhóm; nhìn trộm 21\% dương tính giả; ước lượng tác động nhất quán với hệ số thật ở hạng
-        1--2; gộp tháng gây lệch
-      & Mô phỏng; mô hình phản hồi giả định; vòng phản hồi một lần chạy \\
-    \bottomrule
-  \end{tabularx}
-  \caption{Tóm tắt các đóng góp của đề tài.}
-  \label{tab:tom-tat-dong-gop}
-\end{table}
-
-Điểm chung của bốn mục là mỗi kết quả đều đi kèm điều kiện để nó đúng: khoảng tin cậy, số seed, số lượt mua, và việc dữ
-liệu là thật hay mô phỏng. Chương tiếp theo trả lời lại ba câu hỏi nghiên cứu và nêu các hạn chế còn lại.
+Mỗi kết quả đi kèm điều kiện để nó đúng: khoảng tin cậy, số seed, số lượt mua, dữ liệu thật hay mô phỏng.

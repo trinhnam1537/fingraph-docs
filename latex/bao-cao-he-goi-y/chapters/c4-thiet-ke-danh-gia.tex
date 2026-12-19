@@ -1,20 +1,16 @@
 \chapter{THIẾT KẾ, TRIỂN KHAI VÀ ĐÁNH GIÁ HỆ THỐNG}\label{ch:thiet-ke}
 
-Chương này mô tả hệ thống đã xây dựng: kiến trúc, cách cài đặt các mô hình, giao thức đánh giá, kết quả xếp hạng
-chính trên hai miền dữ liệu, ứng dụng phục vụ người dùng và cách kiểm thử. Phân tích sâu cho từng câu hỏi nghiên
-cứu được để lại cho \cref{ch:dong-gop}.
-
 \section{Kiến trúc tổng quan}\label{sec:kien-truc}
 % Nguồn: etl/RECSYS-V2.md §2, §14.2; etl/SAN-PHAM-CUOI.md §4
 
-Hệ gợi ý được dựng trên nền tảng lakehouse sẵn có của đồ án, nên không cần kho dữ liệu riêng.
-\Cref{fig:kien-truc} cho thấy luồng chính. Dữ liệu nguồn đi qua các lớp bronze, silver, gold của lakehouse trên
-Amazon S3 (định dạng Apache Iceberg, phân quyền bằng AWS Lake Formation). Từ lớp silver, bảng đặc trưng
-khách $\times$ tháng được dựng và chia tập theo thời gian. Mô hình được huấn luyện, hiệu chỉnh, rồi ghi vào kho
-mô hình (registry) kèm một model card ghi lại dữ liệu, các tháng huấn luyện và kiểm định, tham số và chỉ số. Ở
-mỗi lần chấm điểm, tầng phục vụ biến xác suất thành danh sách gợi ý, ghi kết quả vào lớp gold và đẩy sang bảng
-tra nhanh DynamoDB cho Reco API. Mọi tương tác của người dùng với gợi ý được ghi thành sự kiện và đưa ngược về
-lakehouse.
+Hệ gợi ý dựng trên lakehouse sẵn có của đồ án (\cref{fig:kien-truc}). Dữ liệu nguồn đi qua các lớp bronze,
+silver, gold trên Amazon S3 (Apache Iceberg, phân quyền bằng Lake Formation). Từ lớp silver, bảng đặc trưng khách
+$\times$ tháng được dựng và chia tập theo thời gian. Mô hình được huấn luyện, hiệu chỉnh và ghi vào kho mô hình
+(registry) kèm model card (dữ liệu, các tháng huấn luyện và kiểm định, tham số, chỉ số). Mỗi lần chấm, tầng phục vụ
+biến xác suất thành danh sách gợi ý, ghi vào lớp gold và đẩy sang DynamoDB cho Reco API; mọi tương tác của người
+dùng được ghi thành sự kiện và đưa ngược về lakehouse. Mã nguồn nằm trong thư mục \texttt{recsys/} của repo ETL
+(dựng đặc trưng, mô hình, đánh giá, phục vụ, lý do, so sánh họ thuật toán, TransE, mô phỏng online, vòng huấn
+luyện lại); app nhân viên nằm ở \texttt{apps/web}.
 
 \begin{figure}[htbp]
   \centering
@@ -44,89 +40,46 @@ lakehouse.
   \label{fig:kien-truc}
 \end{figure}
 
-Thiết kế dựa trên ba quyết định.
-
-\begin{enumerate}
-  \item \textbf{Mô hình chỉ cho xác suất, tầng phục vụ quyết định hiển thị gì.} Luật nghiệp vụ, chính sách liên hệ
-        và giá trị sản phẩm thay đổi thường xuyên hơn mô hình. Tách hai phần ra thì đổi luật không cần huấn luyện lại,
-        và đánh giá mô hình (offline) không lẫn với đánh giá chính sách (online).
-  \item \textbf{Bảng gợi ý là dữ liệu trong lakehouse.} Mỗi lần chấm là một snapshot Iceberg, nên truy vết được gợi ý
-        của bất kỳ tháng nào và do phiên bản mô hình nào sinh ra. Phân quyền dùng lại Lake Formation: chuyên viên
-        phân tích đọc toàn bảng, khách chỉ đọc dòng của mình. Bảng DynamoDB chỉ là bản sao để tra nhanh.
-  \item \textbf{Mọi tương tác đều ghi sự kiện} (hiển thị, nhấp, chấp nhận, bỏ qua). Không có nhật ký thì không đo
-        được online, không thực hiện được quy tắc ``không chào lại sản phẩm khách vừa từ chối'', và không có dữ liệu
-        để huấn luyện lại.
-\end{enumerate}
-
-Mã nguồn hệ gợi ý nằm trong repo ETL của đồ án. \Cref{tab:module} liệt kê các module chính.
-
-\begin{table}[htbp]
-  \centering
-  \small
-  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash\footnotesize\ttfamily}p{4.4cm}>{\raggedright\arraybackslash}X@{}}
-    \toprule
-    \normalfont\small Module & Chức năng \\
-    \midrule
-    santander.py & Dựng đặc trưng Santander, đối chứng \texttt{repeat} và \texttt{kaggle\_multiclass}, báo cáo dữ liệu \\
-    v2/data.py & Nạp đặc trưng core banking qua Athena, lưu đệm theo câu truy vấn \\
-    v2/model.py & LightGBM dạng dài, bù lấy mẫu, hiệu chỉnh isotonic, chọn điểm xếp hạng bằng cross-fit, registry \\
-    v2/evaluate.py & Các nhóm chỉ số offline, bootstrap ghép cặp \\
-    v2/serve.py & Tầng phục vụ; ghi bảng gold và đẩy DynamoDB \\
-    v2/explain.py\newline v2/explain\_eval.py & Lý do gợi ý từ SHAP, ``vì sao không'', đo chất lượng lý do \\
-    v2/compare.py\newline v2/kge.py & So sánh các họ thuật toán; TransE trên KG \\
-    v2/online.py\newline v2/online\_loop.py & Gán nhóm A/B theo băm, mô phỏng online, đo vòng phản hồi \\
-    v2/cycle.py\newline v2/retrain.py & Vòng chấm hằng tháng; huấn luyện lại có cổng thăng hạng \\
-    \midrule
-    apps/web\newline apps/portal & App nhân viên (React + FastAPI); portal Streamlit cho kỹ thuật \\
-    \bottomrule
-  \end{tabularx}
-  \caption[Các module chính của hệ gợi ý.]{Các module chính của hệ gợi ý (đường dẫn tính từ thư mục \texttt{recsys/} của repo ETL, trừ hai dòng cuối).}
-  \label{tab:module}
-\end{table}
+Thiết kế dựa trên ba quyết định. \textbf{Mô hình chỉ cho xác suất, tầng phục vụ quyết định hiển thị gì}: luật
+nghiệp vụ, chính sách liên hệ và giá trị sản phẩm đổi thường xuyên hơn mô hình, và tách ra thì đánh giá mô hình
+(offline) không lẫn với đánh giá chính sách (online). \textbf{Bảng gợi ý là dữ liệu trong lakehouse}: mỗi lần chấm
+là một snapshot Iceberg, nên truy vết được gợi ý của bất kỳ tháng và phiên bản mô hình nào; phân quyền dùng lại
+Lake Formation, DynamoDB chỉ là bản sao để tra nhanh. \textbf{Mọi tương tác đều ghi sự kiện} (hiển thị, nhấp, chấp
+nhận, bỏ qua): không có nhật ký thì không đo được online, không thực hiện được quy tắc ``không chào lại sản phẩm
+khách vừa từ chối'', và không có dữ liệu để huấn luyện lại.
 
 \section{Cài đặt mô hình}\label{sec:cai-dat}
 % Nguồn: etl/RECSYS-SANTANDER.md §4; recsys/santander.py; etl/RECSYS-V2.md §3; reports/corebank/compare.md
 
-\subsection{Các mô hình đối chứng}
+\subsection{Các mô hình đối chứng}\label{sec:ho-thuat-toan}
 
-Đề tài so mô hình chính với ba đối chứng, từ đơn giản đến mạnh.
+Trên Santander, mô hình chính được so với ba đối chứng (\cref{tab:mo-hinh}). \texttt{popularity} xếp sản phẩm theo
+tỉ lệ thêm mới trên tập huấn luyện, giống nhau cho mọi khách. \texttt{repeat} ưu tiên sản phẩm khách vừa bỏ ở tháng
+trước, rồi đến sản phẩm khách giữ nhiều tháng nhất trong 6 tháng gần đây, nhắm đúng hiện tượng mở lại
+(\cref{sec:hanh-vi}). \texttt{kaggle\_multiclass} theo cách của nhiều lời giải đứng đầu cuộc thi: chỉ giữ dòng có
+mua, mỗi lượt thêm là một mẫu, học LightGBM softmax trên 22 lớp với hồ sơ khách và bốn đại lượng lịch sử của từng
+sản phẩm (giữ ở tháng trước, số tháng đã giữ, bỏ từ bao lâu, số lần đã thêm); đây là mốc chính cho RQ1.
 
-\begin{itemize}
-  \item \texttt{popularity}: xếp sản phẩm theo tỉ lệ thêm mới trên tập huấn luyện, giống nhau cho mọi khách. Đây là
-        mức sàn mà mọi mô hình cá nhân hóa phải vượt.
-  \item \texttt{repeat}: luật hành vi. Sản phẩm khách vừa bỏ ở tháng trước được ưu tiên nhất, sau đó đến sản phẩm
-        khách giữ nhiều tháng nhất trong 6 tháng gần đây. Luật này nhắm đúng hiện tượng mở lại sản phẩm cũ đã thấy ở
-        \cref{sec:hanh-vi}.
-  \item \texttt{kaggle\_multiclass}: theo cách làm của nhiều lời giải đứng đầu cuộc thi Santander, mô hình chỉ giữ
-        dòng có mua, coi mỗi lượt thêm sản phẩm là một mẫu, và học một LightGBM softmax trên 22 lớp. Đặc trưng gồm
-        hồ sơ khách và, với từng sản phẩm, bốn đại lượng lịch sử: có giữ ở tháng trước không, số tháng đã giữ, bỏ từ
-        bao lâu, số lần đã thêm. Tham số: 31 lá, tốc độ học 0,07, tối thiểu 50 mẫu mỗi lá, dừng sớm sau 40 vòng
-        không cải thiện. Đây là mốc chính cho câu hỏi RQ1.
-\end{itemize}
+Trên core banking, đề tài chạy thêm các họ thuật toán thường gặp trên cùng tập kiểm thử: ItemKNN
+cosine~\cite{sarwar2001item}, EASE~\cite{steck2019ease} ($\lambda = 10$), ALS cho phản hồi ngầm~\cite{hu2008collaborative}
+(3 nhân tử, $\alpha = 1$, phạt 100, 15 vòng), chuỗi Markov trên tập sản phẩm đang giữ, LightGCN~\cite{he2020lightgcn}
+(vector 16 chiều, 3 tầng, BPR, Adam 0,01, phạt L2 $10^{-4}$, 200 epoch) và TransE (\cref{sec:kg-ly-thuyet}). Siêu
+tham số chọn trên tập kiểm định; các mô hình lọc cộng tác dùng sản phẩm khách giữ \emph{tại tháng chấm} (fold-in);
+các mô hình có khởi tạo ngẫu nhiên chạy 3 seed.
 
 \subsection{Mô hình chính: LightGBM nhị phân trên bảng dài}
 
-Mô hình chính (trong mã gọi là v2) cài đặt cách phát biểu dạng dài ở \cref{sec:lightgbm}. Mỗi dòng
-(khách, tháng) được nhân thành một dòng cho mỗi sản phẩm đủ điều kiện, và mã sản phẩm là một biến phân loại.
-Đây là một mô hình nhị phân \emph{dùng chung} cho mọi sản phẩm, không phải học đa nhiệm theo nghĩa có nhiều đầu ra
-riêng. Đặc trưng gồm ba nhóm.
+Mô hình chính (v2) cài đặt cách phát biểu dạng dài ở \cref{sec:phan-loai}: một mô hình nhị phân \emph{dùng chung}
+cho mọi sản phẩm với mã sản phẩm là biến phân loại, không phải học đa nhiệm. Đặc trưng gồm ba nhóm: \textbf{hồ sơ
+và hành vi của khách} (Santander: tuổi, thâm niên, tỉnh, thu nhập, phân khúc, kênh, loại quan hệ; core banking:
+tuổi, thâm niên, vùng, số dư bình quân, thấp nhất và cuối tháng, tiền vào, tiền ra, số giao dịch, rút tiền mặt,
+thấu chi, lương hưu, theo tháng và theo 3 tháng); \textbf{danh mục đang giữ}; và \textbf{lịch sử của chính sản
+phẩm đang xét} (giữ ở 1, 2, 3 tháng trước, số tháng đã giữ, bỏ từ bao lâu, số lần mở lại và đóng trong 6 tháng).
+Giới tính không vào mô hình, chỉ dùng để đo chênh lệch giữa các nhóm; tháng dương lịch cũng không vào vì tập huấn
+luyện Santander chưa đủ một năm.
 
-\begin{itemize}
-  \item \textbf{Hồ sơ và hành vi của khách.} Với Santander: tuổi, thâm niên, tỉnh, thu nhập, phân khúc, kênh mở
-        tài khoản, loại quan hệ với ngân hàng. Với core banking: tuổi, thâm niên, vùng, số dư (bình quân, thấp nhất,
-        cuối tháng), tiền vào, tiền ra, số giao dịch, số lần rút tiền mặt, thấu chi, lương hưu, tính theo tháng và
-        theo 3 tháng.
-  \item \textbf{Danh mục đang giữ}: các cờ sản phẩm khách đang giữ ở tháng hiện tại và số sản phẩm đang giữ.
-  \item \textbf{Lịch sử của chính sản phẩm đang xét}: giữ ở 1, 2, 3 tháng trước; số tháng đã giữ; bỏ từ bao lâu; số
-        lần mở lại và đóng, tính trong 6 tháng gần nhất.
-\end{itemize}
-
-Hai đặc trưng bị loại có chủ ý. Giới tính không vào mô hình, chỉ dùng để chia phân khúc khi đo chênh lệch giữa
-các nhóm. Tháng dương lịch cũng không vào: tập huấn luyện Santander chưa đủ một năm, nên mô hình không học được
-mùa vụ mà chỉ học thuộc tháng.
-
-Với Santander, việc lấy mẫu khi huấn luyện có hai tầng. Ở mức (khách, tháng), mọi dòng có mua được giữ, còn dòng
-không mua chỉ giữ 5\% với trọng số 20, nên ước lượng không bị chệch. Ở mức ô (khách, tháng, sản phẩm) của bảng dài,
+Với Santander, lấy mẫu có hai tầng. Ở mức (khách, tháng), giữ mọi dòng có mua và 5\% dòng không mua với trọng số
+20 (nghịch đảo xác suất được giữ), nên ước lượng không bị chệch. Ở mức ô (khách, tháng, sản phẩm) của bảng dài,
 mọi ô dương được giữ còn ô âm giữ 25\% không trọng số; tầng này được bù bằng \cref{eq:bu-lay-mau} với $r = 0{,}25$.
 Core banking chỉ có tầng thứ hai. Sau đó xác suất được hiệu chỉnh isotonic riêng cho từng sản phẩm. Điểm dùng để
 xếp hạng (thô hay đã hiệu chỉnh) được chọn trên tập kiểm định bằng cross-fit như \cref{sec:hieu-chinh-ly-thuyet}:
@@ -156,71 +109,38 @@ Tham số của cả hai được đặt bằng tay, không qua tìm kiếm siê
   \label{tab:tham-so}
 \end{table}
 
-Dòng cuối của \cref{tab:tham-so} cần lưu ý khi đọc RQ1. Hai mô hình khác nhau không chỉ ở cách phát biểu bài toán
-mà còn ở bộ đặc trưng lịch sử và tham số. Chênh lệch giữa chúng vì vậy là chênh lệch của cả gói, không quy hết
-được cho cách phát biểu.
+Hai mô hình khác nhau không chỉ ở cách phát biểu mà còn ở bộ đặc trưng lịch sử và tham số (dòng cuối
+\cref{tab:tham-so}), nên chênh lệch giữa chúng là của cả gói, không quy hết được cho cách phát biểu.
 
 \subsection{Tầng phục vụ}\label{sec:tang-phuc-vu}
 
-Xác suất của mô hình đi qua sáu bước trước khi thành danh sách gợi ý cho một khách.
-
-\begin{enumerate}
-  \item \textbf{Đủ điều kiện:} bỏ sản phẩm khách đang giữ.
-  \item \textbf{Luật nghiệp vụ}, đọc từ ontology: thẻ vàng cần số dư bình quân 3 tháng từ 50.000 trở lên, khoản vay
-        cần không thấu chi trong 3 tháng, thẻ junior chỉ chào khách từ 25 đến 60 tuổi (luật
-        \texttt{rule\_junior\_age} trong ontology). Luật theo tuổi được áp dụng khi lọc nhưng không bao giờ được nêu
-        làm lý do gợi ý.
-  \item \textbf{Chính sách liên hệ:} không chào lại sản phẩm khách vừa bỏ qua (60 ngày) hoặc vừa nhận (180 ngày),
-        đọc từ nhật ký sự kiện.
-  \item \textbf{Ngưỡng tối thiểu:} sản phẩm có xác suất dưới ngưỡng (0,3\% với core banking) không được gợi ý.
-  \item \textbf{Xếp theo giá trị kỳ vọng}, bằng xác suất đã hiệu chỉnh nhân với giá trị của sản phẩm. Giá trị sản
-        phẩm là giả định, chỉ để so các chính sách với nhau.
-  \item \textbf{Lý do:} lấy các đặc trưng có đóng góp SHAP dương lớn nhất cho đúng sản phẩm được gợi ý và chuyển
-        thành câu tiếng Việt, ví dụ ``số dư bình quân 3 tháng'' hay ``tiền vào tăng''. Đặc trưng mã sản phẩm bị bỏ,
-        vì nó là tỉ lệ nền chung cho mọi khách chứ không phải lý do riêng.
-\end{enumerate}
-
-Số dòng bị loại ở mỗi bước được ghi lại. Nhờ đó hệ thống trả lời được câu hỏi ``vì sao khách X không có gợi ý''
-và ``vì sao không chào sản phẩm Y'' (\cref{sec:kg}).
-
-\subsection{Các họ thuật toán gợi ý chuẩn trên core banking}\label{sec:ho-thuat-toan}
-
-Để kiểm tra lựa chọn học có giám sát, đề tài cài thêm các họ thuật toán thường gặp trong môn học và chạy trên cùng
-tập kiểm thử core banking: ItemKNN với độ tương tự cosine~\cite{sarwar2001item}, EASE~\cite{steck2019ease},
-ALS cho phản hồi ngầm~\cite{hu2008collaborative}, chuỗi Markov trên tập sản phẩm đang giữ, LightGCN~\cite{he2020lightgcn}, và TransE trên KG (\cref{sec:kg-ly-thuyet}). Siêu tham số chọn trên tập kiểm định;
-EASE dùng $\lambda = 10$; ALS dùng 3 nhân tử, $\alpha = 1$, mức phạt 100, 15 vòng lặp. LightGCN dùng vector 16 chiều, 3 tầng
-lan truyền, học bằng hàm mất mát BPR với Adam (tốc độ học 0,01, phạt L2 $10^{-4}$) trong 200 epoch. TransE dùng cấu
-hình ở \cref{sec:kg-ly-thuyet}. Các mô hình lọc cộng tác dùng sản phẩm khách giữ
-\emph{tại tháng chấm} (fold-in), nên không đọc được dữ liệu tương lai. Các mô hình có khởi tạo ngẫu nhiên chạy 3
-seed. Kết quả ở \cref{sec:ket-qua}.
+Xác suất của mô hình đi qua sáu bước trước khi thành danh sách gợi ý: (1) \textbf{đủ điều kiện}, bỏ sản phẩm khách
+đang giữ; (2) \textbf{luật nghiệp vụ} đọc từ ontology, ví dụ thẻ vàng cần số dư bình quân 3 tháng từ 50.000, khoản
+vay cần không thấu chi trong 3 tháng, thẻ junior chỉ chào khách 25--60 tuổi (\texttt{rule\_junior\_age}), luật theo
+tuổi chỉ dùng để lọc, không bao giờ nêu làm lý do; (3) \textbf{chính sách liên hệ}, không chào lại sản phẩm khách
+vừa bỏ qua (60 ngày) hoặc vừa nhận (180 ngày); (4) \textbf{ngưỡng tối thiểu} (0,3\% với core banking); (5)
+\textbf{xếp theo giá trị kỳ vọng}, bằng xác suất đã hiệu chỉnh nhân giá trị sản phẩm (giả định); (6) \textbf{lý do},
+từ các đặc trưng có đóng góp SHAP dương lớn nhất cho đúng sản phẩm được gợi ý, chuyển thành câu tiếng Việt như ``số
+dư bình quân 3 tháng'', bỏ đặc trưng mã sản phẩm vì đó là tỉ lệ nền chung. Số dòng bị loại ở mỗi bước được ghi lại,
+nên hệ thống trả lời được ``vì sao không chào sản phẩm Y'' (\cref{sec:kg}).
 
 \section{Giao thức đánh giá}\label{sec:giao-thuc}
 % Nguồn: etl/RECSYS-V2.md §4, §3.2; RECSYS-SANTANDER.md §3.3
 
-Giao thức đánh giá nhằm một mục tiêu: con số trên tập kiểm thử phải ước lượng đúng hiệu năng khi mô hình chạy
-thật ở tháng sau. Đề tài áp dụng năm quy tắc.
+Con số trên tập kiểm thử phải ước lượng đúng hiệu năng khi mô hình chạy thật ở tháng sau. Đề tài áp dụng các quy
+tắc sau. \textbf{Chia theo thời gian} (\cref{tab:chia-tap}). \textbf{Đặc trưng chỉ dùng quá khứ}: đặc trưng ở tháng
+$t$ chỉ dùng dữ liệu đến hết tháng $t$; cạnh KG chỉ dùng nếu có hiệu lực trước tháng $t+1$. \textbf{Mọi bước chọn
+đều là huấn luyện}: siêu tham số, cách xếp hạng, ngưỡng đều chọn trên tập kiểm định, dùng cross-fit khi bước chọn
+cần học thêm. \textbf{Tập kiểm thử chỉ dùng một lần}, kể cả khi lựa chọn khác tốt hơn trên kiểm thử. \textbf{Có đối
+chứng bắt buộc} (độ phổ biến, \texttt{repeat}, lời giải phổ biến của cuộc thi) và đọc độ đo so với mức đoán ngẫu
+nhiên. \textbf{Báo cáo kèm độ bất định}: khoảng tin cậy bootstrap ghép cặp 1.000 lần; trên core banking lặp 3 seed.
+\textbf{Đo cả ngoài độ chính xác}: nhắm khách, hiệu chỉnh, độ phủ, chênh lệch nhóm, ổn định, giá trị kinh doanh.
 
-\begin{enumerate}
-  \item \textbf{Chia theo thời gian.} Huấn luyện trên các tháng sớm, kiểm định trên tháng kế tiếp, kiểm thử trên
-        tháng sau cùng (\cref{tab:chia-tap}).
-  \item \textbf{Đặc trưng chỉ dùng quá khứ.} Đặc trưng ở tháng $t$ chỉ dùng dữ liệu đến hết tháng $t$; cạnh của KG
-        chỉ được dùng nếu có hiệu lực trước tháng $t+1$.
-  \item \textbf{Mọi bước chọn đều là huấn luyện.} Siêu tham số, cách xếp hạng, ngưỡng đều chọn trên tập kiểm định.
-        Khi một bước chọn cần học thêm (như hiệu chỉnh isotonic), dùng cross-fit để không chấm trên chính dữ liệu đã
-        học.
-  \item \textbf{Tập kiểm thử chỉ dùng một lần.} Kể cả khi cách xếp hạng tốt nhất trên kiểm thử khác cách đã chọn
-        trên kiểm định, hệ thống vẫn giữ lựa chọn theo kiểm định.
-  \item \textbf{Báo cáo kèm độ bất định.} Chênh lệch giữa hai mô hình được báo cáo với khoảng tin cậy bootstrap ghép
-        cặp 1.000 lần. Trên core banking, nơi nhiễu do huấn luyện lớn, so sánh được lặp 3 seed và báo cáo trung bình
-        $\pm$ độ lệch chuẩn.
-\end{enumerate}
-
-Các độ đo xếp hạng (\cref{tab:do-do}) tính trên những dòng có ít nhất một lượt mua. Chúng chấm thứ hạng theo
-điểm của \emph{mô hình} trên các sản phẩm khách chưa giữ, chưa qua luật, ngưỡng, chính sách liên hệ và sắp xếp theo
-giá trị kỳ vọng của tầng phục vụ. Danh sách khách thật sự thấy vì vậy có thể khác danh sách được chấm; đánh giá
-offline ở đây đo mô hình, còn chính sách hiển thị được đánh giá bằng mô phỏng online ở \cref{sec:online}. Cột MAP@7 (mọi khách) chia
-cho mọi khách như cách chấm của Kaggle. Tuy vậy, con số này \emph{không so trực tiếp được} với bảng xếp hạng của
-cuộc thi: Kaggle chấm tháng 2016-06 (nhãn không công bố), còn đề tài chấm tháng 2016-05.
+Độ đo xếp hạng (\cref{tab:do-do}) chấm thứ hạng theo điểm của \emph{mô hình} trên các sản phẩm khách chưa giữ, chưa
+qua luật, ngưỡng, chính sách liên hệ và sắp xếp theo giá trị kỳ vọng. Danh sách khách thật sự thấy vì vậy có thể
+khác danh sách được chấm: offline đo mô hình, còn chính sách hiển thị được đánh giá bằng mô phỏng online
+(\cref{sec:online}). MAP@7 (mọi khách) chia cho mọi khách như cách chấm của Kaggle, nhưng \emph{không so trực tiếp
+được} với bảng xếp hạng cuộc thi: Kaggle chấm tháng 2016-06 (nhãn không công bố), đề tài chấm tháng 2016-05.
 
 \section{Kết quả chính}\label{sec:ket-qua}
 % Nguồn: etl/RECSYS-SANTANDER.md §6.2; santander/offline.md §1, §1a; corebank/compare.md
@@ -247,24 +167,17 @@ cuộc thi: Kaggle chấm tháng 2016-06 (nhãn không công bố), còn đề t
   \label{tab:ket-qua-santander}
 \end{table}
 
-Có ba nhận xét.
-
-Thứ nhất, \texttt{kaggle\_multiclass} đứng đầu mọi cột. Mô hình v2 thấp hơn 0,0064 MAP@3, khoảng tin cậy 95\% của
-chênh lệch là [0,0026; 0,0104]. Khoảng này không chứa 0, nên chênh lệch có thật, dù nhỏ. Hiệu chỉnh không phải
-nguyên nhân: cùng mô hình v2, xếp theo xác suất đã hiệu chỉnh cho MAP@3 0,8577, cao hơn xếp theo điểm thô
-(0,8547). Khoảng 0,0064 là chênh giữa hai cách tiếp cận, gồm cả cách phát biểu, bộ đặc trưng và tham số
-(\cref{tab:tham-so}); \cref{sec:hieu-chinh} phân tích phần này.
-
-Thứ hai, luật \texttt{repeat} đã đạt Hit@1 0,708, tức phần lớn lượt thêm là mở lại sản phẩm khách từng giữ. Trong
-mô hình v2, đặc trưng ``bỏ sản phẩm từ bao lâu'' chiếm 41\% tổng độ quan trọng. Phần mô hình học thêm so với luật
-đơn giản là khoảng 0,10 Hit@1. Con số tuyệt đối cao vì vậy không có nghĩa mô hình giỏi tìm nhu cầu mới.
-
-Thứ ba, \texttt{popularity} cách xa hai mô hình học máy (Hit@1 0,450). Lượt thêm tập trung ở vài sản phẩm, nhưng
-\emph{khách nào} thêm \emph{sản phẩm nào} phụ thuộc mạnh vào lịch sử riêng của khách.
+\texttt{kaggle\_multiclass} đứng đầu mọi cột: v2 thấp hơn 0,0064 MAP@3, khoảng tin cậy 95\% [0,0026; 0,0104] không
+chứa 0, nên chênh lệch có thật dù nhỏ. Hiệu chỉnh không phải nguyên nhân: cùng mô hình v2, xếp theo xác suất đã
+hiệu chỉnh cho MAP@3 0,8577, cao hơn xếp theo điểm thô (0,8547); 0,0064 là chênh của cả gói (\cref{sec:hieu-chinh}).
+Luật \texttt{repeat} đã đạt Hit@1 0,708, và trong v2 đặc trưng ``bỏ sản phẩm từ bao lâu'' chiếm 41\% tổng độ quan
+trọng: phần mô hình học thêm so với luật chỉ khoảng 0,10 Hit@1, nên con số tuyệt đối cao không có nghĩa mô hình giỏi
+tìm nhu cầu mới. \texttt{popularity} cách xa hai mô hình học máy (Hit@1 0,450): \emph{khách nào} thêm \emph{sản
+phẩm nào} phụ thuộc mạnh vào lịch sử riêng của khách.
 
 \subsection{Core banking và các họ thuật toán chuẩn}
 
-\Cref{tab:ket-qua-corebank} so mô hình chính với các họ thuật toán ở \cref{sec:ho-thuat-toan} trên tập kiểm thử
+\Cref{tab:ket-qua-corebank} so mô hình chính với các họ thuật toán khác trên tập kiểm thử
 core banking (2022-01 đến 2022-09, 40.310 dòng khách $\times$ tháng, 1.369 dòng có mua).
 
 \begin{table}[htbp]
@@ -290,150 +203,79 @@ core banking (2022-01 đến 2022-09, 40.310 dòng khách $\times$ tháng, 1.369
   \label{tab:ket-qua-corebank}
 \end{table}
 
-Dòng v2 minh họa quy tắc ``tập kiểm thử chỉ dùng một lần''. Trên tập kiểm định, điểm thô xếp hạng tốt hơn nên được
-chọn. Trên tập kiểm thử, xếp theo điểm đã hiệu chỉnh lại tốt hơn (Hit@1 0,820, MAP@3 0,905), nhưng hệ thống vẫn
-giữ lựa chọn theo kiểm định, vì đổi theo kết quả kiểm thử là dùng tập kiểm thử để huấn luyện.
+Dòng v2 minh họa quy tắc ``tập kiểm thử chỉ dùng một lần'': điểm thô tốt hơn trên kiểm định nên được chọn; trên
+kiểm thử, điểm đã hiệu chỉnh lại tốt hơn (Hit@1 0,820, MAP@3 0,905), nhưng hệ thống vẫn giữ lựa chọn theo kiểm định.
 
-Kết quả đáng chú ý nhất là bốn mô hình lọc cộng tác và chuỗi cho \emph{đúng} con số của \texttt{popularity}. Điều
-này không có nghĩa chúng ngang \texttt{popularity}: sản phẩm xếp đầu của chúng khác \texttt{popularity} ở 0\% số
-dòng, tức các mô hình này suy biến. Có 75\% dòng kiểm thử không giữ sản phẩm nào trong bốn sản phẩm được chào.
-Phần còn lại chủ yếu chỉ giữ dịch vụ thanh toán định kỳ, mà dịch vụ này đồng xuất hiện với mọi sản phẩm theo đúng
-tỉ lệ nền. Thông tin ``khách giữ gì'' vì vậy không đổi được thứ tự. Riêng ALS, với mức phạt nhỏ, nhân tử của thẻ
-junior (1,2\% lượt mua) và thẻ vàng (0,3\%) không xác định được, và MAP@3 dao động $\pm$0,10 theo khởi tạo. Khi
-mức phạt được chọn trên tập kiểm định theo trung bình 3 seed, ALS co về \texttt{popularity}.
-
-LightGCN học trên đồ thị khách -- sản phẩm, nhưng đồ thị này không chứa gì ngoài chính các tương tác đó, nên thua
-cả \texttt{popularity}. TransE trên KG đầy đủ (sản phẩm đang giữ, vị trí, tài khoản, phân cấp lớp sản phẩm) vượt
-\texttt{popularity} khoảng 20 điểm phần trăm Hit@1 và ổn định qua các seed. Đồ thị có ích khi mang thêm ngữ cảnh
-về khách, dù thí nghiệm bỏ từng loại cạnh chưa tách được phần đóng góp riêng của mỗi loại (\cref{sec:kg}). Mô hình
-học có giám sát trên đặc trưng hành vi vẫn hơn TransE 25 điểm phần trăm Hit@1. Các phương pháp chỉ dựa trên quan
-hệ giữa khách và sản phẩm (lọc cộng tác, LightGCN, và phần lớn KG) thiếu tín hiệu hành vi: giao dịch, số dư và vòng
-đời khách. Bài toán ngân hàng ở đây là dự đoán \emph{ai sẽ mua}, và tín hiệu đó nằm ở hành vi.
+Bốn mô hình lọc cộng tác và chuỗi cho \emph{đúng} con số của \texttt{popularity}: sản phẩm xếp đầu của chúng khác
+\texttt{popularity} ở 0\% số dòng, tức chúng suy biến. 75\% dòng kiểm thử không giữ sản phẩm nào trong bốn sản phẩm
+được chào; phần còn lại chủ yếu chỉ giữ thanh toán định kỳ, vốn đồng xuất hiện với mọi sản phẩm theo đúng tỉ lệ nền.
+Với ALS, mức phạt nhỏ làm nhân tử của thẻ junior (1,2\% lượt mua) và thẻ vàng (0,3\%) không xác định được (MAP@3
+dao động $\pm$0,10 theo khởi tạo); mức phạt chọn trên kiểm định theo trung bình 3 seed làm ALS co về
+\texttt{popularity}. LightGCN chỉ thấy chính các tương tác đó nên thua cả \texttt{popularity}. TransE trên KG đầy
+đủ vượt \texttt{popularity} khoảng 20 điểm phần trăm Hit@1 và ổn định qua các seed, dù chưa tách được đóng góp riêng
+của từng loại cạnh (\cref{sec:kg}); mô hình học có giám sát vẫn hơn TransE 25 điểm phần trăm Hit@1. Bài toán ở đây
+là dự đoán \emph{ai sẽ mua}, và tín hiệu đó nằm ở hành vi giao dịch, số dư và vòng đời khách.
 
 \section{Xây dựng ứng dụng minh họa}\label{sec:ung-dung}
 % Nguồn: etl/SAN-PHAM-CUOI.md §4–6, §10; etl/RECSYS-V2.md §7, §14.2; etl/PERF.md
 
 \subsection{Reco API}
 
-Kênh số của ngân hàng (app, tổng đài, email) lấy gợi ý qua Reco API. API là một hàm AWS Lambda với Function URL,
-xác thực bằng IAM: bên gọi phải ký yêu cầu bằng SigV4 dưới một role được cấp. Lambda đọc bảng DynamoDB
-\texttt{reco-serving}, mỗi khách một bản ghi gồm danh sách gợi ý, lý do, ``vì sao không'' và mã định danh của
-từng gợi ý. Bảng được ghi đè sau mỗi lần chấm điểm. \Cref{tab:endpoint} liệt kê các endpoint.
+Kênh số của ngân hàng (app, tổng đài, email) lấy gợi ý qua Reco API: một hàm AWS Lambda với Function URL, xác thực
+IAM (bên gọi ký SigV4 dưới một role được cấp), đọc bảng DynamoDB \texttt{reco-serving} được ghi đè sau mỗi lần chấm,
+mỗi khách một bản ghi. API có năm endpoint: \texttt{GET /v1/recommendations/\{client\}} trả tháng chấm, phiên bản
+mô hình, nhóm thử nghiệm và danh sách gợi ý kèm xác suất, giá trị kỳ vọng, lý do (khách nhóm holdout nhận danh sách
+rỗng); \texttt{GET /v1/why-not/\{client\}/\{product\}} trả luật chặn (tên luật, ngưỡng, giá trị của khách) hoặc
+khoảng cách giá trị kỳ vọng tới sản phẩm xếp trên; \texttt{GET /v1/catalog} trả danh mục và luật sinh từ ontology;
+\texttt{POST /v1/events} nhận sự kiện hiển thị, nhấp, chấp nhận, bỏ qua; \texttt{GET /v1/health}.
 
-\begin{table}[htbp]
-  \centering
-  \small
-  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash\footnotesize\ttfamily}p{5.1cm}X@{}}
-    \toprule
-    \normalfont\small Endpoint & Nội dung \\
-    \midrule
-    GET\newline /v1/recommendations/\allowbreak\{client\} & Tháng chấm, phiên bản mô hình, nhóm thử nghiệm và danh sách gợi ý: hạng,
-      sản phẩm, xác suất, giá trị kỳ vọng, lý do kèm bằng chứng. Khách nhóm holdout nhận danh sách rỗng. \\
-    GET\newline \mbox{/v1/why-not/}\allowbreak\{client\}/\allowbreak\{product\} & Luật chặn (tên luật, ngưỡng, giá trị của khách) hoặc khoảng
-      cách giá trị kỳ vọng tới sản phẩm xếp trên. \\
-    GET /v1/catalog & Danh mục sản phẩm và luật đủ điều kiện, sinh từ ontology. \\
-    POST /v1/events & Nhận sự kiện hiển thị, nhấp, chấp nhận, bỏ qua; ghi vào S3 để nạp lên bảng silver
-      \texttt{reco\_event}. \\
-    GET /v1/health & Phiên bản mô hình và tháng chấm đang phục vụ. \\
-    \bottomrule
-  \end{tabularx}
-  \caption{Các endpoint của Reco API.}
-  \label{tab:endpoint}
-\end{table}
-
-Kênh số không truy vấn thẳng lakehouse vì độ trễ. \Cref{tab:do-tre} cho số đo từ máy cá nhân ở Việt Nam tới vùng
-AWS Singapore, nên mọi con số đều gồm cả độ trễ mạng. Tra gợi ý một khách qua Athena mất khoảng 1 giây, qua Reco API
-khoảng 0,25 giây; phần xử lý phía máy chủ của API chỉ 7--15 ms. Hai đường dùng chung dữ liệu gold nhưng phục vụ hai
-nhu cầu khác nhau: Athena cho phân tích và truy vết, DynamoDB cho phản hồi tức thời.
-
-\begin{table}[htbp]
-  \centering
-  \begin{tabular}{@{}lrr@{}}
-    \toprule
-    Đường tra gợi ý của một khách & p50 (ms) & p95 (ms) \\
-    \midrule
-    DynamoDB, đọc trực tiếp & 58 & 79 \\
-    Reco API (Lambda + DynamoDB) & 251 & 307 \\
-    Athena trên bảng gold Iceberg & \num{1057} & \num{1895} \\
-    \bottomrule
-  \end{tabular}
-  \caption{Độ trễ tra gợi ý (30 lần đo cho API và DynamoDB, 8 lần cho Athena; không tính lần làm nóng). Với số lần đo nhỏ, p95 chỉ là ước lượng thô.}
-  \label{tab:do-tre}
-\end{table}
-
-Sự kiện gửi qua \texttt{POST /v1/events} được ghi vào vùng landing trên S3, gom theo lô rồi nạp vào bảng silver
-\texttt{reco\_event}. Bước chấm điểm tháng sau đọc bảng này để áp dụng chính sách liên hệ, còn mô-đun đánh giá online
-đọc nó để tính tỉ lệ nhận theo nhóm. Vòng phản hồi vì vậy chạy trên dữ liệu trong lakehouse, không phụ thuộc file
-trên máy cá nhân.
+Kênh số không truy vấn thẳng lakehouse vì độ trễ. Đo từ máy cá nhân ở Việt Nam tới vùng AWS Singapore (gồm cả độ
+trễ mạng; 30 lần đo cho API và DynamoDB, 8 lần cho Athena), p50 / p95 là 58 / 79 ms khi đọc DynamoDB trực tiếp,
+251 / 307 ms qua Reco API (xử lý phía máy chủ chỉ 7--15 ms), và \num{1057} / \num{1895} ms qua Athena trên bảng gold.
+Athena phục vụ phân tích và truy vết, DynamoDB phục vụ phản hồi tức thời. Sự kiện qua \texttt{POST /v1/events} được
+ghi vào S3, gom lô rồi nạp vào bảng silver \texttt{reco\_event}; lần chấm sau đọc bảng này để áp chính sách liên hệ,
+và mô-đun đánh giá online đọc nó để tính tỉ lệ nhận theo nhóm.
 
 \subsection{Ứng dụng cho nhân viên}
 
-Người dùng nghiệp vụ dùng một app web viết bằng React (giao diện) và FastAPI (máy chủ), chạy trên một máy EC2 riêng
-phía sau CloudFront. Đăng nhập qua Amazon Cognito có xác thực hai lớp. Quyền trong app theo nhóm Cognito: nhóm
-\texttt{staff} dùng các chức năng nghiệp vụ, nhóm \texttt{data-platform} có thêm quyền duyệt mô hình. Các màn hình
-liên quan đến gợi ý gồm:
-
-\begin{itemize}
-  \item \textbf{Tư vấn khách.} RM tìm khách theo tên, số tài khoản hoặc mã khách và xem tối đa ba gợi ý. Mỗi gợi ý có
-        khả năng quan tâm (xác suất đã hiệu chỉnh), lý do, câu mở lời gợi ý cho RM, và phần ``vì sao không chào sản
-        phẩm khác''. Sau cuộc gọi, RM bấm ``Khách đồng ý'' hoặc ``Khách không quan tâm''; mỗi lần bấm ghi một sự kiện.
-        Khách nhóm đối chứng chỉ hiện thông báo không chào trong tháng.
-  \item \textbf{Chiến dịch.} Bộ phận marketing chọn sản phẩm, số khách cần liên hệ và chi phí một lần liên hệ. App
-        trả danh sách khách xếp theo xác suất mua, số khách kỳ vọng nhận lời, so sánh với chọn ngẫu nhiên, doanh thu
-        và ROI kỳ vọng, và cho tải về dạng CSV. Màn hình này chỉ làm được vì mô hình cho xác suất mua so được giữa
-        các khách.
-  \item \textbf{Vòng đời mô hình.} Xem các vòng chấm, phiên bản đang phục vụ, phản hồi của khách, báo cáo đánh giá và
-        độ lệch phân bố. Người thuộc nhóm \texttt{data-platform} duyệt mô hình mới khi vòng huấn luyện lại đề xuất
-        thăng hạng.
-  \item \textbf{Kênh số (demo).} Một khung điện thoại mô phỏng app ngân hàng cho vài khách mẫu. Khách thấy ưu đãi và
-        ``vì sao bạn thấy ưu đãi này'', nhưng không thấy xác suất, câu mở lời của RM hay mã mô hình. Sự kiện từ màn
-        hình này được ghi với kênh \texttt{customer\_app}.
-\end{itemize}
-
-Ngoài app này, một portal Streamlit nội bộ (mở qua SSM port forward) phục vụ kỹ thuật viên: truy vấn SQL, danh
-mục dữ liệu và vận hành.
+Người dùng nghiệp vụ dùng app web React + FastAPI chạy trên EC2 sau CloudFront, đăng nhập qua Amazon Cognito có
+xác thực hai lớp; nhóm \texttt{staff} dùng chức năng nghiệp vụ, nhóm \texttt{data-platform} có thêm quyền duyệt mô
+hình. Màn hình \textbf{Tư vấn khách} cho RM tìm khách và xem tối đa ba gợi ý, mỗi gợi ý có xác suất đã hiệu chỉnh,
+lý do, câu mở lời và phần ``vì sao không chào sản phẩm khác''; nút ``Khách đồng ý'' / ``Khách không quan tâm'' ghi sự
+kiện, còn khách nhóm đối chứng chỉ hiện thông báo không chào. Màn hình \textbf{Chiến dịch} cho marketing chọn sản
+phẩm, số khách và chi phí liên hệ, trả danh sách khách xếp theo xác suất, số khách kỳ vọng nhận lời, doanh thu và ROI
+kỳ vọng so với chọn ngẫu nhiên; màn hình này chỉ làm được vì xác suất so được giữa các khách. Màn hình \textbf{Vòng
+đời mô hình} hiển thị các vòng chấm, phiên bản đang phục vụ, phản hồi và độ lệch phân bố, và cho nhóm
+\texttt{data-platform} duyệt mô hình mới. Màn hình \textbf{Kênh số (demo)} mô phỏng app ngân hàng: khách thấy ưu đãi
+và ``vì sao bạn thấy ưu đãi này'' nhưng không thấy xác suất hay mã mô hình. Một portal Streamlit nội bộ (qua SSM
+port forward) phục vụ kỹ thuật viên.
 
 \todo{Chèn 2--3 ảnh chụp: màn hình Tư vấn khách (gợi ý + lý do + vì sao không), màn hình Chiến dịch, màn hình Kênh số.}
 
 \subsection{Vòng chấm và huấn luyện lại}
 
-Mỗi vòng hằng tháng gồm các bước: nạp dữ liệu nguồn lên gold, chấm điểm, ghi bảng gợi ý, xuất danh sách chào cho
-kênh lô, đẩy DynamoDB. Huấn luyện lại tạo một mô hình thách thức (challenger) học thêm các tháng mới. Khi tạo nhãn,
-những cặp (khách, tháng, sản phẩm) đã được chào trong cửa sổ nhãn bị loại, vì lượt mua ở đó có thể do chính lời
-chào gây ra. Challenger chỉ thay mô hình đang phục vụ khi cận dưới khoảng tin cậy 95\% của chênh lệch MAP@3 lớn hơn
-0, đồng thời qua các điều kiện về hiệu chỉnh và về từng nhóm khách, và được người duyệt chấp nhận.
-
-Cách loại nhãn trên có một hạn chế. Những cặp được chào là những cặp có điểm cao, nên việc loại chúng làm tập
-huấn luyện mới thiếu có hệ thống phần đầu của phân bố điểm. Hai cách sửa khả thi là chỉ lấy nhãn từ nhóm holdout
-(không bị can thiệp), hoặc giữ các cặp đó với trọng số nghịch đảo xác suất được chào. Đề tài chưa cài hai cách này.
+Mỗi vòng hằng tháng nạp dữ liệu nguồn lên gold, chấm điểm, ghi bảng gợi ý, xuất danh sách chào cho kênh lô và đẩy
+DynamoDB. Huấn luyện lại tạo một mô hình thách thức (challenger) học thêm các tháng mới; khi tạo nhãn, các cặp (khách,
+tháng, sản phẩm) đã được chào trong cửa sổ nhãn bị loại vì lượt mua ở đó có thể do chính lời chào. Challenger chỉ thay
+mô hình đang phục vụ khi cận dưới khoảng tin cậy 95\% của chênh lệch MAP@3 lớn hơn 0, qua các điều kiện về hiệu chỉnh
+và từng nhóm khách, và được người duyệt chấp nhận. Cách loại nhãn này làm tập huấn luyện mới thiếu có hệ thống phần
+điểm cao; hai cách sửa khả thi (chỉ lấy nhãn từ nhóm holdout, hoặc giữ các cặp đó với trọng số nghịch đảo xác suất
+được chào) chưa được cài.
 
 \section{Kiểm thử}\label{sec:kiem-thu}
 % Nguồn: etl/RECSYS-V2.md §8.5; etl/KIEM-THU-APP.md; tests/ trong repo ETL
 
-Kiểm thử gồm ba tầng.
-
-\textbf{Kiểm thử tự động.} Theo \texttt{pytest -{}-collect-only} ngày 15/12/2026, repo ETL có 63 ca kiểm thử cho
-hệ gợi ý (dựng đặc trưng Santander, mô hình, lý do gợi ý, so sánh họ thuật toán, TransE, vòng phản hồi, huấn luyện
-lại) và 7 ca cho các trang gợi ý của portal; API của app nhân viên có thêm 27 hàm test. Các test chạy trên dữ liệu tổng hợp nhỏ, không cần AWS. Ngoài ra, khi tạo file nộp
-Kaggle, mã tự chấm lại dự đoán của tháng kiểm thử nội bộ từ chính file đầu ra; nếu không khớp MAP@7 của báo cáo
-offline thì dừng.
-
-\textbf{Kiểm thử đầu -- cuối trên portal.} Streamlit AppTest chạy các trang như người dùng thật. Ở trang gợi ý cho
-khách mã 2, hệ thống trả ``Thẻ classic'' với khả năng quan tâm 7,3\%; lý do là số dư bình quân 3 tháng, số dư bình
-quân tháng và tiền ra 3 tháng; bấm ``Khách đồng ý'' ghi hai sự kiện hiển thị và chấp nhận. Ở trang Chiến dịch cho
-thẻ classic với 200 khách, có 833 khách đủ điều kiện và kỳ vọng 16,6 người nhận lời.
-
-\textbf{Kiểm thử thủ công sau triển khai.} Một danh sách kiểm 8 nhóm được chạy sau mỗi lần triển khai app, tập trung vào
-những gì test tự động không thấy: đăng nhập Cognito và phân quyền; khách nhóm đối chứng không bao giờ được chào (ở
-màn hình tư vấn, chiến dịch, file CSV, trợ lý AI và kênh số); phản hồi được giữ lại khi mất mạng và tự gửi lại; sự
-kiện từ kênh số xuất hiện trong bảng \texttt{reco\_event} ở lần nạp kế tiếp; chỉ nhóm \texttt{data-platform} mới có
-nút duyệt mô hình.
+Kiểm thử gồm ba tầng. \textbf{Tự động}: theo \texttt{pytest -{}-collect-only} ngày 15/12/2026, repo ETL có 63 ca cho
+hệ gợi ý và 7 ca cho các trang gợi ý của portal, API của app nhân viên có thêm 27 hàm test, tất cả chạy trên dữ liệu
+tổng hợp nhỏ, không cần AWS; khi tạo file nộp Kaggle, mã tự chấm lại tháng kiểm thử nội bộ từ chính file đầu ra và
+dừng nếu không khớp MAP@7 của báo cáo offline. \textbf{Đầu -- cuối}: Streamlit AppTest chạy các trang như người dùng
+thật, ví dụ khách mã 2 nhận ``Thẻ classic'' (7,3\%) với lý do số dư bình quân và tiền ra 3 tháng, và bấm ``Khách đồng
+ý'' ghi hai sự kiện hiển thị và chấp nhận. \textbf{Thủ công sau triển khai}: danh sách kiểm 8 nhóm cho những gì test
+tự động không thấy, như phân quyền Cognito, khách nhóm đối chứng không bao giờ được chào ở mọi màn hình và file CSV,
+phản hồi được gửi lại khi mất mạng, sự kiện kênh số xuất hiện trong \texttt{reco\_event}.
 
 \section{Kết chương}
 
-Hệ gợi ý được dựng trên lakehouse có sẵn. Mô hình chỉ cho xác suất, tầng phục vụ áp luật và chính sách, và mọi
-tương tác quay về lakehouse thành dữ liệu đánh giá. Trên Santander, mô hình dạng dài thấp hơn softmax kiểu Kaggle
-0,0064 MAP@3 và vượt xa \texttt{popularity}; luật \texttt{repeat} đã giải thích phần lớn kết quả. Trên core banking,
-lọc cộng tác suy biến về độ phổ biến, còn học có giám sát trên đặc trưng hành vi vượt mọi họ thuật toán khác.
-\Cref{ch:dong-gop} đi sâu vào bốn câu hỏi mà bảng kết quả chưa trả lời: giá của cách phát biểu cho xác suất mua, giá trị khi
-nhắm khách, vai trò của tri thức đồ thị, và đánh giá online.
+Mô hình chỉ cho xác suất, tầng phục vụ áp luật và chính sách, mọi tương tác quay về lakehouse thành dữ liệu đánh giá.
+Mô hình dạng dài thua softmax kiểu Kaggle một chút trên Santander; trên core banking, học có giám sát trên đặc trưng
+hành vi vượt mọi họ thuật toán khác. \Cref{ch:dong-gop} phân tích những gì bảng kết quả chưa trả lời.
