@@ -508,7 +508,7 @@ Bộ test bắt được năm lỗi mà test giả lập không thể thấy, tr
 chú thích có chứa \ma{;}; số liệu SCD2 tính sau \ma{MERGE} do Spark đánh giá lười nên luôn báo 0 dòng chèn; thứ tự
 đường dẫn theo băm của \ma{set} làm schema khác nhau giữa các lần chạy.
 
-\textbf{Quy mô.} Tại lần bảo trì ngày 06/12, tầng silver có 34 bảng, 84.177.483 dòng, 671 file dữ liệu, khoảng
+\textbf{Quy mô.} Theo báo cáo bảo trì đầu tháng 12, tầng silver có 34 bảng, 84.177.483 dòng, 671 file dữ liệu, khoảng
 7,7~GB sau nén. Bảng Santander là bảng thứ 35, được thêm ngày 10/12. Lớn nhất là \ma{silver\_corebank.trans}
 (1.612.206 dòng) và \ma{silver\_cards.card\_authorization} (733.744 dòng) trong nhóm ngân hàng giả lập, cùng các bảng
 IBM AML và Santander có hàng chục triệu dòng.
@@ -571,7 +571,7 @@ Merge-on-read và các lần ghi lại toàn bộ để lại nhiều file nhỏ
 
 \begin{table}[htbp]
 \centering\small
-\caption{Lần bảo trì đầu tiên (07/12) và lần kiểm ngày 06/12}\label{tab:bao-tri}
+\caption{Kết quả lần bảo trì đầu tiên (07/12)}\label{tab:bao-tri}
 \begin{tabularx}{\linewidth}{@{}l>{\raggedleft\arraybackslash}X>{\raggedleft\arraybackslash}X>{\raggedleft\arraybackslash}X>{\raggedleft\arraybackslash}X@{}}
 \toprule
 Tầng & Số bảng & File dữ liệu & File xoá & Snapshot \\
@@ -586,8 +586,7 @@ pre-train & 6 & \multicolumn{3}{r}{job thành công, dòng tổng kết mất tr
 
 Tác dụng chính của lần đầu là gom file nhỏ của các bảng SCD2 core banking (15 file còn 1 file mỗi bảng) và xoá hết file
 xoá do merge-on-read sinh ra. Lần chạy lại cùng ngày gần như không đổi gì, và số dòng của khoảng 99 triệu dòng khớp tuyệt
-đối. Ở lần đo ngày 06/12, thời gian truy vấn Athena trước và sau bảo trì không khác biệt rõ, vì các bảng đã được gom từ
-trước. Lượng dữ liệu quét giữ nguyên.
+đối. Ở lần chạy thứ hai, thời gian truy vấn Athena đo trước và sau bảo trì không khác biệt rõ, vì các bảng đã được gom ở lần đầu. Lượng dữ liệu quét giữ nguyên.
 
 Giới hạn đã biết: bảng \ma{silver\_cards.card\_authorization} phân vùng theo ngày, mỗi ngày rất ít dữ liệu, nên sau khi
 gom mỗi file vẫn chỉ khoảng 0,3~MB. Lý do là \ma{rewrite\_data\_files} không gộp qua ranh giới phân vùng. Chuyển sang phân
@@ -602,8 +601,254 @@ dùng, được gắn \emph{tag} Iceberg. Snapshot có tag không bị xoá:
 \end{center}
 
 \section{Tầng ngữ nghĩa: ontology và đồ thị tri thức}\label{sec:onto}
-% Nguồn: etl/ONTOLOGY.md; etl/ONTOLOGY-BUILD.md; etl/NEPTUNE.md
-\todo{TBox, mapping, pipeline bốn bước (nạp lược đồ, dựng đồ thị, suy diễn, xuất sang Neptune).}
+% Nguồn: etl/ONTOLOGY.md §1-7, §10, mục "Luật đủ điều kiện" và "Thành phần thật của KG";
+% etl/onto-acceptance.md (06/12); etl/NEPTUNE.md §4-5; ha-tang/SETUP-LOG.md mục Neptune (07/11)
+
+\subsection{Vì sao cần tầng ngữ nghĩa}
+
+Mười hai nhóm nguồn gọi cùng một khái niệm nghiệp vụ bằng những tên khác nhau. Khách hàng là \ma{client\_id} ở Berka,
+\ma{ncodpers} ở Santander, một mã băm ở MBD, và không có mã nào ở Bank Marketing. Việc ``khách giữ sản phẩm'' cũng
+được ghi theo nhiều cách:
+\begin{itemize}
+  \item bảng \ma{card}, bảng \ma{loan}, hoặc giao dịch có ký hiệu \ma{SIPO} ở Berka;
+  \item 24 cờ \ma{ind\_*\_ult1} ở Santander;
+  \item các cột \ma{target\_1..4} ở MBD.
+\end{itemize}
+Thiếu một lớp nghĩa chung thì mỗi bên tiêu thụ (mô hình, analyst, agent) phải tự hiểu lại từng bộ bảng, và mỗi bên
+hiểu một kiểu. Tầng ngữ nghĩa có hai phần~\cite{hogan2021knowledge}:
+\begin{itemize}
+  \item \textbf{Ontology (TBox)}: bộ từ vựng gồm lớp, quan hệ và luật. Nhỏ, ít đổi, nằm trong git và được review như mã.
+  \item \textbf{Đồ thị tri thức (ABox)}: thực thể và quan hệ thật, đổ từ silver và gold theo bộ từ vựng đó. Mỗi cạnh có
+  thời gian hiệu lực và truy ngược được về dòng nguồn.
+\end{itemize}
+
+Thiết kế tuân theo tám nguyên tắc. Bốn nguyên tắc chi phối kiến trúc nhất là:
+\begin{enumerate}
+  \item \textbf{Ontology là hợp đồng.} Job dựng đồ thị từ chối cạnh dùng quan hệ chưa khai báo.
+  \item \textbf{Suy diễn nằm ngoài LLM.} Bao đóng lớp con, vị trí, sở hữu được tính sẵn bằng Spark thành bảng. Agent
+  chỉ đọc kết quả, không tự suy luận bắc cầu.
+  \item \textbf{Đồ thị lưu trên lakehouse.} Bảng gốc là Iceberg trong \ma{track\_a\_onto}, cùng chỗ lưu và cùng phân
+  quyền Lake Formation với phần còn lại. Neptune chỉ là bản chiếu để chạy truy vấn nhiều bước.
+  \item \textbf{Con người duyệt.} Ánh xạ nguồn sang ontology do người viết và duyệt. LLM chỉ được gợi ý ánh xạ, không
+  bao giờ ghi thẳng vào đồ thị.
+\end{enumerate}
+
+\subsection{TBox: lớp, quan hệ và taxonomy sản phẩm}
+
+TBox viết bằng OWL 2 dạng Turtle~\cite{w3c2012owl2}. Ngoài ra dùng SKOS cho nhãn và mã gốc~\cite{w3c2009skos}, và
+PROV cho nguồn gốc dữ liệu. Có khoảng 40 lớp trong không gian tên \ma{fin:}. Mỗi lớp được căn chỉnh sang FIBO bằng
+\ma{rdfs:subClassOf} hoặc \ma{skos:closeMatch}, nhưng không nhập nguyên FIBO: FIBO có hàng nghìn lớp, phần lớn không
+dùng tới, và làm suy diễn chậm đi. Lớp chính gồm:
+\begin{itemize}
+  \item \ma{Party} và các lớp con \ma{Customer}, \ma{Person}, \ma{Organization}, \ma{SanctionedEntity};
+  \item \ma{Account}, \ma{Product}, \ma{ProductHolding}, \ma{Transaction};
+  \item \ma{Location} và các lớp con \ma{Country}, \ma{Region}, \ma{District};
+  \item \ma{Recommendation}, \ma{Reason} cho kết quả mô hình ghi ngược vào đồ thị.
+\end{itemize}
+
+Phần quan trọng nhất của TBox là \textbf{taxonomy sản phẩm} (\cref{fig:taxonomy}). Nó cho bốn bộ dữ liệu nói cùng một
+ngôn ngữ. Mỗi lá giữ mã gốc trong \ma{skos:notation} (ví dụ \ma{ind\_tjcr\_fin\_ult1}, \ma{classic}), nên từ một mã
+nguồn tìm ra lớp chung chỉ bằng một phép tra. Sản phẩm của MBD bị ẩn danh nên chỉ là lớp con của
+\ma{AnonymousProduct}, không gắn vào cây chính.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  lop/.style={draw, rounded corners=2pt, fill=nhat, inner sep=2pt, minimum width=31mm, align=center},
+  la/.style={anchor=west, align=left, font=\scriptsize, text=black!80, text width=88mm}]
+  \node[lop, minimum width=22mm] (P) at (0,0) {\ma{fin:Product}};
+  \foreach \ten/\y/\la in {
+      DepositProduct/1.6/{CurrentAccount, PayrollAccount, SavingsAccount, EAccount, TermDeposit (ngắn, trung, dài hạn)},
+      CreditProduct/0.8/{Loan $\supset$ Mortgage; CreditCard $\supset$ ClassicCard, JuniorCard, GoldCard; Guarantee},
+      InvestmentProduct/0/{Fund, Securities, Derivative, PensionPlan},
+      InsuranceProduct/-0.8/{bảo hiểm (Berka: giao dịch \ma{POJISTNE})},
+      PaymentService/-1.6/{RecurringPayment, PayrollService, PensionReceipt, TaxPayment}} {
+    \node[lop] (\ten) at (3.6,\y) {\ma{\ten}};
+    \draw (P.east) -- ++(0.35,0) |- (\ten.west);
+    \node[la] at ([xshift=2mm]\ten.east) {\la};
+  }
+\end{tikzpicture}
+\caption{Taxonomy sản phẩm dùng chung cho Berka, Santander, Bank Marketing và core banking}\label{fig:taxonomy}
+\end{figure}
+
+\Cref{tab:quan-he} liệt kê các quan hệ chính. Việc khách giữ một sản phẩm được mô hình hoá thành một nút
+\ma{ProductHolding} (mẫu n-ary), không phải một cạnh thẳng từ khách tới sản phẩm. Lý do là việc giữ sản phẩm có thuộc
+tính riêng: ngày bắt đầu, ngày kết thúc, qua tài khoản nào, số tiền, trạng thái khoản vay. RDF không gắn thuộc tính
+lên cạnh được, trừ khi dùng RDF-star~\cite{w3c2014rdf}.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Một số quan hệ chính của ontology}\label{tab:quan-he}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.9cm}>{\raggedright\arraybackslash}p{4.4cm}X@{}}
+\toprule
+Quan hệ & Miền $\to$ đích & Ghi chú \\
+\midrule
+\ma{holdsAccount}, \ma{isAuthorizedOn} & \ma{Customer} $\to$ \ma{Account} & Chủ tài khoản, người được uỷ quyền (Berka \ma{disp}) \\
+\ma{hasHolding}, \ma{ofProduct}, \ma{viaAccount} & \ma{Customer} $\to$ \ma{ProductHolding} $\to$ \ma{Product} & Sự kiện giữ sản phẩm, có thời gian \\
+\ma{locatedIn}, \ma{partOf} & \ma{Party} $\to$ \ma{Location} $\to$ \ma{Location} & \ma{partOf} bắc cầu: quận $\subset$ vùng $\subset$ nước \\
+\ma{transfersTo} & \ma{Account} $\to$ \ma{Account} & Gộp theo (nguồn, đích, tháng); trọng số là tổng tiền \\
+\ma{isDirectlyOwnedBy} & \ma{Party} $\to$ \ma{Party} & Sở hữu pháp nhân (OpenSanctions, IBM AML) \\
+\ma{sameAs} & \ma{Party} $\to$ \ma{Party} & Cùng một thực thể ở hai nguồn, kèm độ tin cậy \\
+\ma{recommends}, \ma{hasReason}, \ma{supportedBy} & \ma{Recommendation} $\to$ \ldots & Gợi ý và lý do, cùng mã định danh với bảng gold \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+TBox được kiểm trong pytest, không tốn tài nguyên AWS:
+\begin{itemize}
+  \item cú pháp và tính nhất quán OWL 2 DL (\ma{rdflib}, \ma{owlready2} với bộ suy diễn HermiT, chạy offline);
+  \item taxonomy đầy đủ: mã sản phẩm trong ánh xạ phải có lớp tương ứng;
+  \item dữ liệu mẫu đúng hình theo SHACL~\cite{w3c2017shacl}, ví dụ \ma{ProductHolding} thiếu \ma{ofProduct}, hoặc
+  \ma{valid\_to} sớm hơn \ma{valid\_from}.
+\end{itemize}
+
+\subsection{ABox: đồ thị dưới dạng bảng Iceberg}
+
+Đồ thị nằm trong database \ma{track\_a\_onto}. Hai bảng chính là \ma{entity} (mỗi nút một dòng) và \ma{triple} (mỗi
+cạnh một dòng). Các bảng phụ gồm:
+\begin{itemize}
+  \item TBox nạp sẵn để join: \ma{class}, \ma{property}, \ma{subclass};
+  \item cặp thực thể trùng: \ma{same\_as} và hàng đợi duyệt \ma{same\_as\_review};
+  \item bao đóng tính sẵn: \ma{closure};
+  \item xác suất mua tiếp: \ma{product\_transition}.
+\end{itemize}
+Bảng \ma{triple} được phân vùng theo \ma{predicate\_iri} và \ma{bucket(16, subject\_uid)}. Gần như mọi truy vấn đều
+lọc theo loại quan hệ trước, rồi join theo nút.
+
+Bốn quyết định thiết kế của ABox:
+\begin{enumerate}
+  \item \textbf{Mã định danh tất định.} $\mathit{uid} = \mathrm{SHA\text{-}256}(\mathit{class\_iri} \,\|\,
+  \mathit{source\_system} \,\|\, \mathit{natural\_key})$, cắt 32 ký tự. Cùng dữ liệu luôn cho cùng uid, nên dựng lại đồ
+  thị không sinh nút mới. Python của hệ gợi ý và Spark của đồ thị dùng chung một hàm, có test so khớp hai bên. Agent và
+  log chỉ thấy uid. Khoá gốc nằm ở cột \ma{natural\_key}, và Lake Formation che cột này theo persona.
+  \item \textbf{Thời gian kép.} Mỗi cạnh có \ma{valid\_from}, \ma{valid\_to} (thời gian nghiệp vụ) và \ma{recorded\_at}
+  (thời điểm hệ thống biết). Hỏi ``tại thời điểm X khách giữ gì'' là một phép lọc. Nhờ đó đặc trưng đồ thị không rò rỉ
+  tương lai, và kiểm toán được.
+  \item \textbf{Truy vết và trích dẫn.} Mỗi cạnh có \ma{triple\_id} (băm của chủ thể, quan hệ, đối tượng, ngày hiệu lực,
+  nguồn), cùng \ma{source\_dataset}, \ma{source\_key}, \ma{confidence}, \ma{is\_inferred} và phiên bản ontology. Agent
+  trích dẫn đúng các mã này.
+  \item \textbf{Không gộp cứng thực thể.} Hai nguồn cùng một người là hai uid và một dòng \ma{same\_as} kèm độ tin cậy.
+  Truy vấn mặc định chỉ đi qua cặp có độ tin cậy từ 0,9 trở lên. Cặp từ 0,6 đến dưới 0,9 vào hàng đợi cho người duyệt.
+\end{enumerate}
+
+\textbf{Thứ không đưa vào đồ thị.} Không đưa từng giao dịch: đồ thị chỉ giữ cạnh tổng hợp \ma{transfersTo} theo tháng,
+chi tiết vẫn ở silver. Không đưa đặc trưng số theo tháng (số dư, dòng tiền), vì chúng đã có ở gold. Nguyên tắc là
+\emph{đồ thị lưu cấu trúc và nghĩa, lakehouse lưu khối lượng}.
+
+\subsection{Pipeline dựng đồ thị}
+
+Đồ thị được dựng bằng một Glue job \ma{onto-spark} theo đúng khuôn của tầng gold. Tham số \ma{--TRANSFORM} chọn một trong
+các bước:
+\begin{enumerate}
+  \item \ma{onto.load\_schema}: biên dịch TBox từ Turtle sang \ma{tbox.json} và các bảng \ma{class}, \ma{property},
+  \ma{subclass}.
+  \item \ma{onto.build\_graph}: đọc các file ánh xạ YAML (do người duyệt) để sinh \ma{entity} và \ma{triple} từ silver và
+  gold. Ví dụ: \ma{disp} loại OWNER thành \ma{holdsAccount}; \ma{loan} thành một \ma{ProductHolding} loại \ma{Loan},
+  với \ma{valid\_from} là ngày giải ngân. Định nghĩa sản phẩm đang giữ \emph{trùng} với bảng gold
+  \ma{berka\_product\_event}, để đồ thị và tập huấn luyện dùng chung một sự thật.
+  \item \ma{onto.derive}: tính \ma{same\_as}, bao đóng, chuyển tiếp sản phẩm và các cạnh suy diễn.
+  \item \ma{onto.export\_neptune}: xuất CSV định dạng openCypher để nạp vào Neptune.
+\end{enumerate}
+
+Mỗi lần dựng ghi lại toàn bộ (\ma{createOrReplace}) và phải giữ các bất biến sau, nếu không job thất bại:
+\begin{itemize}
+  \item không có cạnh mồ côi: mọi \ma{subject\_uid}, \ma{object\_uid} phải có trong \ma{entity};
+  \item mọi quan hệ phải được khai trong \ma{property};
+  \item số lượng đối soát với nguồn: số cạnh \ma{holdsAccount} bằng số dòng \ma{disp} loại OWNER, số \ma{ProductHolding}
+  loại \ma{Loan} bằng số dòng \ma{loan}.
+\end{itemize}
+
+\textbf{Suy diễn tính sẵn.} Athena không hỗ trợ đệ quy một cách tin cậy, nên bảng bao đóng là bắt buộc chứ không chỉ là
+tối ưu. Bảng \ma{closure} chứa bao đóng của \ma{partOf} (quận, vùng, nước) và \ma{isDirectlyOwnedBy} (sở hữu nhiều tầng,
+nhân trọng số), giới hạn độ sâu 6 và chặn chu trình. Bao đóng lớp con nằm trong bảng \ma{subclass}: hỏi ``khách giữ sản
+phẩm tín dụng'' sẽ tự bao gồm thẻ vàng mà không cần đệ quy. Cạnh \ma{frequentlyFollowedBy} chỉ được ghi khi lift của
+chuyển tiếp sản phẩm từ 1,1 trở lên và có ít nhất 30 mẫu. Trên Berka mọi lift đều nhỏ hơn 1,1, nên hiện có 0 cạnh loại
+này. Hệ thống không sinh bằng chứng giả để đồ thị trông ``đầy'' hơn.
+
+\textbf{Luật đủ điều kiện.} Điều kiện để được chào một sản phẩm (ví dụ số dư bình quân 3 tháng tối thiểu cho thẻ vàng)
+được khai \emph{một lần} trong TTL, dưới dạng cá thể \ma{fin:EligibilityRule}. Từ đặc tả đó, một script sinh file SHACL
+(\ma{sh:minInclusive}, \ma{sh:maxInclusive}). Mỗi vi phạm của pySHACL là một câu ``vì sao không chào'', lấy chữ từ
+\ma{skos:definition} của luật. Đo trên tháng 10/2023 của core banking: 18.643 cặp khách $\times$ sản phẩm chưa giữ, 5.594
+vi phạm, \textbf{khớp 100\%} với luật cài bằng Python mà hệ gợi ý dùng khi phục vụ. SHACL không nằm trên đường phục vụ,
+vì pySHACL mất 14--54 giây cho khoảng 5.800 khách, trong khi bản Python vector hoá chỉ mất vài mili-giây. SHACL dùng để
+kiểm định kỳ và làm tài liệu sống cho luật.
+
+\subsection{Neptune: bản chiếu theo phiên}
+
+Truy vấn đường đi có độ dài thay đổi (ví dụ ``chuỗi chuyển tiền tới 5 bước'') là $k$ phép tự nối trên bảng cạnh. Athena
+làm việc này chậm và tốn tiền quét. Đó là lý do có Neptune~\cite{aws2026neptune}. Cụm \ma{db.t4g.medium} nằm trong
+subnet riêng, xác thực bằng IAM (SigV4), mã hoá lưu trữ. Cụm chỉ bật theo phiên, vì giá khoảng 0,14~USD mỗi giờ. Máy cá
+nhân và Glue ở ngoài VPC, nên mọi thao tác (nạp, kiểm trạng thái, đếm, truy vấn chỉ đọc) đi qua Lambda \ma{neptune-ops}
+nằm trong VPC.
+
+Neptune được dùng theo mô hình property graph với openCypher, dù TBox viết bằng OWL. Có ba lý do:
+\begin{enumerate}
+  \item Cạnh cần thuộc tính (\ma{triple\_id}, thời gian hiệu lực, độ tin cậy). RDF phải reify, làm số bộ ba tăng gấp
+  3--4 lần.
+  \item Neptune Database không chạy bộ suy diễn OWL, và suy diễn đã tính sẵn ở Spark.
+  \item Thuật toán đồ thị của Neptune Analytics dùng openCypher.
+\end{enumerate}
+TBox vẫn là nguồn sự thật về nghĩa: mỗi nút mang nhãn của lớp mình và mọi lớp tổ tiên. Ví dụ, thẻ vàng mang nhãn
+\ma{GoldCard;CreditCard;CreditProduct;Product}, nên \ma{MATCH (p:CreditProduct)} trả mọi lớp con. Cột \ma{natural\_key}
+không được nạp sang Neptune.
+
+Sau mỗi lần nạp, số đỉnh và cạnh trên Neptune được đối soát với Iceberg. Hai lần nạp ghi nhận được:
+\begin{itemize}
+  \item \textbf{07/11, đồ thị nhóm ngân hàng.} 265.456 đỉnh, khớp \ma{entity}. 699.829 cạnh, khớp \ma{triple} sau khi
+  trừ 88.509 cạnh literal (các cạnh này thành thuộc tính đỉnh). Nạp 7,29 triệu bản ghi trong 1.122 giây, 0 lỗi.
+  \item \textbf{Vùng điều tra AML.} 719.324 đỉnh và 1.580.836 cạnh, khớp tuyệt đối với bản xuất. Nạp 14,3 triệu bản ghi
+  trong 2.338 giây.
+\end{itemize}
+Trên máy 4~GB RAM, nạp với độ song song cao và file 28~MB gây tràn bộ nhớ. Đã sửa bằng cách xuất file đều khoảng 20
+nghìn dòng và nạp với độ song song thấp. Các truy vấn gộp trên toàn đồ thị cũng vượt giới hạn bộ nhớ, nên phải đếm theo
+từng nhãn.
+
+\subsection{Quy mô và nghiệm thu}
+
+Lần nghiệm thu ngày 06/12 (script \ma{onto\_acceptance.py}, persona data engineer, chỉ đọc) ghi nhận đồ thị có
+\textbf{3.399.192 nút và 8.457.721 cạnh}. Toàn bộ đồ thị được dựng trong cùng một lần chạy. \Cref{tab:kg-nguon} cho thấy
+phân bố nút theo nguồn.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Số nút của đồ thị theo nguồn (nghiệm thu 06/12)}\label{tab:kg-nguon}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.4cm}rrX@{}}
+\toprule
+Nguồn & Số nút & Tỉ lệ & Gồm \\
+\midrule
+IBM AML (tổng hợp) & 2.881.013 & 84,8\% & Tài khoản, pháp nhân, ngân hàng, vụ rửa tiền \\
+Core banking (Berka dời mốc + simulator) & 206.756 & 6,1\% & Gồm 6.597 gợi ý và 14.979 lý do \\
+MBD & 112.294 & 3,3\% & Khách doanh nghiệp, sản phẩm đang giữ \\
+Bank Marketing & 96.328 & 2,8\% & Khách ẩn danh, tiền gửi có kỳ hạn \\
+OpenSanctions & 72.060 & 2,1\% & Thực thể trong danh sách cấm vận \\
+Berka 1999 & 30.696 & 0,9\% & Khách, tài khoản, sản phẩm \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Cần đọc bảng này đúng cách:
+\begin{itemize}
+  \item \textbf{Phần lớn đồ thị là dữ liệu AML tổng hợp}, nên mọi nhận xét về hình dạng mạng (bậc, đường đi) chỉ đúng cho
+  bộ đó.
+  \item \textbf{Các ``vũ trụ'' dữ liệu rời nhau có chủ đích.} Không có khoá chung thì không nối thực thể. \ma{same\_as}
+  chỉ có giữa Berka và core banking: 5.369 cạnh, độ tin cậy 1,0, vì core banking được nạp từ Berka.
+  \item \textbf{Hàng đợi duyệt} có 19 ứng viên, độ tin cậy từ 0,61 đến 0,8. Đây là phần hợp nhất thực thể có giá trị thật,
+  chủ yếu khớp tên với danh sách cấm vận.
+\end{itemize}
+
+Các mục nghiệm thu đều đạt:
+\begin{itemize}
+  \item \ma{entity} và \ma{triple} cùng một lần chạy;
+  \item mọi cạnh có \ma{valid\_from}, hoặc thuộc nhóm quan hệ được khai là không có thời điểm;
+  \item không có \ma{same\_as} giữa hai nguồn không có khoá chung;
+  \item bao đóng 5.209 dòng, độ sâu lớn nhất 6, không có vòng về chính nó;
+  \item mỗi cạnh suy diễn truy ngược được về luật và cạnh gốc;
+  \item số khách theo sản phẩm trên đồ thị khớp tuyệt đối với bảng gold (ví dụ 682 khách có khoản vay, 88 khách có thẻ
+  vàng);
+  \item dựng được hồ sơ 360 của một khách chỉ bằng SQL trên \ma{entity} và \ma{triple}.
+\end{itemize}
+Mức độ tầng ngữ nghĩa trả lời được các câu hỏi năng lực được đánh giá ở \cref{sec:dg-kg}.
 
 \section{AI agent}\label{sec:agent}
 % Nguồn: etl/AI-AGENT.md §2-12
