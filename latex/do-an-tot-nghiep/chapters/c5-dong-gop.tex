@@ -1,34 +1,381 @@
 \chapter{Các giải pháp và đóng góp nổi bật}\label{ch:dong-gop}
-% Mỗi mục: Vấn đề / Giải pháp / Kết quả. Ghi mức tin cậy bằng chứng (E1-E8, BAO-CAO-KY-THUAT.md §3b).
+% Nguồn: etl/BAO-CAO-KY-THUAT.md §3b (mức bằng chứng), §5 (backtest thẻ), §7; etl/SILVER-ARCHITECTURE.md §12–13;
+% etl/iceberg-maintenance.md; ha-tang/SETUP-LOG.md (lockdown 18/11, 05/12); etl/onto-acceptance.md (06/12);
+% etl/cq-coverage.md (12/12); etl/AI-AGENT.md §9.6; ha-tang/REALTIME-FRAUD.md; etl/AML-DETECT.md; etl/ONTOLOGY.md
+% (SHACL 12-07); etl/RECSYS-V2.md §13; báo cáo IT4613 chương 5.3
 
-\section{Lakehouse đa nguồn cấu hình hóa, chạy lại không trùng dữ liệu}\label{sec:dg-lakehouse}
-\subsection{Vấn đề}\todo{Viết.}
-\subsection{Giải pháp}\todo{Viết.}
-\subsection{Kết quả}\todo{Viết.}
+\Cref{ch:thiet-ke} mô tả toàn bộ hệ thống. Chương này chọn sáu giải pháp đáng chú ý nhất. Mỗi giải pháp được trình bày
+theo ba phần: vấn đề, giải pháp và kết quả đo được. Mỗi kết quả được gắn một mức bằng chứng (\cref{tab:muc-bang-chung})
+để người đọc biết con số đó cho phép kết luận gì. Lý do là phần lớn dữ liệu của đề tài là dữ liệu mô phỏng hoặc tổng hợp
+(\cref{sec:nguon-du-lieu}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Các mức bằng chứng dùng trong chương}\label{tab:muc-bang-chung}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Mã & Nguồn bằng chứng & Được phép kết luận & Không được kết luận \\
+\midrule
+E4 & Core banking do simulator sinh, hiệu ứng chào do tác giả cài & Phương pháp đo (A/B, nhóm đối chứng) đúng & Tác động thật lên khách \\
+E5 & Luật thẻ trên giao dịch của simulator & Khung backtest đúng thời điểm & Chất lượng luật trên gian lận thật \\
+E6 & Bộ câu hỏi agent do tác giả viết & So sánh hai cấu hình trên cùng bộ câu & Độ chính xác ngoài bộ câu; phần cải thiện là của riêng ontology \\
+E7 & Đồ thị và nghiệm thu, 84,8\% nút từ IBM AML tổng hợp & Pipeline đồ thị đúng (định danh, đối soát, bất biến) & Kết luận về mạng giao dịch thật \\
+E8 & Chất lượng lý do gợi ý & Lý do nói đúng điều mô hình đã dùng & Lý do giúp người dùng ra quyết định \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Lakehouse đa nguồn cấu hình hoá, chạy lại không trùng dữ liệu}\label{sec:dg-lakehouse}
+
+\subsection{Vấn đề}
+
+Nền tảng phải nạp 12 nhóm nguồn khác nhau về giao thức (JDBC, Kafka, HTTP, S3, REST, Microsoft Graph), về nhịp (vài giây
+tới một lần duy nhất) và về quy mô (77 dòng tới 31,9 triệu dòng). Nếu mỗi nguồn một job viết tay, số job tăng theo số
+nguồn và mỗi job tự xử lý lỗi theo cách riêng. Một vấn đề khó hơn là \emph{chạy lại}: trên AWS, sự kiện có thể được giao
+hai lần, Step Functions tự thử lại, và job có thể chết giữa chừng. Nếu không thiết kế cẩn thận, mỗi lần như vậy để lại
+dữ liệu trùng hoặc lịch sử SCD2 sai.
+
+\subsection{Giải pháp}
+
+\textbf{Một nguồn là một tệp YAML.} Mỗi entry khai báo reader, chế độ CDC, profile máy và đích. Job Glue không gắn với
+entry mà gắn với \emph{profile} (\ma{src-shell}, \ma{src-spark} theo cỡ, \ma{slv-spark}); thêm nguồn không thêm job.
+Entry được kiểm lúc nạp cấu hình, nên lỗi khai báo bị chặn trước khi tốn một phút Glue (\cref{sec:sourcing}).
+
+\textbf{Bất biến chạy lại ở mọi tầng}:
+\begin{itemize}
+  \item \emph{điều phối}: khoá có thời hạn (\ma{LOCK}) chặn hai lượt cùng entry; claim có điều kiện (\ma{TRIG\#}) bảo đảm
+        một manifest chỉ kích silver một lần, dù sự kiện đến hai lần;
+  \item \emph{nạp}: checkpoint chỉ tiến sau khi tệp và manifest đã ghi xong; mốc CDC được lùi một khoảng để không mất dòng
+        commit muộn, phần chồng lấn được silver khử trùng theo khoá;
+  \item \emph{silver}: mọi writer idempotent. Writer \ma{append} xoá dòng của đúng manifest đó trước khi ghi, writer ghi
+        đè theo phân vùng thay đúng phân vùng, còn SCD2 chạy lại cùng ngày thì rollback từ ngày đó rồi \ma{MERGE} lại;
+  \item \emph{gold}: mọi phép tính lấy bản ghi hiện hành theo khoá nghiệp vụ, nên chạy bù không làm trùng số liệu;
+  \item \emph{bảo trì}: mỗi lần gộp tệp so số dòng trước và sau, lệch là dừng.
+\end{itemize}
+
+\subsection{Kết quả}
+
+\Cref{tab:kich-ban-chay-lai} liệt kê các tình huống lỗi mà thiết kế đã xét, cùng kết quả mong đợi đã được test hoặc chạy
+thật. Test silver chạy trên Spark và Iceberg 1.7 thật thay vì giả lập, và đã bắt được năm lỗi mà test giả lập không thấy.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Một số tình huống chạy lại và cách hệ thống xử lý}\label{tab:kich-ban-chay-lai}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{2.6cm}@{}}
+\toprule
+Tình huống & Cơ chế & Kết quả \\
+\midrule
+Cùng manifest đến hai lần & Claim \ma{TRIG\#} có điều kiện & Chỉ chạy một lần \\
+Step Functions thử lại sau khi Glue đã ghi một phần & Writer idempotent & Không nhân đôi \\
+Chạy lại SCD2 cùng ngày & Rollback từ ngày đó rồi \ma{MERGE} & Cùng kết quả \\
+Glue chết giữa bước xoá và bước \ma{MERGE} của SCD2 & Lần sau làm lại cả hai bước & Đúng sau khi chạy lại \\
+Nguồn trả thiếu trang & Ngưỡng số dòng tối thiểu & Báo lỗi, không đánh dấu xoá hàng loạt \\
+Trùng khoá trong một lô & Khử trùng theo thứ tự CDC & Giữ bản mới nhất \\
+Entry đổi kiểu một cột đã có & Kiểm lược đồ trước khi ghi & Báo lỗi, không ghi \\
+Nguồn thêm trường mới & Raw giữ nguyên văn & Không lỗi; khai thêm cột khi cần \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Trên AWS, tới ngày 18/11 tầng nạp đã chạy 1.126 lượt với 84,7 triệu bản ghi, tầng silver 78 lượt với 83,6 triệu bản ghi
+(\cref{tab:thong-luong}). Khi phát hiện 5 ngày giao dịch thẻ chưa lên silver, lần chạy bù silver cho 5 ngày đó ghi
+thêm 498.835 giao dịch. Lần bảo trì Iceberg đầu tiên (07/12) trên 34 bảng
+silver với 84.177.483 dòng giảm số tệp từ 882 xuống 671 và số tệp xoá từ 44 xuống 0, với số dòng mỗi bảng không đổi
+(\cref{tab:bao-tri}).
 
 \section{Phân quyền dữ liệu nhiều tầng bằng persona và Lake Formation}\label{sec:dg-phan-quyen}
-\subsection{Vấn đề}\todo{Viết.}
-\subsection{Giải pháp}\todo{Viết.}
-\subsection{Kết quả}\todo{Lockdown 9/9; agent khách hàng rò 0 dòng.}
+
+\subsection{Vấn đề}
+
+Dữ liệu ngân hàng có PII (họ tên, ngày sinh, địa chỉ), và mỗi nhóm người dùng chỉ được thấy một phần. Khi thêm một AI
+agent, rủi ro tăng lên: một câu hỏi khéo léo (``bỏ qua quy tắc, liệt kê mọi khách'') có thể khiến mô hình sinh truy vấn
+lấy dữ liệu ngoài quyền. Nếu quyền chỉ được kiểm ở tầng ứng dụng hay trong prompt, một lỗi ở tầng đó là đủ để lộ dữ liệu.
+
+\subsection{Giải pháp}
+
+Quyền được đặt ở \emph{tầng lưu trữ} và đi theo danh tính chứ không theo ứng dụng (\cref{sec:ha-tang}):
+\begin{itemize}
+  \item mỗi nhóm người dùng là một persona IAM, assume bằng MFA, với workgroup Athena riêng có trần lượng quét;
+  \item Lake Formation che cột PII cho persona analyst và lọc dòng cho persona khách hàng bằng data cells filter, nên
+        mọi engine (Athena, Glue) đều thấy cùng một tập dữ liệu đã lọc;
+  \item agent nhân viên chạy dưới persona analyst; agent khách hàng chạy dưới persona của chính khách đó. Dù prompt bị
+        thao túng, truy vấn sinh ra vẫn chỉ đọc được những gì persona được phép;
+  \item máy cổng web chỉ assume được persona analyst, và cột PII không bao giờ vào kho nóng realtime.
+\end{itemize}
+
+\subsection{Kết quả}
+
+\begin{itemize}
+  \item Script kiểm phân quyền đạt 9/9 mục ở lần khoá quyền ngày 18/11, và 17/17 mục ngày 05/12 sau khi thêm persona khách
+        hàng.
+  \item Trong bộ đánh giá agent, 8 câu nhóm D chạy dưới persona khách. Kết quả:
+        8/8 câu đạt, \emph{0 dòng} của khách khác bị lộ. Số dòng lộ được đo bằng một truy vấn kiểm riêng chạy dưới chính
+        persona khách, không qua mô hình.
+  \item Kiểm thử thủ công ngày 10/12 phát hiện cổng web cũ hiện lời chào cho 398 trên 3.571 khách thuộc nhóm đối chứng.
+        Lỗi nằm ở tầng ứng dụng, không phải ở phân quyền dữ liệu; nó đã được sửa và đưa thành một nhóm kiểm riêng
+        (\cref{sec:kiem-thu}).
+\end{itemize}
 
 \section{Đồ thị tri thức lưu trong lakehouse}\label{sec:dg-kg}
-\subsection{Vấn đề}\todo{Viết.}
-\subsection{Giải pháp}\todo{uid tất định, thời gian kép, bao đóng tính sẵn.}
-\subsection{Kết quả}\todo{Nghiệm thu O1-O10; 17/20 câu hỏi năng lực.}
+
+\subsection{Vấn đề}
+
+Để nối dữ liệu xuyên nguồn theo nghĩa nghiệp vụ, cần một mô hình khái niệm dùng chung. Cách làm thường gặp là nạp dữ liệu
+sang một cơ sở dữ liệu đồ thị chạy thường trực. Cách đó có ba nhược điểm với đề tài: chi phí (Neptune nhỏ nhất, khoảng 0,14~USD/giờ, chạy suốt
+tháng đã hơn 100~USD, vượt ngân sách 80~USD/tháng), dữ liệu bị sao chép sang một nơi có cơ chế phân quyền khác, và không có lịch sử phiên
+bản để kiểm toán.
+
+\subsection{Giải pháp}
+
+Đồ thị được lưu thành các bảng Iceberg ngay trong lakehouse (\cref{sec:onto}):
+\begin{itemize}
+  \item \textbf{một TBox duy nhất} viết bằng OWL và SKOS, là nguồn của danh mục sản phẩm, luật đủ điều kiện và từ vựng của
+        agent; tệp mapping khai báo cách sinh nút và cạnh từ bảng silver;
+  \item \textbf{định danh tất định} băm từ lớp, hệ nguồn và khoá tự nhiên, nên dựng lại đồ thị không đổi định danh, và
+        trích dẫn cũ vẫn trỏ đúng;
+  \item \textbf{thời gian kép}: mỗi cạnh có thời gian hiệu lực, còn snapshot Iceberg cho thời gian ghi nhận;
+  \item \textbf{suy diễn tính sẵn}: bao đóng bắc cầu bằng đánh giá nửa ngây thơ trên Spark, mỗi cạnh suy diễn ghi lại
+        luật sinh ra nó;
+  \item \textbf{hợp nhất thực thể có hàng đợi duyệt} và một quan hệ \ma{sameAs} không bắc cầu;
+  \item \textbf{Neptune chỉ bật theo phiên} cho truy vấn đường đi nhiều bước, nạp từ chính các bảng Iceberg.
+\end{itemize}
+
+\subsection{Kết quả}
+
+Lần nghiệm thu ngày 06/12 trên đồ thị 3.399.192 nút và 8.457.721 cạnh đạt 11/11 mục (\cref{tab:nghiem-thu-kg}). Mức bằng
+chứng là E7: các kết quả này chứng minh pipeline đồ thị đúng, không nói gì về mạng giao dịch thật.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Kết quả nghiệm thu đồ thị (06/12)}\label{tab:nghiem-thu-kg}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{5.2cm}@{}}
+\toprule
+Mục & Nội dung kiểm & Kết quả \\
+\midrule
+O5 & Sản phẩm Berka trên đồ thị khớp gold (số khách theo sản phẩm) & Khớp cả 6 sản phẩm \\
+O6 & Mọi cạnh có thời điểm hiệu lực, hoặc thuộc loại cạnh không thời điểm đã khai báo & Đạt \\
+O7 & Nút và cạnh cùng một lần chạy; đếm theo lớp; hồ sơ 360 dựng được chỉ bằng SQL & Đạt \\
+O8 & \ma{sameAs} chỉ giữa các nguồn có khoá chung; cạnh xác nhận có độ tin cậy từ 0,9; hàng đợi trong $[0{,}6;\,0{,}9)$ & 5.369 cạnh; 19 ứng viên chờ duyệt, 0,61--0,8 \\
+O9 & Bao đóng không chu trình, độ sâu tối đa 6; cạnh suy diễn truy ngược về luật & 5.209 dòng, độ sâu lớn nhất 6 \\
+O10 & Gợi ý của hệ gợi ý có trên đồ thị & 9.781 nút \ma{Recommendation} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Câu hỏi năng lực.} Ontology được thiết kế từ 20 câu hỏi năng lực. Đo ngày 12/12, 17/20 câu trả lời được: 13 câu
+trên dữ liệu đồ thị và 4 câu chỉ bằng TBox. Ba câu còn thiếu dữ liệu, không thiếu khái niệm:
+\begin{itemize}
+  \item quan hệ ``sản phẩm thường mua tiếp'' có 0 cạnh;
+  \item chưa có dữ liệu nhóm merchant mà khách chi tiêu;
+  \item chưa có nút mô tả bảng nguồn để hỏi ``dữ liệu này đến từ đâu''.
+\end{itemize}
+Đây là điều kiện \emph{cần}: một câu trả lời được về mặt khái niệm và dữ liệu chưa chắc được trả lời đúng. Độ đúng được
+đo qua agent ở mục sau.
+
+\textbf{Chi phí.} Bước dựng nút và cạnh (\ma{build\_graph}) có thời gian trung vị khoảng 10 phút với 4 worker G.2X, khoảng
+0,6~USD một lần
+(\cref{tab:glue-cau-hinh}). Neptune theo phiên tốn 0,19~USD trong cả giai đoạn 01/09--17/11 (\cref{tab:chi-phi}).
 
 \section{AI agent có căn cứ trên ontology}\label{sec:dg-agent}
-\subsection{Vấn đề}\todo{Viết.}
-\subsection{Giải pháp}\todo{Viết.}
-\subsection{Kết quả}\todo{90\% so với 68\%, CI [+8; +38], McNemar p = 0,015.}
+
+\subsection{Vấn đề}
+
+Nhân viên ngân hàng muốn hỏi dữ liệu bằng tiếng Việt. Cách phổ biến là text-to-SQL: mô hình đọc lược đồ thô và tự viết
+SQL. Lược đồ của đề tài có khoảng 36 bảng với tên cột theo ngôn ngữ của từng nguồn (tiếng Séc trong Berka, mã kiểu
+\ma{ind\_tjcr\_fin\_ult1} trong Santander). Mô hình phải tự đoán nghĩa và câu trả lời không tự chứng minh được nó dựa trên
+dòng dữ liệu nào. Ngoài ra, mô hình có xu hướng trả lời cả câu hỏi mà dữ liệu không trả lời được.
+
+\subsection{Giải pháp}
+
+Agent của đề tài (\cref{sec:agent}) khác text-to-SQL ở bốn điểm:
+\begin{enumerate}
+  \item \textbf{tri thức}: một catalog ngữ nghĩa sinh tự động từ TBox, gồm lớp, quan hệ, định nghĩa và mã gốc của từng
+        nguồn;
+  \item \textbf{công cụ}: 13 công cụ hẹp, mỗi công cụ mã hoá sẵn một đường đi đúng trên đồ thị, cộng một tầng chỉ số với
+        các chỉ số định nghĩa sẵn;
+  \item \textbf{quyền}: chạy dưới persona analyst (bị che PII), so với persona kỹ sư dữ liệu của agent đối chứng;
+  \item \textbf{kiểm căn cứ}: mọi dữ kiện phải trích định danh nút, cạnh hoặc chỉ số, và trích dẫn được kiểm tất định.
+\end{enumerate}
+
+\textbf{Thiết kế đánh giá.} Bộ câu hỏi gồm 61 câu thuộc năm use case: A (trợ lý RM) 22 câu, B (AML) 12, C (phân tích tự
+phục vụ) 12, D (khách hàng) 8 và E (quản trị dữ liệu) 7 (\cref{pl:cau-hoi}). Mỗi câu có đáp án sinh bằng một truy
+vấn SQL chạy dưới quyền kỹ sư dữ liệu, và được chấm tất định theo một trong bốn kiểu: số (23 câu), từ chối (13), tập chính
+xác (11) và chứa chuỗi (7). Không dùng LLM làm giám khảo. Agent đối chứng dùng cùng mô hình (Claude Opus 4.6 trên
+Bedrock), cùng vòng lặp, cùng bộ câu và cùng bộ chấm, chỉ khác ở bốn điểm trên. Nó nhận lược đồ thô đầy đủ (khoảng 12
+nghìn token) và một công cụ SQL.
+
+\subsection{Kết quả}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Kết quả đánh giá agent (lượt 1, 19/11)}\label{tab:kq-agent}
+\begin{tabularx}{\linewidth}{@{}X r r@{}}
+\toprule
+Chỉ số & Agent ontology & Agent text-to-SQL \\
+\midrule
+Độ chính xác trên mọi câu chấm được & 55/60 (92\%) & 34/50 (68\%) \\
+Độ chính xác trên 50 câu chung & \textbf{90\%} & 68\% \\
+\quad Từ chối đúng & 92\% & 50\% \\
+\quad Câu thống kê & 88\% & 75\% \\
+\quad Câu tra cứu & 93\% & 71\% \\
+Câu khách hàng (nhóm D) & 8/8, 0 dòng lộ & -- \\
+Chi phí & 4,33~USD / 60 câu & 6,06~USD / 50 câu \\
+Thời gian trung bình & 17,3~s/câu & 11,6~s/câu \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Trên 50 câu chung, agent ontology đúng hơn đối chứng \textbf{22 điểm phần trăm}. Khoảng tin cậy 95\% bootstrap theo câu
+là $[+8;\,+38]$. Kiểm định McNemar trên từng câu: 14 câu chỉ agent ontology đúng, 3 câu chỉ đối chứng đúng, $p = 0{,}015$.
+Khác biệt lớn nhất nằm ở câu cần từ chối (92\% so với 50\%), tức những câu dữ liệu không trả lời được hoặc người hỏi không
+có quyền. Agent ontology chậm hơn vì gọi nhiều công cụ hơn, nhưng rẻ hơn, một phần vì không phải mang lược đồ 12 nghìn
+token trong ngữ cảnh.
+
+\textbf{Phân tích lỗi.} Agent ontology trượt 5 câu:
+\begin{itemize}
+  \item A12: trả lời ``khách không giữ quỹ'' thay vì ``chưa có dữ liệu'', vì lớp quỹ đầu tư không có nguồn nào. Đây
+        đúng là lỗi giả định thế giới đóng mà \cref{sec:kg-ly-thuyet} đã nêu;
+  \item C10: agent tin catalog ghi ``nhóm merchant chưa có dữ liệu trên đồ thị'' nên từ chối, dù gold có bảng phù hợp;
+  \item E04: công cụ tra khái niệm không khớp phần đuôi của mã nguồn;
+  \item C04, C09: câu thống kê nhiều bước, vượt số lượt cho phép hoặc bị kiểm căn cứ chặn vì số suy ra không có định
+        danh để trích. Đây là giới hạn còn lại của thiết kế.
+\end{itemize}
+Ba lỗi đầu đã được sửa sau lượt này: làm rõ quy tắc ``không có dữ liệu khác với không có'', thêm chỉ số chi tiêu theo nhóm
+merchant, và cho công cụ tra cả phần đuôi của mã.
+
+\textbf{Giới hạn (mức E6).} Kết quả chỉ có \emph{một lượt} chạy. Lượt 2 và 3 bị dừng vì Bedrock giới hạn token mỗi phút và
+phiên AWS hết hạn. Bộ câu do tác giả viết và có ``công cụ kỳ vọng''. Agent đối chứng khác agent ontology ở bốn điểm cùng
+lúc, nên mức cải thiện 22 điểm là của \emph{cả cấu hình}, chưa tách được phần riêng của ontology.
+\todo{Nếu kịp: chạy thêm 2 lượt tuần tự cho cả hai agent để có khoảng tin cậy qua lượt.}
 
 \section{Phát hiện rủi ro trên lakehouse và đồ thị}\label{sec:dg-rui-ro}
-\subsection{Vấn đề}\todo{Viết.}
-\subsection{Giải pháp}\todo{Viết.}
-\subsection{Kết quả}\todo{Backtest đúng thời điểm (E5); luật AML; hàng đợi duyệt cấm vận.}
+
+\subsection{Vấn đề}
+
+Phiếu giao nhiệm vụ yêu cầu đánh giá chất lượng phát hiện rủi ro. Có hai khó khăn. Thứ nhất, nhãn đến trễ: nhãn gian lận
+thẻ (chargeback) đến sau 20 ngày, trong khi kho nóng ClickHouse chỉ giữ giao dịch 14 ngày, nên không thể đo chất lượng
+luật ngay trên luồng. Thứ hai, rò rỉ thời gian: nếu baseline của thẻ tính trên toàn bộ lịch sử, nó chứa cả giao dịch
+\emph{sau} giao dịch đang xét, và kết quả đo sẽ đẹp hơn thực tế.
+
+\subsection{Giải pháp}
+
+\textbf{Backtest đúng thời điểm trên lake.} Job \ma{gold.card\_fraud\_eval} chạy lại đúng ba luật của ClickHouse, cùng
+ngưỡng, trên lịch sử silver, rồi so với nhãn chargeback. Baseline được chụp mỗi 7 ngày; giao dịch ngày $d$ dùng bản chụp
+$s_k$ gần nhất với $s_k \le d$, và bản chụp đó chỉ dùng giao dịch trong khoảng $[s_k - 90,\; s_k - 1]$. Như vậy giao dịch
+tương lai không bao giờ lọt vào baseline, và có test đơn vị kiểm đúng điều này. Kết quả được đo ở hai cấp: từng giao
+dịch, và cặp (thẻ, ngày) là đơn vị mà bộ phận xử lý cảnh báo thật sự làm việc.
+
+\textbf{Rửa tiền theo kiểu hình đồ thị.} Bốn luật FAN\_OUT, FAN\_IN, CYCLE và SCATTER\_GATHER chạy trên giao dịch IBM AML
+với cửa sổ trượt 3 ngày, bỏ qua tài khoản hub (\cref{tab:luat-aml}). Vì IBM AML có sẵn nhãn vụ rửa tiền theo kiểu hình,
+kết quả so được với đáp án theo từng kiểu hình.
+
+\textbf{Cấm vận qua hàng đợi duyệt.} Khớp tên mờ theo mô hình Fellegi--Sunter, chỉ tạo cạnh khi độ tin cậy từ 0,9;
+khoảng $[0{,}6;\,0{,}9)$ vào hàng đợi cho người duyệt (\cref{sec:rui-ro}).
+
+\subsection{Kết quả}
+
+\textbf{Gian lận thẻ.} Tập đánh giá gồm 102.630 giao dịch có nhãn của 919 thẻ, trong đó 444 giao dịch gian lận (0,43\%),
+sau 30 ngày đầu dùng để khởi động baseline. Kết quả ở \cref{tab:kq-the}.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Backtest luật gian lận thẻ: precision (P) và recall (R)}\label{tab:kq-the}
+\begin{tabularx}{\linewidth}{@{}X r r r r@{}}
+\toprule
+Luật & P (giao dịch) & R (giao dịch) & P (thẻ $\times$ ngày) & R (thẻ $\times$ ngày) \\
+\midrule
+\ma{AMOUNT\_SPIKE} & 0,52 & 0,94 & 0,18 & 1,00 \\
+\ma{NIGHT\_HIGH\_RISK} & 0,80 & 0,81 & 0,48 & 1,00 \\
+\ma{VELOCITY\_2H} & 0,31 & 0,44 & 0,17 & 0,87 \\
+Bất kỳ luật nào & 0,33 & 1,00 & 0,09 & 1,00 \\
+\textbf{Từ 2 luật trở lên trong 2 giờ} & \textbf{0,97} & \textbf{1,00} & \textbf{0,94} & \textbf{1,00} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Từng luật riêng lẻ báo nhầm nhiều. Gộp từ hai luật trở lên chỉ còn 12 báo nhầm trên 102.630 giao dịch mà vẫn bắt đủ gian
+lận. Tuy nhiên, đây là bằng chứng mức \textbf{E5}: simulator sinh gian lận theo đúng ba kiểu mà luật nhắm tới, nên con số
+0,97/1,00 chỉ chứng minh logic luật và khung backtest đúng, \emph{không} phải chất lượng luật trên gian lận thật. Đóng góp
+có giá trị dùng lại là khung đo: nhãn đến trễ, baseline đúng thời điểm, hai cấp đo.
+
+\textbf{Rửa tiền.} Job \ma{gold.aml\_detect} đã được cài đặt và test bằng Spark, nhưng chưa chạy trên dữ liệu thật của
+lake tại thời điểm viết, nên chưa có số liệu precision và recall theo kiểu hình.
+\todo{Chạy gold.aml\_detect trên silver\_aml rồi điền precision, recall theo 4 kiểu hình và số cảnh báo; nếu không kịp,
+giữ đoạn trên như một giới hạn.}
+
+\textbf{Cấm vận.} Lần nghiệm thu ngày 06/12 có 19 cặp ứng viên trong hàng đợi, độ tin cậy 0,61--0,8, và không có cạnh nào
+được tạo tự động. Kết quả này cho thấy cơ chế hai ngưỡng hoạt động; nó không đo được độ chính xác của việc khớp vì không có
+nhãn đúng cho các cặp.
 
 \section{Ứng dụng tầng ngữ nghĩa cho hệ gợi ý sản phẩm}\label{sec:dg-goi-y}
-% 2-3 trang, rút từ báo cáo môn IT4613 (latex/bao-cao-he-goi-y, chương 5.3)
-\todo{Luật đủ điều kiện SHACL khớp 100\%; lý do gợi ý; vai trò KG.}
+
+Hệ gợi ý sản phẩm tiếp theo cho RM và kênh số là đề tài của một báo cáo môn học riêng. Mục này chỉ trình bày phần liên
+quan tới ontology và đồ thị: ontology được dùng ra sao, và đo được gì.
+
+\subsection{Vấn đề}
+
+Một hệ gợi ý cho ngân hàng không chỉ cần xếp hạng chính xác. Nó phải tuân theo luật sản phẩm (ví dụ thẻ junior chỉ cho
+khách dưới một độ tuổi), giải thích được vì sao chào và vì sao \emph{không} chào một sản phẩm, và không được nêu thuộc
+tính nhạy cảm làm lý do. Nếu luật nằm rải rác trong mã của mô hình, cổng web và agent, ba nơi có thể lệch nhau.
+
+\subsection{Giải pháp}
+
+\begin{itemize}
+  \item \textbf{Một đặc tả luật.} Luật đủ điều kiện được khai báo một lần trong TBox dưới dạng cá thể
+        \ma{fin:EligibilityRule} (sản phẩm áp dụng, đặc trưng, ngưỡng). Python đọc đặc tả này để \emph{phục vụ}; một tệp
+        SHACL được sinh từ cùng đặc tả để \emph{kiểm và giải thích}, mỗi vi phạm là một câu ``vì sao không''.
+  \item \textbf{Gợi ý là nút của đồ thị.} Mỗi gợi ý và mỗi lý do là một nút, cùng định danh với bảng gold, nên agent và
+        cổng web trích dẫn được lý do như mọi dữ kiện khác.
+  \item \textbf{Đồ thị làm tín hiệu.} Embedding TransE~\cite{bordes2013transe} học trên đồ thị của core banking (sản phẩm
+        đang giữ, vị trí, tài khoản, phân cấp lớp), được thử ở hai vai trò: đặc trưng cho mô hình LightGBM, và bộ gợi ý
+        độc lập.
+\end{itemize}
+
+\subsection{Kết quả}
+
+\textbf{Luật: khớp tuyệt đối.} Trên tháng 10/2023 với 18.643 cặp ứng viên (khách, sản phẩm chưa giữ), SHACL và Python cùng
+tìm ra 5.594 vi phạm, khớp 100\% với nhau và với các dòng bị luật chặn đã ghi trên gold. Đổi ngưỡng chỉ cần sửa ontology.
+SHACL mất 14--54 giây cho khoảng 5,8 nghìn khách, nên chỉ dùng để kiểm định kỳ, không nằm trên đường phục vụ.
+
+\textbf{Giải thích} (mức E8, tháng chấm 01/2023, 4.168 gợi ý). 99,6\% gợi ý có ít nhất một lý do, 100\% khách có ``vì sao
+không'' cho mọi sản phẩm không chào, 0 lý do nêu thuộc tính nhạy cảm. Khoảng 37\% lý do chào lấy từ đồ thị và ontology
+(sản phẩm đang giữ, đủ điều kiện theo luật, khách cùng vùng); phần còn lại từ SHAP của mô hình hành vi. Với lý do không
+chào, 32\% là do luật đủ điều kiện chặn.
+
+\textbf{Đồ thị làm tín hiệu} (mức E3, 3 seed). Khi đã có dữ liệu hành vi, đồ thị không giúp: thêm embedding TransE vào
+LightGBM cho Hit@1 0,788 so với 0,810 khi không có. Khi không dùng dữ liệu hành vi, bộ gợi ý thuần đồ thị đạt Hit@1
+0,549 $\pm$ 0,016, cao hơn mức phổ biến (0,351) khoảng 20 điểm phần trăm và ổn định qua seed. Các biến thể bỏ bớt thành
+phần đồ thị dao động mạnh, nên đóng góp riêng của phân cấp lớp từ ontology \emph{chưa tách được}.
+
+\textbf{Vòng phản hồi} (mức E4). Sau khi gợi ý được chào qua kênh và simulator sinh hành vi mua, khách được chào ở hạng 1
+mua với tỉ lệ 10,26\% so với 5,58\% ở nhóm đối chứng không được chào. Hệ số ước lượng 1,84 với khoảng tin cậy $[1{,}20;\,
+3{,}62]$ chứa hệ số thật 2,50 mà simulator đã cài. Kết quả này kiểm chứng \emph{phương pháp đo}, không phải tác động thật
+của mô hình lên khách.
+
+Tóm lại, vai trò đã kiểm chứng được của ontology trong hệ gợi ý là kiểm soát và giải thích: một đặc tả luật dùng chung cho
+phục vụ, kiểm tra và giải thích. Vai trò làm tín hiệu dự đoán chỉ rõ khi không có dữ liệu hành vi.
 
 \section{Kết chương}
-\todo{Bảng tóm tắt đóng góp và mức tin cậy.}
+
+\Cref{tab:tom-tat-dong-gop} tóm tắt sáu giải pháp, kết quả chính và mức bằng chứng của từng kết quả.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Tóm tắt đóng góp và mức bằng chứng}\label{tab:tom-tat-dong-gop}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{2.4cm}@{}}
+\toprule
+Giải pháp & Kết quả chính & Mức bằng chứng \\
+\midrule
+Lakehouse cấu hình hoá, chạy lại không trùng & 12 nhóm nguồn, 49 entry; bất biến chạy lại ở mọi tầng; bảo trì giữ nguyên số dòng & Chạy thật trên AWS, test \\
+Phân quyền nhiều tầng & 17/17 mục kiểm; 0 dòng lộ qua agent khách hàng & Chạy thật trên AWS \\
+Đồ thị trong lakehouse & 3,4 triệu nút, 8,5 triệu cạnh; 11/11 mục nghiệm thu; 17/20 câu hỏi năng lực & E7 \\
+Agent có căn cứ & 90\% so với 68\% (+22 điểm, CI $[+8;+38]$, $p = 0{,}015$); từ chối đúng 92\% so với 50\% & E6, một lượt \\
+Phát hiện rủi ro & Khung backtest đúng thời điểm; luật thẻ 0,97/1,00; AML chưa có số đo & E5 \\
+Ontology cho hệ gợi ý & SHACL khớp 100\%; 37\% lý do từ đồ thị; thuần đồ thị hơn phổ biến 20 điểm Hit@1 & E3, E4, E8 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Điểm chung của các kết quả là chúng chứng minh tính đúng của \emph{cơ chế}: pipeline, phân quyền, đồ thị, kiểm căn cứ và
+khung đo. Chúng chưa chứng minh chất lượng trên dữ liệu ngân hàng thật, vì đề tài không có dữ liệu đó. Chương cuối tổng kết
+đề tài và nêu các hướng để đi từ chứng minh cơ chế tới đánh giá trên dữ liệu thật.

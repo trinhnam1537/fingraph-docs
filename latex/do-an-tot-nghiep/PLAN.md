@@ -85,6 +85,7 @@ Cuối quyển: các phụ lục rồi tài liệu tham khảo. Đề mục đ�
 | 19/12 | Chương 4 đủ 12 mục (4.1–4.12), build 0 cảnh báo | xong |
 | 19/12 | Chương 2: khảo sát, 12 nhóm nguồn, use case (hình + 6 đặc tả), yêu cầu | xong |
 | 19/12 | Chương 3: lakehouse/Iceberg, AWS, luồng, ontology/KG, agent, IaC | xong |
+| 19/12 | Chương 5: 6 giải pháp, mức bằng chứng, mục gợi ý (ontology) | xong (AML chờ số đo) |
 
 ### `\todo` còn mở cần tác giả cung cấp hoặc chạy
 
