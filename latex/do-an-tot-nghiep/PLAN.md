@@ -87,6 +87,7 @@ Cuối quyển: các phụ lục rồi tài liệu tham khảo. Đề mục đ�
 | 19/12 | Chương 3: lakehouse/Iceberg, AWS, luồng, ontology/KG, agent, IaC | xong |
 | 19/12 | Chương 5: 6 giải pháp, mức bằng chứng, mục gợi ý (ontology) | xong (AML chờ số đo) |
 | 19/12 | Chương 1 (bảng đối chiếu phiếu), chương 6; thêm 4.2.5 giám sát và cảnh báo (phiếu nội dung 3) | xong |
+| 19/12 | Phụ lục A (triển khai), B (35 bảng silver, 2 topic, endpoint), C (61 + 7 câu hỏi agent); tóm tắt | xong |
 
 ### `\todo` còn mở cần tác giả cung cấp hoặc chạy
 
@@ -97,3 +98,5 @@ Cuối quyển: các phụ lục rồi tài liệu tham khảo. Đề mục đ�
 - Số dòng bảng AML / Santander (4.4); đối chiếu tên bảng gold với Glue catalog (4.5).
 - Lời cảm ơn, tên GVHD (phiếu ghi: Lê Đức Trung), kiểm email sinh viên.
 - Lý do không dùng Superset, Databricks (1.2); ops.collect đã chạy trên AWS chưa (4.2.5).
+- (Tuỳ chọn) chạy thêm 2 lượt agent cho cả hai cấu hình để có CI qua lượt (5.4).
+- `etl/AI-AGENT.md` §9.6 ghi 23 number / 13 refuse / 11 exact_set: không khớp `questions.yml` (27 / 15 / 12); luận văn dùng số từ file câu hỏi.
