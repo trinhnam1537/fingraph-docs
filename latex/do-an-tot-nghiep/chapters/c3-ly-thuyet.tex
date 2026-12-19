@@ -1,31 +1,299 @@
 \chapter{Nền tảng lý thuyết và công nghệ sử dụng}\label{ch:ly-thuyet}
-% Nguồn: etl/KG-ONTOLOGY-THEORY.md; etl/NEPTUNE.md §1; etl/SILVER-ARCHITECTURE.md; ha-tang/STREAMING.md; etl/AI-AGENT.md §2
+% Nguồn: etl/KG-ONTOLOGY-THEORY.md §2–9; etl/BAO-CAO-KY-THUAT.md §2.1, §3; etl/NEPTUNE.md §1; etl/SILVER-ARCHITECTURE.md;
+% ha-tang/STREAMING.md; etl/AI-AGENT.md §2, §9.6
+
+Chương này trình bày cơ sở lý thuyết và công nghệ mà \cref{ch:thiet-ke} dùng tới: lakehouse và định dạng bảng mở, các
+dịch vụ AWS, xử lý luồng, ontology và đồ thị tri thức, tác tử dựa trên mô hình ngôn ngữ lớn, và hạ tầng dưới dạng mã.
+Mỗi mục kết thúc bằng một đoạn ngắn nói khái niệm đó được dùng ở đâu trong hệ thống.
 
 \section{Kiến trúc lakehouse và định dạng bảng mở}\label{sec:lakehouse-ly-thuyet}
-% DW, data lake, lakehouse; kiến trúc medallion; Apache Iceberg (metadata, snapshot, time travel, tiến hóa schema,
-% bảo trì); CDC; SCD loại 2.
-\todo{Viết.}
+
+\subsection{Kiến trúc medallion}
+
+Lakehouse thường tổ chức dữ liệu thành các tầng có chất lượng tăng dần, hay được gọi là kiến trúc medallion:
+\begin{itemize}
+  \item \textbf{bronze (raw)} giữ nguyên văn những gì nguồn gửi, để có thể xử lý lại khi logic phía sau đổi;
+  \item \textbf{silver} là dữ liệu đã ép kiểu, khử trùng, chuẩn hoá tên và giữ lịch sử thay đổi, mỗi bảng ứng với một thực
+        thể của nguồn;
+  \item \textbf{gold} là dữ liệu đã nối và tổng hợp cho một mục đích sử dụng: bảng fact, bảng dimension, tập huấn luyện.
+\end{itemize}
+Mỗi tầng chỉ đọc tầng ngay trước nó. Nhờ vậy dòng dõi dữ liệu (lineage) rõ ràng, và lỗi ở một tầng có thể sửa bằng cách
+chạy lại từ tầng trước mà không phải kéo lại nguồn.
+
+\subsection{Apache Iceberg}
+
+Apache Iceberg là một đặc tả định dạng bảng mở cho dữ liệu phân tích trên kho đối tượng~\cite{iceberg2026spec}. Dữ liệu
+nằm trong các tệp Parquet; Iceberg thêm một cây siêu dữ liệu mô tả tệp nào thuộc bảng ở mỗi thời điểm:
+\begin{itemize}
+  \item tệp \emph{metadata} giữ lược đồ, cách phân vùng và danh sách snapshot. Catalog (ở đây là Glue Data Catalog) chỉ
+        giữ con trỏ tới tệp metadata hiện hành;
+  \item mỗi \emph{snapshot} trỏ tới một \emph{manifest list}, mỗi manifest list liệt kê các \emph{manifest}, và mỗi
+        manifest liệt kê các tệp dữ liệu kèm thống kê cột (min, max, số giá trị rỗng).
+\end{itemize}
+
+Một lần ghi tạo snapshot mới rồi đổi con trỏ trong catalog bằng một phép so sánh và hoán đổi nguyên tử. Từ cơ chế này có
+các tính chất mà lakehouse cần:
+\begin{itemize}
+  \item \textbf{Giao dịch ACID.} Người đọc luôn thấy một snapshot trọn vẹn; hai người ghi đồng thời thì một người phải thử
+        lại.
+  \item \textbf{Time travel.} Có thể truy vấn bảng tại một snapshot hay một thời điểm cũ, phục vụ kiểm toán và tái lập.
+  \item \textbf{Tiến hoá lược đồ.} Cột được định danh bằng số hiệu chứ không bằng tên, nên thêm, đổi tên hay nới kiểu cột
+        không phải viết lại dữ liệu cũ.
+  \item \textbf{Phân vùng ẩn.} Người dùng lọc theo cột gốc (ví dụ ngày giao dịch), Iceberg tự suy ra phân vùng cần đọc;
+        thống kê cột trong manifest giúp bỏ qua tệp không liên quan.
+\end{itemize}
+
+Bản đặc tả thứ hai (v2) thêm \emph{tệp xoá} để cập nhật và xoá theo dòng. Có hai chiến lược. \emph{Copy-on-write} viết
+lại cả tệp dữ liệu có dòng bị đổi, nên đọc nhanh mà ghi chậm. \emph{Merge-on-read} chỉ ghi tệp xoá nhỏ và để người đọc
+ghép lúc đọc, nên ghi nhanh mà đọc chậm dần khi tệp xoá tích tụ. Vì mỗi lần ghi sinh tệp mới, bảng Iceberg cần bảo trì
+định kỳ: gộp tệp nhỏ (\ma{rewrite\_data\_files}), gộp tệp xoá vào tệp dữ liệu, và xoá snapshot cũ
+(\ma{expire\_snapshots}) để giải phóng dung lượng. Snapshot có thể được gắn \emph{tag} để giữ lâu hơn chính sách hết hạn.
+
+\subsection{Nạp tăng dần và lịch sử thay đổi}
+
+\textbf{CDC} (change data capture) là kỹ thuật chỉ lấy phần dữ liệu thay đổi từ nguồn thay vì chép lại toàn bộ. Có hai
+họ chính. CDC dựa trên log đọc nhật ký giao dịch của cơ sở dữ liệu, bắt được cả thao tác xoá nhưng cần quyền đặc biệt trên
+nguồn. CDC dựa trên truy vấn lọc theo một cột mốc (\emph{watermark}) như thời điểm cập nhật hay khoá tăng dần, chỉ cần
+quyền đọc nhưng không thấy dòng bị xoá cứng. Với cách thứ hai, mốc phải được lùi một khoảng (\emph{lookback}): một giao dịch
+bắt đầu trước nhưng commit sau có thể mang mốc nhỏ hơn mốc vừa lưu, và nếu không lùi thì dòng đó bị bỏ sót. Lùi mốc lại sinh
+dòng trùng, nên tầng sau phải khử trùng theo khoá. Với nguồn nhỏ hoặc không có cột mốc, cách đơn giản là chụp lại toàn bộ
+rồi so với lần trước.
+
+\textbf{Dimension thay đổi chậm} (SCD) là các cách giữ lịch sử của thuộc tính thay đổi theo thời
+gian~\cite{kimball2013toolkit}:
+\begin{itemize}
+  \item \textbf{loại 1} ghi đè, không giữ lịch sử;
+  \item \textbf{loại 2} mỗi lần đổi đóng phiên bản cũ (đặt ngày hết hiệu lực) và thêm một dòng mới với ngày bắt đầu hiệu
+        lực, nên trả lời được ``tại ngày X, thuộc tính có giá trị gì'';
+  \item \textbf{loại 4} tách bảng hiện hành khỏi bảng lịch sử.
+\end{itemize}
+Trên Iceberg, SCD loại 2 được làm bằng một câu \ma{MERGE} duy nhất, tức một commit: vừa đóng phiên bản cũ vừa chèn phiên
+bản mới.
+
+\textbf{Áp dụng.} Tầng nạp ghi dữ liệu thô vào \ma{landing/} (bronze), tầng silver dùng Iceberg v2 với merge-on-read và
+ba writer SCD2, SCD4a, simple; bảo trì chạy hằng tuần (\cref{sec:sourcing,sec:silver,sec:gold}).
 
 \section{Các dịch vụ AWS sử dụng}\label{sec:aws}
-% S3, Glue (Python Shell, Spark), Glue Data Catalog, Athena, Lake Formation, Lambda, DynamoDB, EC2, Neptune,
-% IAM, KMS, Secrets Manager, CloudWatch, Cost Explorer.
-\todo{Viết; bảng dịch vụ -> vai trò.}
+
+Nền tảng chạy trên Amazon Web Services, vùng \ma{ap-southeast-1}. Phần lớn là dịch vụ serverless tính tiền theo lượng
+dùng; chỉ máy nguồn và máy cổng web chạy liên tục. \Cref{tab:dich-vu-aws} tóm tắt vai trò của từng dịch vụ.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Các dịch vụ AWS và vai trò trong hệ thống}\label{tab:dich-vu-aws}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.6cm}X@{}}
+\toprule
+Dịch vụ & Vai trò \\
+\midrule
+S3 & Kho đối tượng chứa mọi tầng dữ liệu, mã phát hành, kết quả truy vấn \\
+Glue (Python Shell, Spark) & Chạy job nạp và biến đổi; Python Shell cho nguồn nhỏ (1/16 DPU), Spark cho nguồn lớn~\cite{aws2026glue} \\
+Glue Data Catalog & Catalog chung của bảng Iceberg cho Glue, Athena và Lake Formation \\
+Athena & Truy vấn SQL serverless trên Iceberg, tính tiền theo lượng dữ liệu quét~\cite{aws2026athena} \\
+Lake Formation & Phân quyền theo cơ sở dữ liệu, bảng, cột và dòng (data cells filter)~\cite{aws2026lakeformation} \\
+IAM & Danh tính và quyền: role persona, role của job, liên kết OIDC cho CI \\
+Lambda & Hàm không máy chủ: bộ kích hoạt pipeline, đồng bộ lịch, Reco API \\
+Step Functions & Máy trạng thái điều phối một lượt chạy: lấy khoá, chạy job, ghi kết quả \\
+EventBridge & Lịch chạy và sự kiện ``job chạy xong'' để nối nạp với silver \\
+DynamoDB & Bảng khoá--giá trị: cấu hình job, nhật ký chạy, bảng phục vụ gợi ý \\
+EC2, SSM & Máy nguồn (Kafka, Postgres, ClickHouse) và máy cổng web; truy cập qua Session Manager, không mở cổng SSH \\
+Neptune & Cơ sở dữ liệu đồ thị cho truy vấn đường đi nhiều bước, bật theo phiên~\cite{aws2026neptune} \\
+Bedrock & Gọi mô hình ngôn ngữ lớn cho AI agent \\
+Secrets Manager, KMS & Lưu mật khẩu nguồn; khoá mã hoá \\
+CloudWatch, SNS, Cost Explorer & Log, báo động, theo dõi chi phí \\
+Cognito, CloudFront, ECR & Đăng nhập người dùng, phân phối HTTPS, kho image của cổng web \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Hai cơ chế cần nói rõ vì \cref{ch:thiet-ke} dựa nhiều vào chúng. \textbf{Assume role}: một danh tính IAM có thể đổi tạm
+sang một role khác nếu chính sách tin cậy của role đó cho phép, kèm điều kiện như phải có MFA; phiên nhận được có thời
+hạn. Đây là cơ sở của mô hình persona. \textbf{Lake Formation}: thay vì cấp quyền S3 trực tiếp, Lake Formation cấp quyền
+trên đối tượng của catalog. Khi Athena hay Glue đọc bảng, dịch vụ xin thông tin xác thực tạm từ Lake Formation, và Lake
+Formation chỉ trả đúng các cột và dòng mà danh tính đó được phép xem.
 
 \section{Xử lý luồng}\label{sec:streaming-ly-thuyet}
-% Kafka/Redpanda, ClickHouse, Grafana; kiến trúc Lambda (batch + speed).
-\todo{Viết.}
+
+\textbf{Kafka} là hệ thống nhật ký phân tán: mỗi \emph{topic} là một nhật ký chỉ ghi thêm, chia thành nhiều
+\emph{partition}; mỗi bản tin trong partition có một số thứ tự gọi là \emph{offset}~\cite{kreps2011kafka}. Người đọc tự
+giữ offset của mình. Nhiều \emph{nhóm consumer} đọc cùng một topic độc lập, mỗi nhóm có offset riêng, nên một luồng dữ
+liệu phục vụ được nhiều đích. Tin được giữ theo thời gian cấu hình, không bị xoá khi đã đọc, nên có thể đọc lại.
+\textbf{Redpanda} là một hệ thống tương thích giao thức Kafka, viết bằng C++ và chạy thành một tiến trình duy nhất, nên
+hợp với máy nhỏ; client Kafka dùng nguyên được.
+
+\textbf{ClickHouse} là cơ sở dữ liệu cột cho phân tích. Bảng họ MergeTree ghi dữ liệu theo từng phần đã sắp xếp rồi gộp
+nền. ClickHouse có bảng engine \ma{Kafka} để đọc trực tiếp một topic, và \emph{materialized view} chạy truy vấn trên mỗi
+khối dữ liệu mới chèn vào rồi ghi kết quả sang bảng khác. Ghép hai thứ này cho một đường xử lý luồng đơn giản: tin đến,
+luật được tính ngay khi chèn. \textbf{Grafana} là công cụ dashboard đọc nhiều loại nguồn, làm mới theo chu kỳ.
+
+\textbf{Kiến trúc lambda}~\cite{marz2015bigdata} chia hệ thống dữ liệu thành ba lớp: lớp lô tính lại chính xác trên toàn
+bộ dữ liệu, lớp tốc độ xử lý dữ liệu mới với độ trễ thấp, và lớp phục vụ trả kết quả cho người dùng. Nền tảng trong đề tài
+dùng một dạng thu gọn: lớp lô là Glue và Athena trên lakehouse, lớp tốc độ là Redpanda và ClickHouse cho gian lận thẻ, lớp
+phục vụ là DynamoDB cho tra cứu theo khoá (\cref{sec:rui-ro,sec:hieu-nang}).
 
 \section{Ontology và đồ thị tri thức}\label{sec:kg-ly-thuyet}
-% RDF, RDFS, OWL 2, logic mô tả, giả định thế giới mở và SHACL, SKOS, TBox/ABox, thời gian kép, suy diễn
-% (bao đóng bắc cầu), hợp nhất thực thể; RDF so với property graph.
-\todo{Viết.}
+
+\subsection{Khái niệm}
+
+Ontology là một đặc tả hình thức về các khái niệm của một miền và quan hệ giữa chúng~\cite{noy2001ontology}. Đồ thị tri
+thức là tập dữ kiện về các thực thể cụ thể, được biểu diễn thành nút và cạnh có kiểu, tuân theo ontology
+đó~\cite{hogan2021knowledge}. Trong logic mô tả~\cite{baader2003dl}, phần khái niệm được gọi là \textbf{TBox}
+(terminological box): lớp, quan hệ và tiên đề như $\mathit{GoldCard} \sqsubseteq \mathit{CreditCard}$. Phần dữ kiện về cá
+thể gọi là \textbf{ABox} (assertional box), ví dụ ``khách 2 giữ tài khoản A''. Suy diễn trên TBox cho phép hỏi theo khái
+niệm: câu hỏi về ``sản phẩm tín dụng'' tự bao gồm mọi lớp con của nó, bất kể nguồn gọi sản phẩm đó bằng mã gì.
+
+\subsection{Mô hình dữ liệu đồ thị}
+
+Có hai mô hình dữ liệu đồ thị chính (\cref{tab:rdf-lpg}). \textbf{RDF}~\cite{w3c2014rdf} biểu diễn mọi thông tin thành bộ
+ba \emph{(chủ thể, vị từ, đối tượng)}, mỗi tài nguyên có định danh toàn cục là IRI. \textbf{Property graph} cho nút và cạnh
+có nhãn và thuộc tính dạng khoá--giá trị, và được dùng trong Neo4j hay Neptune (openCypher, Gremlin). Điểm yếu kinh điển
+của RDF là muốn gắn thông tin lên cạnh (thời gian hiệu lực, độ tin cậy, nguồn) thì phải biến cạnh thành một nút trung
+gian, làm đồ thị phình to.
+
+\begin{table}[htbp]
+\centering\small
+\caption{So sánh RDF và property graph}\label{tab:rdf-lpg}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Tiêu chí & RDF & Property graph \\
+\midrule
+Đơn vị & Bộ ba (hoặc bộ bốn) & Nút, cạnh, thuộc tính \\
+Định danh & IRI toàn cục & Định danh nội bộ của CSDL \\
+Thuộc tính trên cạnh & Phải chuyển cạnh thành nút hoặc dùng RDF-star & Có sẵn \\
+Ngữ nghĩa & Chuẩn W3C (RDFS, OWL, SHACL, SKOS), máy suy luận được & Không có chuẩn ngữ nghĩa \\
+Truy vấn & SPARQL & openCypher, Gremlin, GQL \\
+Mạnh ở & Tích hợp, chuẩn hoá nghĩa, suy diễn & Duyệt đường đi, hiệu năng ứng dụng \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Ngôn ngữ ontology}
+
+\textbf{RDFS} là mức nhẹ nhất: lớp, lớp con, miền và miền giá trị của quan hệ. \textbf{OWL 2}~\cite{w3c2012owl2} thêm các
+cấu trúc như quan hệ bắc cầu, đối xứng, nghịch đảo, lớp tương đương và ràng buộc số lượng. Nền của OWL 2 DL là logic mô
+tả $\mathcal{SROIQ}(\mathcal{D})$: mỗi tiên đề có ngữ nghĩa tập hợp chính xác ($C \sqsubseteq D$ nghĩa là tập cá thể của
+$C$ nằm trong tập của $D$), và các bài toán suy luận chuẩn (kiểm nhất quán, phân loại lớp, nhận dạng cá thể) đều quyết định
+được~\cite{baader2003dl}. Đổi lại, độ phức tạp trường hợp xấu rất cao, nên OWL 2 định nghĩa ba profile nhẹ hơn. Profile
+\textbf{OWL 2 RL} được thiết kế để suy diễn bằng luật kiểu Datalog trên dữ liệu lớn.
+
+\textbf{SKOS}~\cite{w3c2009skos} là chuẩn cho hệ từ vựng: nhãn, định nghĩa, mã (\ma{skos:notation}) và các quan hệ
+\ma{broader}, \ma{closeMatch}. SKOS nhẹ hơn OWL vì không cam kết ngữ nghĩa tập hợp. Nó hợp để gắn mã gốc của từng nguồn vào
+một lớp chung, và để căn chỉnh với ontology ngoài như FIBO~\cite{edmcouncil2026fibo} mà không phải nhập toàn bộ tiên đề của
+chúng.
+
+\subsection{Thế giới mở, thế giới đóng và SHACL}
+
+OWL theo \textbf{giả định thế giới mở}: điều không biết là \emph{chưa biết}, không phải \emph{sai}. OWL cũng không có giả
+định tên duy nhất, nên khi một thuộc tính ``đúng một'' nhận hai IRI khác nhau, OWL suy ra hai IRI là một thay vì báo lỗi.
+Cơ sở dữ liệu quan hệ theo giả định thế giới đóng: cái không có trong bảng là không có. Ngân hàng cần kiểm chất lượng dữ
+liệu, tức cần thế giới đóng. \textbf{SHACL}~\cite{w3c2017shacl} là chuẩn W3C để kiểm một đồ thị theo các ``hình dạng'': mỗi
+hình dạng chọn một tập nút đích và nêu ràng buộc trên đường đi từ các nút đó. Vì vậy hai chuẩn bổ sung cho nhau: OWL để nói
+nghĩa và suy diễn, SHACL để kiểm dữ liệu. Giả định thế giới mở vẫn có ý nghĩa thực tế: không tìm thấy đường đi từ một khách
+tới đối tượng cấm vận trong phạm vi đã nạp \emph{không} có nghĩa là khách đó sạch.
+
+\subsection{Định danh, nguồn gốc và thời gian}
+
+Đồ thị chỉ dùng được để trích dẫn khi mỗi nút, mỗi cạnh có định danh \textbf{không đổi qua các lần dựng lại}. Cách làm phổ
+biến là băm tất định từ khoá tự nhiên: cùng đầu vào cho cùng định danh, và định danh không chứa dữ liệu cá nhân.
+\textbf{Nguồn gốc} (provenance) ghi mỗi dữ kiện đến từ bản ghi nào, sinh bởi lần chạy nào, là dữ kiện gốc hay được suy ra.
+\textbf{Thời gian kép}~\cite{snodgrass1999developing} phân biệt hai trục: thời gian hiệu lực (sự kiện đúng ngoài đời từ khi
+nào tới khi nào) và thời gian ghi nhận (hệ thống biết điều đó từ khi nào). Trục thứ nhất trả lời ``tại ngày X khách giữ
+gì''; trục thứ hai trả lời ``tại ngày X hệ thống đã biết gì'', là điều kiểm toán và việc chống rò rỉ thông tin tương lai
+khi huấn luyện mô hình đều cần.
+
+\subsection{Suy diễn}
+
+Có hai cách suy diễn. \textbf{Vật chất hoá} chạy luật trước và ghi kết quả thành dữ liệu: truy vấn sau đó đơn giản và
+nhanh, nhưng phải tính lại khi dữ liệu đổi. \textbf{Viết lại truy vấn} giữ dữ liệu gốc và mở rộng câu hỏi theo ontology lúc
+hỏi: luôn mới, nhưng cần một engine hiểu ontology. Bao đóng bắc cầu $R^{*}$ của quan hệ $R$ là tập cặp $(a, c)$ nối được
+bằng một chuỗi cạnh $R$, viết bằng Datalog~\cite{abiteboul1995foundations}:
+\begin{align*}
+  \mathit{reach}(A, B) &\leftarrow \mathit{edge}(A, B), \\
+  \mathit{reach}(A, C) &\leftarrow \mathit{reach}(A, B) \wedge \mathit{edge}(B, C).
+\end{align*}
+Cách tính chuẩn là \textbf{đánh giá nửa ngây thơ} (semi-naive): mỗi vòng chỉ nối các cặp \emph{mới} tìm được ở vòng trước
+với tập cạnh, bỏ các cặp đã có, và dừng khi không còn cặp mới. Trên Spark, mỗi vòng là một phép nối và một phép
+\emph{anti-join}.
+
+\subsection{Hợp nhất thực thể}
+
+Cùng một người hay tổ chức có thể xuất hiện ở nhiều nguồn với định danh khác nhau. Mô hình Fellegi--Sunter~\cite{fellegi1969theory}
+so sánh từng trường của một cặp bản ghi, cộng trọng số bằng chứng, rồi dùng hai ngưỡng chia cặp thành ba vùng: trùng,
+cần người duyệt, và không trùng. Để tránh so mọi cặp, các bản ghi được chia khối (\emph{blocking}) theo một đặc điểm chung,
+và chỉ so các cặp trong cùng khối. Khi đã kết luận hai bản ghi là một, OWL có quan hệ \ma{owl:sameAs}. Tuy nhiên
+\ma{owl:sameAs} nghĩa là hai IRI chỉ \emph{đúng một} vật: mọi thuộc tính của cái này tự động thuộc về cái kia, và quan hệ
+bắc cầu. Trên dữ liệu liên kết thực tế, quan hệ này hay bị dùng cho nghĩa ``gần giống'', gây lan truyền sai hàng
+loạt~\cite{halpin2010sameas}.
+
+\textbf{Áp dụng.} Đề tài viết TBox bằng OWL và SKOS, lưu ABox thành bảng Iceberg có cột thời gian hiệu lực và nguồn gốc
+trên mỗi cạnh, suy diễn bằng vật chất hoá trên Spark (các tiên đề dùng đều nằm trong OWL 2 RL), kiểm dữ liệu bằng SHACL,
+và dùng một quan hệ \ma{sameAs} riêng, đối xứng nhưng không bắc cầu và có độ tin cậy, thay cho \ma{owl:sameAs}
+(\cref{sec:onto}).
 
 \section{Tác tử AI dựa trên mô hình ngôn ngữ lớn}\label{sec:agent-ly-thuyet}
-% Vòng tool-use kiểu ReAct; grounding và trích dẫn; MCP; đánh giá tất định.
-\todo{Viết.}
+
+\subsection{Vòng lặp dùng công cụ}
+
+Mô hình ngôn ngữ lớn (LLM) chỉ biết những gì có trong dữ liệu huấn luyện và trong ngữ cảnh được đưa vào. Để trả lời câu hỏi
+trên dữ liệu riêng, một cách phổ biến là cho mô hình \emph{gọi công cụ}. Ứng dụng khai báo các công cụ kèm lược đồ tham
+số; ở mỗi lượt, mô hình hoặc trả lời, hoặc yêu cầu gọi một hay nhiều công cụ với tham số cụ thể. Ứng dụng thực thi lời gọi
+và đưa kết quả trở lại ngữ cảnh, rồi lặp lại. Mô hình ReAct~\cite{yao2023react} mô tả kiểu vòng lặp này: xen kẽ suy luận
+và hành động, mỗi hành động cho một quan sát mới để suy luận tiếp.
+
+Cách thiết kế công cụ quyết định độ an toàn và độ chính xác. Một công cụ rộng như ``chạy SQL bất kỳ'' cho mô hình nhiều tự
+do nhưng buộc nó tự hiểu lược đồ. Các công cụ hẹp, có kiểu (``tìm thực thể theo tên và lớp'', ``đường đi ngắn nhất giữa hai
+nút'') mã hoá sẵn cách truy vấn đúng, nên mô hình chỉ còn chọn công cụ và điền tham số. Tham số có kiểu cũng kiểm được trước
+khi đưa vào truy vấn.
+
+\subsection{Căn cứ và trích dẫn}
+
+LLM có thể sinh ra dữ kiện nghe hợp lý nhưng sai, gọi là \emph{ảo giác}. Một biện pháp là buộc mọi dữ kiện trong câu trả lời
+mang trích dẫn tới bằng chứng, rồi kiểm trích dẫn đó. Nếu bằng chứng có định danh ổn định (ví dụ định danh nút và cạnh của
+đồ thị), việc kiểm có thể làm \emph{tất định}, không cần một LLM khác làm giám khảo: so tập định danh được trích với tập định
+danh thật sự xuất hiện trong kết quả công cụ của phiên đó. Định danh nào được trích mà không có trong kết quả là bịa.
+
+\subsection{Model Context Protocol}
+
+Model Context Protocol (MCP) là một giao thức mở chuẩn hoá cách ứng dụng LLM kết nối với nguồn dữ liệu và công
+cụ~\cite{mcp2026spec}. Một \emph{máy chủ} MCP công bố danh sách công cụ; mọi ứng dụng khách hỗ trợ MCP (ví dụ Claude Desktop,
+Claude Code) đều gọi được các công cụ đó mà không phải tích hợp riêng.
+
+\subsection{Đánh giá có đối chứng}
+
+Để biết một thành phần (ở đây là ontology) có giúp agent hay không, hai cấu hình được chạy trên \emph{cùng} một bộ câu hỏi
+và chấm bằng \emph{cùng} một cách. Mỗi câu cho một cặp kết quả (đúng hoặc sai ở mỗi cấu hình), nên đây là so sánh ghép cặp.
+Kiểm định McNemar~\cite{mcnemar1947note} chỉ dùng các câu mà hai cấu hình cho kết quả khác nhau: gọi $b$ là số câu cấu hình
+thứ nhất đúng mà cấu hình thứ hai sai, $c$ là chiều ngược lại. Dưới giả thuyết không, $b$ tuân theo phân phối nhị thức
+$\mathrm{Bin}(b + c, \tfrac{1}{2})$. Khoảng tin cậy của chênh lệch tỉ lệ đúng có thể ước lượng bằng
+bootstrap~\cite{efron1993bootstrap}: lấy mẫu lại các câu hỏi có hoàn lại nhiều lần, tính chênh lệch trên mỗi mẫu, rồi lấy
+các phân vị 2,5\% và 97,5\%.
+
+\textbf{Áp dụng.} Agent của đề tài dùng vòng lặp công cụ tự viết trên Claude qua Bedrock, 13 công cụ hẹp trên đồ thị và
+gold, kiểm trích dẫn tất định, và được công bố qua MCP. Nó được so với một agent text-to-SQL làm đối chứng bằng kiểm định
+McNemar và khoảng tin cậy bootstrap (\cref{sec:agent,sec:dg-agent}).
 
 \section{Hạ tầng dưới dạng mã và CI/CD}\label{sec:iac}
-\todo{Terraform, GitHub Actions.}
+
+\textbf{Terraform}~\cite{hashicorp2026terraform} khai báo hạ tầng bằng mã theo kiểu mô tả trạng thái mong muốn. Terraform
+giữ một tệp \emph{state} ghi tài nguyên thật ứng với mỗi khai báo. Lệnh \ma{plan} so khai báo với state và với tài nguyên
+thật để liệt kê thay đổi sẽ làm; lệnh \ma{apply} thực hiện các thay đổi đó. Mã được chia thành \emph{module} dùng lại
+được, và state được lưu ở một backend dùng chung (ví dụ S3 có khoá) để nhiều người cùng làm việc không ghi đè lên nhau.
+Hạ tầng dưới dạng mã cho ba lợi ích: dựng lại được một môi trường từ đầu, xem xét thay đổi hạ tầng qua pull request như
+mã thường, và biết chính xác tài nguyên nào đang tồn tại.
+
+\textbf{GitHub Actions} chạy các quy trình CI/CD khi có sự kiện trên kho mã (pull request, merge). Để quy trình được gọi
+AWS mà không phải lưu khoá truy cập dài hạn, GitHub đóng vai nhà cung cấp danh tính \textbf{OIDC}: mỗi lần chạy nhận một
+token ngắn hạn có ghi kho mã và nhánh, và AWS chỉ cho token đó assume một role nhất định nếu khớp điều kiện.
+
+\textbf{Áp dụng.} Hạ tầng gồm 16 module Terraform cùng một phần bootstrap; CI chạy \ma{plan} cho mỗi pull request, còn
+\ma{apply} chỉ chạy khi có người xác nhận; quy trình của repo ETL chạy test rồi phát hành mã bằng role riêng qua OIDC
+(\cref{sec:ha-tang}).
 
 \section{Kết chương}
-\todo{Viết.}
+
+Chương này đã trình bày nền tảng của năm khối trong hệ thống. Lakehouse với Iceberg cho giao dịch, lịch sử và tiến hoá
+lược đồ trên kho đối tượng; CDC và SCD loại 2 cho phép nạp tăng dần mà vẫn giữ lịch sử. Các dịch vụ AWS cung cấp lưu trữ,
+tính toán serverless và phân quyền tới mức cột và dòng. Kafka và ClickHouse tạo lớp tốc độ cho gian lận thẻ. Ontology với
+OWL, SKOS và SHACL cho một mô hình nghiệp vụ dùng chung, suy diễn được và kiểm được; định danh tất định và thời gian kép làm
+cho đồ thị trích dẫn và kiểm toán được. Vòng lặp công cụ của LLM, khi đi cùng trích dẫn kiểm tất định, cho phép hỏi đáp có
+căn cứ. Cuối cùng, Terraform và CI/CD giúp toàn bộ hệ thống tái lập được. Chương tiếp theo trình bày cách các thành phần này
+được thiết kế và ghép lại thành nền tảng.
