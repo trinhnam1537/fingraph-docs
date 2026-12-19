@@ -83,6 +83,7 @@ Cuối quyển: các phụ lục rồi tài liệu tham khảo. Đề mục đ�
 |---|---|---|
 | 19/12 | Khung: soict.sty, bìa, phần đầu, khung 6 chương, phụ lục, refs.bib | xong |
 | 19/12 | Chương 4 đủ 12 mục (4.1–4.12), build 0 cảnh báo | xong |
+| 19/12 | Chương 2: khảo sát, 12 nhóm nguồn, use case (hình + 6 đặc tả), yêu cầu | xong |
 
 ### `\todo` còn mở cần tác giả cung cấp hoặc chạy
 

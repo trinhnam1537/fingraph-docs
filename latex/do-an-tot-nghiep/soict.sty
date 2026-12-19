@@ -130,13 +130,19 @@
 
 % Bảng đặc tả use case: 2 cột, nhãn đậm bên trái (mẫu SoICT Bảng 2.4)
 \newenvironment{dactauc}[2]% #1 caption, #2 label
-  {\begin{table}[htbp]\centering\small\caption{#1}\label{#2}
-   \begin{tabularx}{\linewidth}{@{}>{\bfseries}p{3.4cm}X@{}}\toprule}
-  {\bottomrule\end{tabularx}\end{table}}
+  {\table[htbp]\centering\small\caption{#1}\label{#2}
+   \tabularx{\linewidth}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}X@{}}\toprule}
+  {\bottomrule\endtabularx\endtable}
 
 % ---------- Liên kết, tham chiếu chéo ----------
+% Hình, bảng không trôi qua ranh giới mục
+\RequirePackage[section]{placeins}
 \RequirePackage[hidelinks,bookmarksnumbered]{hyperref}
 \RequirePackage[nameinlink,noabbrev]{cleveref}
+\newcommand{\crefrangeconjunction}{--}
+\newcommand{\crefpairconjunction}{ và }
+\newcommand{\crefmiddleconjunction}{, }
+\newcommand{\creflastconjunction}{ và }
 \crefname{chapter}{Chương}{Chương}\Crefname{chapter}{Chương}{Chương}
 \crefname{section}{Mục}{Mục}\Crefname{section}{Mục}{Mục}
 \crefname{subsection}{Mục}{Mục}\Crefname{subsection}{Mục}{Mục}
