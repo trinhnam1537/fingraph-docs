@@ -1,8 +1,67 @@
 \chapter{Kết luận và hướng phát triển}\label{ch:ket-luan}
-% Nguồn: etl/BAO-CAO-KY-THUAT.md §8; etl/AI-AGENT.md §13
+% Nguồn: etl/BAO-CAO-KY-THUAT.md §3b, §8; etl/AI-AGENT.md §9.6, §13; etl/RECSYS-V2.md §13.2; các chương 4–5
 
 \section{Kết luận}
-\todo{Kết luận theo ba trục; hạn chế.}
+
+Đồ án đã xây dựng một nền tảng phân tích dữ liệu ngân hàng trên AWS theo kiến trúc lakehouse, kết hợp một tầng ngữ nghĩa
+và một AI agent, và dùng bài toán phát hiện rủi ro để đánh giá. Kết quả theo ba trục như sau.
+
+\textbf{Lakehouse trên AWS.} Nền tảng nạp 12 nhóm nguồn bằng 49 tệp cấu hình, qua sáu loại reader và hai chế độ CDC, vào
+S3 rồi chuẩn hoá thành bảng Iceberg ở tầng silver và gold. Bất biến chạy lại được thiết kế ở mọi tầng, từ điều phối tới
+writer và bảo trì, nên sự kiện giao hai lần hay job chết giữa chừng không làm trùng dữ liệu. Persona IAM và Lake Formation
+đặt quyền ở tầng lưu trữ; script kiểm đạt 17/17 mục. Toàn bộ hạ tầng gồm 16 module Terraform, phát hành qua CI/CD với
+credential ngắn hạn. Chi phí thực tế khoảng 16,6~USD mỗi 30 ngày tính tới 17/11, dưới ngân sách 80~USD/tháng.
+
+\textbf{Tầng ngữ nghĩa.} Một TBox duy nhất là nguồn của danh mục sản phẩm, luật đủ điều kiện và từ vựng của agent. Đồ thị
+3,4 triệu nút và 8,5 triệu cạnh được lưu ngay trong lakehouse, có định danh tất định, thời gian hiệu lực trên từng cạnh,
+suy diễn tính sẵn và hợp nhất thực thể qua hàng đợi duyệt. Lần nghiệm thu đạt 11/11 mục, và 17/20 câu hỏi năng lực trả lời
+được. Cách lưu này giữ đồ thị dưới cùng một lớp phân quyền và lịch sử phiên bản với dữ liệu khác, còn Neptune chỉ bật theo
+phiên.
+
+\textbf{AI agent.} Agent trả lời bằng 13 công cụ hẹp trên đồ thị và tầng chỉ số, chạy dưới quyền của người hỏi, và mọi
+dữ kiện phải mang trích dẫn được kiểm tất định. Trên cùng bộ câu, agent đúng 90\% so với 68\% của agent text-to-SQL, khác
+biệt lớn nhất ở các câu cần từ chối (92\% so với 50\%). Agent khách hàng không làm lộ dòng nào của khách khác.
+
+\textbf{Phát hiện rủi ro.} Ba luồng dùng lại cả ba trục: gian lận thẻ chạy trong vài giây trên Redpanda và ClickHouse;
+rửa tiền được phát hiện theo bốn kiểu hình đồ thị; sàng lọc cấm vận đưa cặp nghi ngờ vào hàng đợi cho người duyệt. Đóng
+góp có giá trị dùng lại nhất là khung đánh giá đúng thời điểm khi nhãn đến trễ, với baseline không bao giờ chứa dữ liệu
+tương lai. Người dùng nghiệp vụ tiếp cận các kết quả này qua cổng web (gồm trang tổng quan tuân thủ và hồ sơ cảnh báo),
+dashboard Grafana, MCP và Reco API.
+
+\subsection*{Hạn chế}
+
+Các hạn chế dưới đây được nêu theo mức ảnh hưởng tới kết luận:
+\begin{itemize}
+  \item \textbf{Dữ liệu không phải dữ liệu ngân hàng thật.} IBM AML tổng hợp chiếm 84,8\% số nút của đồ thị, gian lận thẻ
+        do simulator sinh theo đúng ba kiểu mà luật nhắm tới, và hành vi mua do simulator quyết định. Các kết quả vì vậy
+        chứng minh tính đúng của cơ chế, không chứng minh chất lượng trên dữ liệu thật.
+  \item \textbf{Đánh giá agent mới có một lượt}, bộ câu do tác giả viết, và agent đối chứng khác ở bốn điểm cùng lúc. Mức
+        cải thiện 22 điểm là của cả cấu hình, chưa tách được phần riêng của ontology. Kiểu chấm ``tập chính xác'' chỉ đo
+        độ phủ, nên câu trả lời thừa phần tử vẫn được tính là đạt.
+  \item \textbf{Chưa có số đo cho rửa tiền theo kiểu hình}, vì job phát hiện chưa chạy trên dữ liệu của lake. Độ chính xác
+        của việc khớp tên cấm vận cũng chưa đo được, vì không có nhãn đúng cho các cặp.
+  \item \textbf{Chưa đo độ trễ đầu cuối của luồng thẻ} từ lúc Kafka nhận tin; bảng chi phí mới tính tới 17/11, chưa gồm
+        các thành phần thêm sau đó.
+  \item \textbf{Một số phần chưa chạy trên AWS}: các entry JDBC của hệ thống cho vay còn tắt, và bảng so sánh cấu hình Glue
+        chưa phải thí nghiệm có kiểm soát.
+  \item \textbf{Ontology còn ở mức nhẹ} (RDFS, SKOS, SHACL và một phần OWL); suy diễn là bao đóng tính bằng Spark, không
+        dùng bộ suy diễn OWL đầy đủ. Trong hệ gợi ý, đóng góp riêng của phân cấp lớp chưa tách được.
+\end{itemize}
 
 \section{Hướng phát triển}
-\todo{Viết.}
+
+Các hướng dưới đây xếp theo thứ tự nên làm, bắt đầu từ việc lấp các chỗ thiếu số đo:
+\begin{enumerate}
+  \item \textbf{Hoàn thiện số đo.} Chạy \ma{gold.aml\_detect} và đo precision, recall theo từng kiểu hình trên nhãn của
+        IBM AML; đo độ trễ Kafka--ClickHouse bằng cột thời điểm Kafka; cập nhật chi phí từ CUR theo từng tài nguyên.
+  \item \textbf{Đánh giá agent chặt hơn.} Chạy lặp 3--5 lượt để có khoảng tin cậy qua lượt; thêm một thí nghiệm tách biến,
+        chỉ khác nhau ở phần tri thức ontology, để đo riêng đóng góp của ontology; mở rộng bộ câu với câu do người dùng
+        nghiệp vụ viết; thêm precision cho kiểu chấm tập.
+  \item \textbf{Đo gian lận trên cảnh báo thật của luồng.} Khi luồng realtime chạy đủ thời gian để nhãn về, xuất cảnh báo
+        của ClickHouse ra lake và so với kết quả backtest.
+  \item \textbf{Mở rộng tầng ngữ nghĩa.} Bổ sung dữ liệu cho ba câu hỏi năng lực còn thiếu (chuyển tiếp sản phẩm, nhóm
+        merchant, nguồn gốc bảng dữ liệu); nạp lại Neptune với chuỗi sở hữu tới đối tượng cấm vận; thử tìm kiếm thực thể mờ
+        thay cho \ma{LIKE} trên Athena.
+  \item \textbf{Hướng tới dữ liệu thật.} Áp dụng nền tảng cho dữ liệu đã ẩn danh của một ngân hàng, dựng môi trường
+        \ma{prd} đã khai báo sẵn, và kết nối hệ thống cho vay qua mạng riêng.
+\end{enumerate}

@@ -1,23 +1,123 @@
 \chapter{Giới thiệu đề tài}\label{ch:gioi-thieu}
-% Viết sau chương 2-5. Nguồn: phiếu giao nhiệm vụ; etl/BAO-CAO-KY-THUAT.md; etl/SAN-PHAM-CUOI.md §1-2
+% Nguồn: phiếu giao nhiệm vụ (docs/Phụ lục 1 ... Trịnh Hải Nam.xlsx, sheet "Cử nhân"); etl/SAN-PHAM-CUOI.md §1–2;
+% etl/BAO-CAO-KY-THUAT.md; các chương 2–5
 
 \section{Đặt vấn đề}\label{sec:dat-van-de}
-% Dữ liệu ngân hàng phân tán nhiều nguồn, khác lược đồ, thiếu ngữ nghĩa chung; DW đắt và cứng, data lake thiếu
-% giao dịch ACID và quản trị~\cite{armbrust2021lakehouse}. Rủi ro (gian lận thẻ, rửa tiền, cấm vận) cần nối dữ liệu
-% xuyên nguồn. Trợ lý LLM trả lời trên dữ liệu ngân hàng phải có căn cứ, không lộ PII.
-\todo{Viết.}
+
+Dữ liệu của một ngân hàng bán lẻ nằm ở nhiều hệ thống: core banking, hệ thống thẻ, hệ thống cho vay, dữ liệu từ đối tác
+và các nguồn bên ngoài như danh sách cấm vận hay tỷ giá. Mỗi hệ thống có lược đồ, nhịp cập nhật và cách gọi tên riêng cho
+cùng một khái niệm. Một số ngân hàng tại Việt Nam đang bắt đầu chuyển hạ tầng dữ liệu từ máy chủ tại chỗ lên đám mây,
+và cần một kiến trúc vừa gom được dữ liệu phân tán, vừa kiểm soát được chi phí và quyền truy cập.
+
+Kho dữ liệu truyền thống cho truy vấn nhanh và nhất quán nhưng đắt và cứng khi lược đồ nguồn đổi. Hồ dữ liệu trên kho đối
+tượng thì rẻ và linh hoạt nhưng thiếu giao dịch, thiếu lịch sử phiên bản và dễ thành nơi chứa dữ liệu không ai hiểu.
+Kiến trúc lakehouse~\cite{armbrust2021lakehouse} kết hợp ưu điểm của cả hai: dữ liệu nằm trên kho đối tượng, còn một định
+dạng bảng mở như Apache Iceberg cung cấp giao dịch, lịch sử và tiến hoá lược đồ.
+
+Tuy vậy, lakehouse chỉ giải quyết phần \emph{lưu trữ}. Nó không trả lời được câu hỏi ``khách hàng trong core banking và
+chủ tài khoản trong dữ liệu chuyển tiền liên ngân hàng có phải cùng một khái niệm không'', hay ``thẻ vàng có phải một sản
+phẩm tín dụng không''. Đây là vấn đề \emph{thiếu ngữ nghĩa}. Nó trở nên rõ nhất ở các bài toán rủi ro, vốn phải nối dữ
+liệu xuyên nguồn:
+\begin{itemize}
+  \item phát hiện rửa tiền phải đi theo dòng tiền qua nhiều tài khoản rồi tìm chủ sở hữu;
+  \item sàng lọc cấm vận phải so khách nội bộ với danh sách bên ngoài;
+  \item phát hiện gian lận thẻ phải so một giao dịch mới với hành vi lịch sử của chính thẻ đó, trong vài giây.
+\end{itemize}
+
+Cuối cùng, nhân viên ngân hàng muốn hỏi dữ liệu bằng ngôn ngữ tự nhiên. Các mô hình ngôn ngữ lớn làm được điều đó, nhưng
+trong một ngành bị kiểm toán, câu trả lời phải chỉ ra được nó dựa trên bản ghi nào, và không được làm lộ dữ liệu cá nhân
+của khách hàng.
 
 \section{Mục tiêu và phạm vi đề tài}\label{sec:muc-tieu}
-% Mục tiêu theo phiếu giao nhiệm vụ; bảng ánh xạ từng nội dung của phiếu -> mục trong đồ án.
-% Phạm vi: AWS ap-southeast-1, môi trường dev; dữ liệu công khai + mô phỏng; không có dữ liệu ngân hàng thật.
-\todo{Viết; bảng ánh xạ phiếu giao nhiệm vụ.}
+
+\textbf{Mục tiêu.} Theo phiếu giao nhiệm vụ, đề tài xây dựng một nền tảng phân tích dữ liệu ngân hàng trên kiến trúc
+Cloud Data Lakehouse của AWS, kết hợp một tầng ngữ nghĩa dữ liệu (ontology và đồ thị tri thức), để hỗ trợ hỏi đáp và
+phân tích chuyên sâu, và để đánh giá bài toán phát hiện rủi ro. Sản phẩm kỳ vọng gồm:
+\begin{itemize}
+  \item một hệ thống lakehouse hoàn chỉnh trên AWS theo kiến trúc lambda (lớp lô và lớp luồng);
+  \item một tầng ontology mô hình hoá quan hệ dữ liệu ngân hàng, hỗ trợ chatbot và phân tích chuyên sâu;
+  \item ứng dụng dashboard và giám sát nền tảng.
+\end{itemize}
+
+\Cref{tab:anh-xa-phieu} đối chiếu từng nội dung của phiếu giao nhiệm vụ với phần trình bày trong đồ án.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Đối chiếu nội dung phiếu giao nhiệm vụ với đồ án}\label{tab:anh-xa-phieu}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{2.4cm}@{}}
+\toprule
+Nội dung trong phiếu & Thực hiện & Trình bày \\
+\midrule
+1. Tìm hiểu kiến trúc dữ liệu, nguồn dữ liệu, bài toán đầu cuối & So sánh kho, hồ dữ liệu và lakehouse; 12 nhóm nguồn; tác nhân và use case & \cref{ch:khao-sat} \\
+2. Tìm hiểu công nghệ: AWS, Iceberg, Kafka, Spark, RDF & Lakehouse, Iceberg, dịch vụ AWS, Kafka, ClickHouse, RDF/OWL/SHACL, agent LLM, Terraform & \cref{ch:ly-thuyet} \\
+3. Phân tích thiết kế: yêu cầu, kiến trúc lambda, medallion, fact/dim, quan sát hệ thống, mạng và phân quyền & Yêu cầu chức năng và phi chức năng; kiến trúc tổng thể; tầng silver, gold; giám sát và cảnh báo; persona và Lake Formation & \cref{ch:khao-sat}, \cref{sec:kien-truc,sec:ha-tang,sec:gold} \\
+4. Xây dựng: Terraform, IAM, mạng, CI/CD; luồng lô và luồng streaming; tầng ontology; Data API và CSDL tra cứu nhanh; giám sát vận hành, dashboard tuân thủ, màn hình điều tra cảnh báo & Đã triển khai trên AWS; Reco API trên Lambda và DynamoDB; trang tổng quan tuân thủ và hồ sơ cảnh báo & \cref{sec:ha-tang,sec:sourcing,sec:silver,sec:onto,sec:rui-ro,sec:ung-dung} \\
+5. Thử nghiệm, đánh giá: kiểm thử; độ trễ, thông lượng, thời gian truy vấn; chi phí; so sánh công nghệ; chất lượng phát hiện rủi ro & Có; riêng độ trễ Kafka--ClickHouse và kết quả phát hiện rửa tiền chưa đo & \cref{sec:kiem-thu,sec:hieu-nang,sec:dg-rui-ro} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Một số công nghệ được phiếu nêu như lựa chọn đã không dùng, kèm lý do: Spark Structured Streaming trên Glue được thay
+bằng ClickHouse đọc thẳng Kafka, vì một job Glue Streaming cần tối thiểu 2 DPU chạy liên tục, khoảng 21~USD mỗi ngày,
+trong khi luồng thẻ chỉ khoảng 2 giao dịch mỗi giây; Superset được thay bằng Grafana vì Grafana đã có sẵn cho luồng realtime; Databricks không được dùng
+vì Glue và Athena đáp ứng đủ khối lượng dữ liệu của đề tài với chi phí theo lượng dùng.
+\\todo{Tác giả kiểm lại lý do không dùng Superset và Databricks cho đúng với quyết định thật.}
+
+\textbf{Phạm vi.} Nền tảng chạy trên một tài khoản AWS, vùng \ma{ap-southeast-1}, môi trường \ma{dev}; môi trường \ma{prd}
+được khai báo bằng Terraform nhưng không dựng. Đề tài không có dữ liệu thật của ngân hàng: nguồn dữ liệu là các bộ dữ liệu
+công khai và dữ liệu do simulator sinh ra (\cref{sec:nguon-du-lieu}). Đề tài không ra quyết định thay con người: hệ thống
+cảnh báo, giải thích và xếp hàng đợi để người duyệt, nhưng không tự khoá tài khoản hay kết luận một khách là đối tượng cấm
+vận.
 
 \section{Định hướng giải pháp}\label{sec:dinh-huong}
-% Ba trục: lakehouse trên AWS, tầng ngữ nghĩa (ontology/KG), AI agent; bài toán đầu cuối: phát hiện rủi ro.
-\todo{Viết.}
+
+Đề tài đi theo ba trục, cùng phục vụ một bài toán đầu cuối là phát hiện rủi ro:
+\begin{enumerate}
+  \item \textbf{Lakehouse trên AWS.} Dữ liệu được nạp vào S3 bằng Glue theo cấu hình YAML, chuẩn hoá thành bảng Iceberg ở
+        tầng silver và gold, điều phối bằng Lambda, Step Functions và EventBridge, phân quyền bằng persona IAM và Lake
+        Formation, và khai báo toàn bộ bằng Terraform. Luồng giao dịch thẻ đi qua Redpanda và ClickHouse như một lớp tốc
+        độ.
+  \item \textbf{Tầng ngữ nghĩa.} Một ontology viết bằng OWL và SKOS mô tả khái niệm nghiệp vụ. Đồ thị tri thức được dựng
+        từ tầng silver và lưu ngay trong lakehouse dưới dạng bảng Iceberg, với định danh ổn định, thời gian hiệu lực và
+        suy diễn tính sẵn. Neptune chỉ được bật theo phiên cho truy vấn đường đi nhiều bước.
+  \item \textbf{AI agent.} Một agent dùng mô hình Claude trả lời câu hỏi tiếng Việt bằng các công cụ hẹp trên đồ thị, chạy
+        dưới quyền của người hỏi, và mọi dữ kiện trong câu trả lời phải mang trích dẫn được kiểm tự động.
+\end{enumerate}
+Ba luồng phát hiện rủi ro (gian lận thẻ theo thời gian thực, rửa tiền theo kiểu hình đồ thị, sàng lọc cấm vận) dùng lại
+cả ba trục, và được đưa tới người dùng qua cổng web, dashboard Grafana và trợ lý AI.
 
 \section{Đóng góp của đồ án}\label{sec:dong-gop-tom}
-\todo{Viết (tóm tắt chương 5).}
+
+\begin{enumerate}
+  \item Một lakehouse đa nguồn cấu hình hoá trên AWS: 12 nhóm nguồn khai báo bằng 49 tệp YAML, với bất biến chạy lại ở
+        mọi tầng để không trùng dữ liệu (\cref{sec:dg-lakehouse}).
+  \item Mô hình phân quyền nhiều tầng bằng persona và Lake Formation, áp dụng cả cho AI agent: đạt 17/17 mục kiểm, không
+        dòng dữ liệu nào của khách khác bị lộ qua agent khách hàng (\cref{sec:dg-phan-quyen}).
+  \item Đồ thị tri thức 3,4 triệu nút, 8,5 triệu cạnh lưu trong lakehouse, đạt 11/11 mục nghiệm thu và trả lời được 17/20
+        câu hỏi năng lực (\cref{sec:dg-kg}).
+  \item Một AI agent có căn cứ trên ontology: đúng 90\% so với 68\% của agent text-to-SQL trên cùng bộ câu, chênh 22 điểm
+        phần trăm với $p = 0{,}015$ (\cref{sec:dg-agent}).
+  \item Khung đánh giá phát hiện rủi ro đúng thời điểm khi nhãn đến trễ, cùng luật rửa tiền theo kiểu hình và hàng đợi
+        duyệt cấm vận (\cref{sec:dg-rui-ro}).
+  \item Ứng dụng ontology cho hệ gợi ý: một đặc tả luật dùng chung cho phục vụ, kiểm tra và giải thích, khớp 100\% giữa
+        hai cài đặt (\cref{sec:dg-goi-y}).
+\end{enumerate}
+Mỗi kết quả được ghi kèm mức bằng chứng, vì phần lớn dữ liệu là mô phỏng hoặc tổng hợp.
 
 \section{Bố cục đồ án}\label{sec:bo-cuc}
-\todo{Viết.}
+
+Phần còn lại của đồ án gồm năm chương.
+
+\Cref{ch:khao-sat} khảo sát các kiến trúc dữ liệu, mô tả nguồn dữ liệu, tác nhân, use case và các yêu cầu chức năng, phi
+chức năng.
+
+\Cref{ch:ly-thuyet} trình bày cơ sở lý thuyết và công nghệ: lakehouse và Iceberg, các dịch vụ AWS, xử lý luồng, ontology
+và đồ thị tri thức, tác tử dựa trên mô hình ngôn ngữ lớn, và hạ tầng dưới dạng mã.
+
+\Cref{ch:thiet-ke} là chương chính, trình bày thiết kế và triển khai từng tầng: hạ tầng AWS, nạp dữ liệu, silver, gold,
+tầng ngữ nghĩa, AI agent, phát hiện rủi ro và ứng dụng, cùng kết quả kiểm thử, hiệu năng và chi phí.
+
+\Cref{ch:dong-gop} đi sâu vào sáu giải pháp nổi bật, mỗi giải pháp gồm vấn đề, giải pháp và kết quả đo được.
+
+\Cref{ch:ket-luan} tổng kết đề tài, nêu hạn chế và hướng phát triển. Phần phụ lục gồm hướng dẫn triển khai, danh mục bảng
+và endpoint, và bộ câu hỏi đánh giá agent.

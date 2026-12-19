@@ -271,6 +271,41 @@ Rollback là đặt con trỏ về mã băm cũ.
 trên Python 3.9 (bản Glue Python Shell dùng) và 3.12 (bản Lambda dùng), rồi triển khai lên \ma{dev} bằng role
 \ma{etl-deployer}. Mọi lệnh hạ tầng đã chạy được ghi trong nhật ký \ma{SETUP-LOG}, kèm cách chạy lại (\cref{pl:trien-khai}).
 
+\subsection{Giám sát và cảnh báo}\label{ssec:giam-sat}
+% Nguồn: terraform/modules/ops/main.tf, modules/portal/main.tf; ha-tang/STREAMING.md §5.4; repo ETL transforms/ops/collect.py
+
+Tầng quan sát có ba phần: chỉ số vận hành, ngưỡng cảnh báo và kênh thông báo. Mọi cảnh báo đổ về một SNS topic
+\ma{fingraph-dev-alerts}, từ đó gửi email và, nếu cấu hình, Slack. \Cref{tab:canh-bao} liệt kê các cảnh báo đang được khai
+báo trong module \ma{ops} và \ma{portal}.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Các cảnh báo vận hành và ngưỡng}\label{tab:canh-bao}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.4cm}@{}}
+\toprule
+Cảnh báo & Nguồn tín hiệu & Ngưỡng \\
+\midrule
+Ngân sách tháng & AWS Budgets, chi phí thực tế và dự báo & Thực tế vượt 50\% và 80\% của 80~USD; dự báo vượt 100\% \\
+Job Glue thất bại & Sự kiện EventBridge ``Glue Job State Change'' & Trạng thái \ma{FAILED}, \ma{TIMEOUT} hoặc \ma{ERROR} \\
+Máy nguồn Kafka & CloudWatch \ma{StatusCheckFailed} & Lỗi 3 phút liên tiếp; mất số liệu cũng tính là lỗi \\
+Máy cổng web & CloudWatch \ma{StatusCheckFailed} & Lỗi 2 chu kỳ 5 phút; máy tắt theo phiên thì không báo \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Hai chi tiết trong cách đặt ngưỡng đáng nói. Máy nguồn là spot: khi bị AWS thu hồi, số liệu biến mất chứ không về 0, nên
+alarm coi thiếu số liệu là sự cố. Ngược lại, máy cổng web được tắt chủ động theo phiên, nên thiếu số liệu không báo động.
+Cảnh báo ngân sách theo \emph{dự báo} báo sớm trường hợp một dịch vụ tính theo giờ bị quên bật qua đêm, trước khi hoá đơn
+thật sự vượt ngưỡng. Thông điệp lỗi Glue được rút gọn thành một câu ``job nào chuyển sang trạng thái nào'' để đọc được
+trên điện thoại.
+
+\textbf{Chỉ số vận hành.} Job \ma{ops.collect} gom số liệu vận hành mỗi ngày vào database \ma{ops} trên Iceberg: lượt chạy
+job (thời gian, số worker, DPU-giờ, chi phí ước tính, số bản ghi), mức dùng CPU và bộ nhớ của Spark, chi phí theo ngày từ
+CUR, và sức khoẻ bảng (số dòng, số tệp, số tệp xoá, số snapshot). Trang ``Vận hành hệ thống'' của cổng web, chỉ hiện cho
+nhóm \ma{data-platform}, đọc các bảng này. Với luồng thẻ, dashboard Grafana ``Lake --- giao dịch thẻ theo micro-batch''
+đối soát theo giờ số giao dịch Kafka nhận được với số dòng đã vào silver, nên phát hiện được lô chưa vào lake.
+\todo{Xác nhận ops.collect đã chạy trên AWS và trang Vận hành hệ thống có dữ liệu; chèn ảnh chụp nếu có.}
+
 % =====================================================================
 \section{Tầng nạp dữ liệu (sourcing)}\label{sec:sourcing}
 % Nguồn: etl/SOURCING-ARCHITECTURE.md §1-13; etl/DEMO-KIEN-TRUC.md; ha-tang/SETUP-LOG.md 10-12, 11-01, 10-31

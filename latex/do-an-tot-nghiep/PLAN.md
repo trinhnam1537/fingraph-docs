@@ -86,6 +86,7 @@ Cuối quyển: các phụ lục rồi tài liệu tham khảo. Đề mục đ�
 | 19/12 | Chương 2: khảo sát, 12 nhóm nguồn, use case (hình + 6 đặc tả), yêu cầu | xong |
 | 19/12 | Chương 3: lakehouse/Iceberg, AWS, luồng, ontology/KG, agent, IaC | xong |
 | 19/12 | Chương 5: 6 giải pháp, mức bằng chứng, mục gợi ý (ontology) | xong (AML chờ số đo) |
+| 19/12 | Chương 1 (bảng đối chiếu phiếu), chương 6; thêm 4.2.5 giám sát và cảnh báo (phiếu nội dung 3) | xong |
 
 ### `\todo` còn mở cần tác giả cung cấp hoặc chạy
 
@@ -94,4 +95,5 @@ Cuối quyển: các phụ lục rồi tài liệu tham khảo. Đề mục đ�
 - Bảng chi phí cập nhật tới tháng 12 (cổng web, Fargate) cho 4.11.4.
 - Ảnh chụp: tổng quan tuân thủ, hồ sơ cảnh báo AML, Grafana realtime, trang gợi ý (4.9.2).
 - Số dòng bảng AML / Santander (4.4); đối chiếu tên bảng gold với Glue catalog (4.5).
-- Lời cảm ơn, tên GVHD, kiểm email sinh viên.
+- Lời cảm ơn, tên GVHD (phiếu ghi: Lê Đức Trung), kiểm email sinh viên.
+- Lý do không dùng Superset, Databricks (1.2); ops.collect đã chạy trên AWS chưa (4.2.5).
