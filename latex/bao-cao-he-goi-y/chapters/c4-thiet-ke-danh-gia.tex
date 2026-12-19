@@ -48,6 +48,218 @@ Lake Formation, DynamoDB chỉ là bản sao để tra nhanh. \textbf{Mọi tư�
 nhận, bỏ qua): không có nhật ký thì không đo được online, không thực hiện được quy tắc ``không chào lại sản phẩm
 khách vừa từ chối'', và không có dữ liệu để huấn luyện lại.
 
+\section{Đường dữ liệu và vòng đời mô hình (MLOps)}\label{sec:mlops}
+% Nguồn: etl/TRANSFORMS.md; etl/sourcing/corebank.md; etl/SILVER-ARCHITECTURE.md; etl/RECSYS-SANTANDER.md §2;
+%        etl/MLOPS.md; recsys/v2/pipeline.py; reports/corebank/{retrain,drift}.md; ha-tang/SETUP-LOG.md (recsys_train)
+
+Mô hình chỉ dùng được lâu dài khi dữ liệu vào nó được dựng lại tự động, đúng thời điểm, và việc thay mô hình có
+kiểm soát. Mục này mô tả đường dữ liệu từ hệ thống nguồn tới bảng huấn luyện, và vòng MLOps hằng tuần.
+
+\subsection{Đường dữ liệu từ nguồn tới bảng huấn luyện}
+
+\Cref{fig:duong-du-lieu} cho thấy dữ liệu của hai miền đi qua cùng các tầng của lakehouse. Mỗi tầng là một loại
+Glue job riêng, ghi vào một database Glue riêng, nên lỗi ở tầng nào chỉ cần chạy lại tầng đó.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+      tang/.style={draw=chinh, rounded corners=2pt, fill=chinh!7, align=center, text width=2.35cm,
+                   minimum height=1.55cm, font=\scriptsize},
+      mui/.style={-{Stealth[length=1.6mm]}, thick, draw=chinh!70!black},
+      node distance=0.55cm]
+    \node[tang] (src) {\textbf{Nguồn}\\Postgres core banking\\(Berka + simulator),\\CSV Santander};
+    \node[tang, right=of src] (land) {\textbf{landing}\\dữ liệu thô\\trên S3\\(job sourcing)};
+    \node[tang, right=of land] (silver) {\textbf{silver}\\Iceberg: ép kiểu,\\khử trùng, kiểm\\chất lượng};
+    \node[tang, right=of silver] (gold) {\textbf{gold}\\khách $\times$ tháng,\\sự kiện sản phẩm};
+    \node[tang, right=of gold] (pre) {\textbf{pre-train}\\bảng dài, nhãn\\3 tháng, chia tập};
+    \node[tang, below=0.8cm of pre] (rec) {\textbf{recsys.v2}\\huấn luyện, chấm\\(đọc qua Athena)};
+    \node[tang, left=of rec] (serve) {\textbf{Bảng gợi ý}\\gold \texttt{reco\_*},\\DynamoDB};
+    \node[tang, left=of serve] (api) {\textbf{Reco API},\\app nhân viên};
+    \node[tang, left=of api] (ev) {\textbf{Sự kiện}\\phản hồi, ghi\\vào landing};
+    \draw[mui] (src) -- (land);
+    \draw[mui] (land) -- (silver);
+    \draw[mui] (silver) -- (gold);
+    \draw[mui] (gold) -- (pre);
+    \draw[mui] (pre) -- (rec);
+    \draw[mui] (rec) -- (serve);
+    \draw[mui] (serve) -- (api);
+    \draw[mui] (api) -- (ev);
+    \draw[mui, dashed, draw=phu] (ev) -- (silver);
+  \end{tikzpicture}
+  \caption[Đường dữ liệu của hệ gợi ý.]{Đường dữ liệu của hệ gợi ý. Khi chấm tháng live, \texttt{recsys.v2} đọc thẳng
+    bảng khách $\times$ tháng ở gold. Nét đứt: sự kiện phản hồi được nạp theo lô về silver.}
+  \label{fig:duong-du-lieu}
+\end{figure}
+
+\paragraph{Nguồn và sourcing.} Core banking là một cơ sở dữ liệu PostgreSQL 16 trên EC2, giữ lịch sử Berka đã dời 24
+năm (\num{5369} khách, \num{4500} tài khoản, khoảng 1,06 triệu giao dịch) và nhận thêm 60--70 nghìn giao dịch mỗi tháng
+từ simulator. Tám entry sourcing khai báo bằng YAML đọc các bảng này qua tài khoản chỉ có quyền \texttt{SELECT}, phiên
+\texttt{READ ONLY}, bắt buộc SSL, rồi ghi NDJSON nén vào \texttt{landing/}. Santander là tệp CSV tĩnh, nạp một lần.
+
+\paragraph{Silver.} Job silver ép dữ liệu thô về schema khai trong entry, gắn các cột kỹ thuật (\texttt{ds\_*}), khử
+trùng lặp, kiểm tra chất lượng rồi ghi bảng Iceberg trong \texttt{silver\_corebank} hoặc \texttt{silver\_santander}.
+Lỗi riêng của nguồn Santander được xử lý ở đây (\cref{sec:tien-xu-ly}); job dừng nếu số dòng dưới 13 triệu hoặc có
+khóa (khách, tháng) trùng.
+
+\paragraph{Gold và pre-train.} Hai tầng này là PySpark viết tay, chạy trên hai Glue job dùng chung
+(\texttt{fingraph-dev-gold-spark}, \texttt{fingraph-dev-pretrain-spark}); mỗi logic là một module có hàm
+\texttt{run(spark, args)}, chọn bằng tham số \texttt{-{}-TRANSFORM}. Logic ở đây gồm lưới khách $\times$ tháng, cửa sổ
+trượt và nhãn nhìn về tương lai, nên không khai báo bằng YAML như hai tầng trước. Mọi bảng ghi bằng
+\texttt{createOrReplace}: mỗi lần chạy tính lại toàn bộ, chạy lại không sinh dòng thừa, và bản cũ vẫn còn dưới dạng
+snapshot Iceberg để truy lại. \Cref{tab:bang-du-lieu} liệt kê các bảng hệ gợi ý dùng.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash\footnotesize\ttfamily}p{4.6cm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \normalfont\small Bảng & Nội dung \\
+    \midrule
+    gold.\allowbreak corebank\_\allowbreak client\_month & Ảnh chụp cuối tháng của mỗi khách: hồ sơ, hành vi 1 và 3 tháng (số dư,
+      dòng tiền, rút tiền mặt, thấu chi, lương hưu), sản phẩm đang giữ; tới tháng live mới nhất \\
+    gold.\allowbreak corebank\_\allowbreak product\_event & Tháng đầu tiên khách sở hữu mỗi sản phẩm \\
+    pretrain.\allowbreak uc2\_next\_\allowbreak product\_corebank & Bảng dài (khách, tháng, sản phẩm chưa giữ), nhãn mua trong 3 tháng
+      sau, cắt nhãn ở 12/2022, cột \texttt{split} \\
+    pretrain.\allowbreak uc2\_next\_\allowbreak product\_santander & Bảng dài của Santander, nhãn tháng sau, kèm bảng thống kê và
+      chất lượng \\
+    gold.\allowbreak reco\_topk, reco\_\allowbreak reason, reco\_score & Gợi ý đang phục vụ, lý do, điểm của mọi sản phẩm \\
+    silver\_corebank.\allowbreak reco\_event & Sự kiện hiển thị, nhấp, chấp nhận, bỏ qua \\
+    \bottomrule
+  \end{tabularx}
+  \caption[Các bảng trên lakehouse mà hệ gợi ý đọc và ghi.]{Các bảng trên lakehouse mà hệ gợi ý đọc và ghi (database \texttt{track\_a\_gold}, \texttt{track\_a\_pretrain}, \texttt{silver\_corebank}).}
+  \label{tab:bang-du-lieu}
+\end{table}
+
+Tầng pre-train giữ các bất biến chống rò rỉ thời gian của \cref{sec:giao-thuc} ngay trong dữ liệu: đặc trưng tháng
+$m$ chỉ dùng giao dịch tới cuối tháng $m$; bỏ cặp mà khách đã giữ sản phẩm; bỏ tháng có $m + 3$ vượt tháng cuối có
+dữ liệu, vì nhãn 0 ở đó nghĩa là ``chưa biết'' chứ không phải ``không mua''; bỏ khách có thâm niên dưới 3 tháng vì
+chưa đủ lịch sử cho đặc trưng 3 tháng. Nhờ vậy mọi mô hình đọc bảng này đều nhận cùng một định nghĩa nhãn. Mô hình
+đọc dữ liệu qua Athena dưới quyền vai trò data engineer, kết quả lưu đệm theo mã băm câu SQL.
+
+\subsection{Kho mô hình và model card}
+
+Mỗi lần huấn luyện tạo một phiên bản đặt tên theo thời điểm, ví dụ \texttt{v2-20261205-1600}, lưu ở
+\texttt{\_ops/recsys/registry/<miền>/<phiên bản>/} trên S3 gồm tệp mô hình LightGBM và một \emph{model card}. Model card
+ghi mọi thứ cần để tái lập và chấm điểm: tháng huấn luyện và kiểm định, số dòng, tham số, tỉ lệ lấy mẫu âm, số vòng
+tốt nhất, cách xếp hạng đã chọn, các hàm isotonic, danh sách đặc trưng, mã biến phân loại và chỉ số kiểm định. Phiên bản đang phục vụ là nội dung của một tệp con trỏ \texttt{CHAMPION} trên
+S3. Đổi champion hay quay lui chỉ là ghi lại tệp này rồi chấm lại; trước khi ghi, mã kiểm tra phiên bản đích có đủ
+tệp mô hình và model card. Bản sao registry trong git chỉ để đọc.
+
+\subsection{Vòng MLOps hằng tuần}
+
+Vòng tuần (\texttt{recsys/v2/pipeline.py}) chạy thành một tác vụ ECS Fargate theo lịch EventBridge, 22:00 Chủ nhật,
+từ một image Docker do CI của repo ETL đẩy lên ECR. Fargate được chọn vì quota huấn luyện SageMaker của tài khoản
+bằng 0, trong khi Fargate có 30 vCPU. Mỗi vòng có mã riêng (ví dụ \texttt{weekly-20261211-143503}) và gửi email kết quả
+qua SNS. \Cref{fig:vong-mlops} cho thấy các bước.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+      buoc/.style={draw=chinh, rounded corners=2pt, fill=chinh!7, align=center, text width=2.35cm,
+                   minimum height=1.25cm, font=\scriptsize},
+      phu/.style={buoc, draw=phu, fill=phu!8},
+      mui/.style={-{Stealth[length=1.6mm]}, thick, draw=chinh!70!black},
+      nhan/.style={font=\tiny, fill=white, inner sep=1pt},
+      node distance=0.75cm]
+    \node[buoc] (lich) {\textbf{Lịch}\\Chủ nhật 22:00\\(EventBridge)};
+    \node[buoc, right=of lich] (ing) {\textbf{ingest}\\tua simulator,\\sourcing $\to$ gold};
+    \node[buoc, right=of ing] (chk) {\textbf{check}\\kiểm chất lượng\\tháng mới};
+    \node[buoc, right=of chk] (sco) {\textbf{score}\\chấm bằng champion,\\publish, đọc lại};
+    \node[phu, below=0.9cm of sco] (moi) {\textbf{có tháng\\nhãn mới?}};
+    \node[buoc, left=of moi] (tr) {\textbf{train}\\ứng viên qua\\cổng (\cref{tab:cong-champion})};
+    \node[buoc, left=of tr] (duyet) {\textbf{người duyệt}\\\texttt{approve}\\hoặc giữ champion};
+    \node[phu, left=of duyet] (loi) {\textbf{dừng, email}\\khách giữ\\gợi ý đang có};
+    \draw[mui] (lich) -- (ing);
+    \draw[mui] (ing) -- (chk);
+    \draw[mui] (chk) -- node[nhan, above]{đạt} (sco);
+    \draw[mui] (sco) -- (moi);
+    \draw[mui] (moi) -- node[nhan, above]{có} (tr);
+    \draw[mui] (tr) -- node[nhan, above]{đạt} (duyet);
+    \draw[mui, dashed, draw=phu] (chk.south) -- ++(0,-0.35) -| node[nhan, pos=0.25, below]{không đạt} (loi.north);
+    \draw[mui, dashed, draw=phu] (moi.south) -- ++(0,-0.4) node[nhan, below]{không: chỉ gửi email};
+  \end{tikzpicture}
+  \caption{Một vòng MLOps hằng tuần của miền core banking.}
+  \label{fig:vong-mlops}
+\end{figure}
+
+\paragraph{ingest.} Nhãn tính theo tháng, nên nếu simulator chỉ đi một ngày mỗi ngày thật thì phần lớn các tuần không có
+gì mới để học. Vì vậy mỗi vòng tua simulator tới đầu tháng nghiệp vụ kế tiếp (một tuần thật ứng với một tháng nghiệp
+vụ), rồi chạy sourcing và job gold. Với dữ liệu thật, bước tua được bỏ; vòng vẫn chạy hằng tuần nhưng chỉ huấn luyện
+khi có thêm một tháng đủ nhãn.
+
+\paragraph{check.} Trước khi chấm, vòng kiểm tháng mới nhất của bảng khách $\times$ tháng và chặn nếu: có dòng
+trùng khóa (khách, tháng); số khách ít hơn \SI{95}{\percent} tháng trước (nghi nạp thiếu); số dư bình quân 3 tháng thiếu
+quá \SI{5}{\percent}; hoặc tháng mới nhất cũ hơn tháng đang phục vụ. Bị chặn thì vòng dừng, gửi email, khách giữ bộ gợi ý đang có.
+
+\paragraph{score trước, train sau.} Vòng chấm tháng mới bằng champion hiện tại, publish lên gold và DynamoDB, rồi đọc
+lại một bản ghi từ DynamoDB để chắc bảng phục vụ đúng phiên bản và đúng tháng. Chấm trước huấn luyện để một lần huấn
+luyện lỗi không làm khách mất gợi ý mới. Bước chấm cũng ghi báo cáo trôi (\cref{sec:troi}) và số khách phải dùng gợi
+ý dự phòng.
+
+\paragraph{train.} Chỉ chạy khi mốc nhãn mới muộn hơn mốc của lần huấn luyện trước. Tập dữ liệu tự trượt theo tháng
+cuối có đủ nhãn: 6 tháng mới nhất làm kiểm thử, 6 tháng trước đó làm kiểm định, còn lại là huấn luyện. Hai việc được
+làm ở đây mà đánh giá offline ở \cref{sec:ket-qua} chưa làm: chừa khoảng trống 3 tháng ở cuối tập huấn luyện và cuối
+tập kiểm định, vì nhãn nhìn trước 3 tháng sẽ lấn sang tập kế tiếp (lần chạy ngày 11/12 bỏ \num{9000} dòng huấn luyện
+và \num{8836} dòng kiểm định vì lý do này); và bỏ các cặp (khách, tháng, sản phẩm) đã được chào trong cửa sổ nhãn, vì
+lượt mua ở đó có thể do chính lời chào gây ra. Cách bỏ này làm tập huấn luyện thiếu có hệ thống phần điểm cao; hai cách
+sửa khả thi (chỉ lấy nhãn từ nhóm holdout, hoặc giữ các cặp đó với trọng số nghịch đảo xác suất được chào) chưa được cài.
+
+\subsection{Cổng thay champion và người duyệt}
+
+Ứng viên chỉ được đề xuất thay champion khi đạt cả ba điều kiện trên tập kiểm thử live: cận dưới khoảng tin cậy 95\%
+của chênh lệch MAP@3 lớn hơn 0, với bootstrap theo khách; ECE trung bình không tăng quá 0,005; và không nhóm khách nào
+(nhóm có từ 100 dòng có mua) giảm MAP@3 quá 0,02. Ngưỡng ECE và ngưỡng nhóm là giả định ban đầu, chưa hiệu chỉnh qua
+nhiều vòng. Đạt cổng cũng chưa thay champion: người vận hành đọc báo cáo rồi chạy \texttt{mlops.ps1 approve}. Lệnh này
+từ chối nếu ứng viên không đạt, đã được duyệt, hoặc champion đã đổi sau lúc so sánh; ai duyệt và lúc nào được ghi vào
+\texttt{run.json} của vòng. \texttt{mlops.ps1 rollback <phiên bản>} quay về một bản cũ và chấm lại ngay.
+\Cref{tab:cong-champion} là kết quả của lần huấn luyện lại ngày 11/12/2026.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \begin{tabular}{@{}lcc@{}}
+    \toprule
+    Mô hình & Hit@1 & MAP@3 \\
+    \midrule
+    Champion \texttt{v2-20261205-1600} & 0,663 & 0,810 \\
+    Ứng viên \texttt{v2-20261211-1257} & 0,669 & 0,814 \\
+    \texttt{popularity}                & 0,629 & 0,790 \\
+    \midrule
+    \multicolumn{3}{@{}l}{Điều kiện thay champion} \\
+    \midrule
+    Chênh MAP@3, cận dưới CI 95\% $> 0$ & \multicolumn{2}{l}{$+0{,}0045$ [$-0{,}0030$; $+0{,}0123$]: \textbf{không đạt}} \\
+    ECE không tăng quá 0,005            & \multicolumn{2}{l}{0,0442 $\to$ 0,0428: đạt} \\
+    Không nhóm nào giảm quá 0,02        & \multicolumn{2}{l}{xấu nhất $-0{,}0179$ (vùng north Bohemia): đạt} \\
+    \bottomrule
+  \end{tabular}
+  \caption[Cổng thay champion, lần huấn luyện lại ngày 11/12/2026.]{Cổng thay champion, lần huấn luyện lại ngày
+    11/12/2026. Tập kiểm thử live 6 tháng 2023-01 đến 2023-06, \num{25471} dòng, \num{2540} dòng có mua.}
+  \label{tab:cong-champion}
+\end{table}
+
+Ứng viên nhỉnh hơn nhưng khoảng tin cậy chứa 0, nên champion được giữ. Đây là bằng chứng cổng hoạt động đúng (không
+thay mô hình khi không có bằng chứng), không phải bằng chứng mô hình tốt lên. Mọi mô hình chỉ hơn \texttt{popularity}
+khoảng 0,02 MAP@3 trên tháng live, vì hàm mua ẩn của simulator chỉ phụ thuộc vài biến. Vòng chạy tay đầu tiên trên
+Fargate (\texttt{weekly-20261211-143503}) mất 16,5 phút, chấm tháng 2023-11 cho \num{3572} khách và cũng giữ champion.
+
+\subsection{Giám sát trôi dữ liệu}\label{sec:troi}
+
+Tháng live không có nhãn ngay, nên độ chính xác không đo được lúc chấm. Thay vào đó, mỗi lần chấm tính PSI
+(\cref{tab:do-do}) giữa tập kiểm thử lịch sử (2022-01 đến 2022-09) và tháng live, cho điểm của từng sản phẩm và các
+đặc trưng hành vi chính. Ở tháng live 2023-10 (\num{5862} khách, mô hình \texttt{v2-20261205-1600}), điểm của cả bốn
+sản phẩm đều trôi đáng kể (PSI 0,94 với khoản vay, 0,47--0,51 với ba loại thẻ; điểm trung bình của khoản vay tăng từ
+0,011 lên 0,028), và các đặc trưng trôi mạnh nhất là thâm niên (PSI 2,60) và số dư bình quân 3 tháng (1,15), trong khi
+số lần rút tiền mặt ổn định (0,05). Nguyên nhân chính là simulator: thâm niên tăng đều theo thời gian và số dư do
+simulator sinh có phân bố khác lịch sử. PSI hiện chỉ được báo cáo kèm email của vòng, không tự kích huấn luyện lại:
+PSI cao không chắc làm mô hình kém đi, còn việc thay mô hình đã có cổng ở trên quyết định.
+
+\subsection{Giới hạn vận hành}
+
+Vòng tuần chưa dựng lại đồ thị tri thức, nên khách mở tài khoản sau lần dựng đồ thị gần nhất chưa có trong KG và nhận
+gợi ý dự phòng theo độ phổ biến (169 khách ở lần chấm ngày 11/12). Santander không nằm trong vòng vì dữ liệu tĩnh, mô
+hình của miền này chỉ được huấn luyện lại bằng tay. Mô hình được thăng hạng không học lại trên 12 tháng kiểm định và
+kiểm thử nên luôn chậm hơn dữ liệu mới nhất. Mỗi vòng thay bộ gợi ý đang phục vụ, nên lịch được tắt khi cần số liệu
+đứng yên, ví dụ trước buổi demo. 
 \section{Cài đặt mô hình}\label{sec:cai-dat}
 % Nguồn: etl/RECSYS-SANTANDER.md §4; recsys/santander.py; etl/RECSYS-V2.md §3; reports/corebank/compare.md
 
@@ -252,16 +464,6 @@ port forward) phục vụ kỹ thuật viên.
 
 \todo{Chèn 2--3 ảnh chụp: màn hình Tư vấn khách (gợi ý + lý do + vì sao không), màn hình Chiến dịch, màn hình Kênh số.}
 
-\subsection{Vòng chấm và huấn luyện lại}
-
-Mỗi vòng hằng tháng nạp dữ liệu nguồn lên gold, chấm điểm, ghi bảng gợi ý, xuất danh sách chào cho kênh lô và đẩy
-DynamoDB. Huấn luyện lại tạo một mô hình thách thức (challenger) học thêm các tháng mới; khi tạo nhãn, các cặp (khách,
-tháng, sản phẩm) đã được chào trong cửa sổ nhãn bị loại vì lượt mua ở đó có thể do chính lời chào. Challenger chỉ thay
-mô hình đang phục vụ khi cận dưới khoảng tin cậy 95\% của chênh lệch MAP@3 lớn hơn 0, qua các điều kiện về hiệu chỉnh
-và từng nhóm khách, và được người duyệt chấp nhận. Cách loại nhãn này làm tập huấn luyện mới thiếu có hệ thống phần
-điểm cao; hai cách sửa khả thi (chỉ lấy nhãn từ nhóm holdout, hoặc giữ các cặp đó với trọng số nghịch đảo xác suất
-được chào) chưa được cài.
-
 \section{Kiểm thử}\label{sec:kiem-thu}
 % Nguồn: etl/RECSYS-V2.md §8.5; etl/KIEM-THU-APP.md; tests/ trong repo ETL
 
@@ -277,5 +479,7 @@ phản hồi được gửi lại khi mất mạng, sự kiện kênh số xuấ
 \section{Kết chương}
 
 Mô hình chỉ cho xác suất, tầng phục vụ áp luật và chính sách, mọi tương tác quay về lakehouse thành dữ liệu đánh giá.
+Đường dữ liệu dựng lại bảng huấn luyện tự động, và vòng MLOps hằng tuần chỉ thay mô hình khi qua cổng thống kê và
+được người duyệt.
 Mô hình dạng dài thua softmax kiểu Kaggle một chút trên Santander; trên core banking, học có giám sát trên đặc trưng
 hành vi vượt mọi họ thuật toán khác. \Cref{ch:dong-gop} phân tích những gì bảng kết quả chưa trả lời.
