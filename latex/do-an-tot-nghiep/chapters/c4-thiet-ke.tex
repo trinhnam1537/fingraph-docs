@@ -1,0 +1,53 @@
+\chapter{Thiết kế, triển khai và đánh giá hệ thống}\label{ch:thiet-ke}
+% Chương dài nhất. Lakehouse trên AWS viết kỹ.
+
+\section{Kiến trúc tổng thể}\label{sec:kien-truc}
+% Nguồn: etl/BAO-CAO-KY-THUAT.md §1; etl/DEMO-KIEN-TRUC.md; etl/ARCHITECTURE-ROLES.md
+\todo{Hình kiến trúc tổng thể (TikZ): ingest, storage, processing, serving; batch và streaming.}
+
+\section{Hạ tầng AWS}\label{sec:ha-tang}
+% Nguồn: ha-tang/SETUP-LOG.md; ha-tang/iam-setup.md; terraform/modules/* (repo hạ tầng)
+\subsection{Mạng và tài nguyên tính toán}
+\todo{VPC, subnet, endpoint, máy nguồn EC2.}
+\subsection{Danh tính, persona và phân quyền dữ liệu}
+\todo{IAM, persona, Lake Formation che cột / lọc dòng, KMS, Secrets.}
+\subsection{Hạ tầng dưới dạng mã và triển khai}
+\todo{Mô-đun Terraform, môi trường dev/prd, GitHub Actions.}
+
+\section{Tầng nạp dữ liệu (sourcing)}\label{sec:sourcing}
+% Nguồn: etl/SOURCING-ARCHITECTURE.md
+\todo{Orchestrator Lambda, job\_config/job\_log, Glue Python Shell và Spark, CDC, manifest, lập lịch.}
+
+\section{Tầng silver}\label{sec:silver}
+% Nguồn: etl/SILVER-ARCHITECTURE.md
+\todo{Writer SCD2 / SCD4a / simple, DDL và tiến hóa schema, khử trùng lặp, chất lượng.}
+
+\section{Tầng gold và bảo trì bảng}\label{sec:gold}
+% Nguồn: etl/TRANSFORMS.md; etl/iceberg-maintenance.md
+\todo{Bảng fact/dim; transforms; bảo trì Iceberg.}
+
+\section{Tầng ngữ nghĩa: ontology và đồ thị tri thức}\label{sec:onto}
+% Nguồn: etl/ONTOLOGY.md; etl/ONTOLOGY-BUILD.md; etl/NEPTUNE.md
+\todo{TBox, mapping, pipeline bốn bước (nạp lược đồ, dựng đồ thị, suy diễn, xuất sang Neptune).}
+
+\section{AI agent}\label{sec:agent}
+% Nguồn: etl/AI-AGENT.md §2-12
+\todo{Kiến trúc, tool, semantic catalog, tầng chỉ số, agent khách hàng, triển khai.}
+
+\section{Phát hiện rủi ro}\label{sec:rui-ro}
+% Nguồn: ha-tang/REALTIME-FRAUD.md; ha-tang/STREAMING.md; etl/AML-DETECT.md; etl/AI-AGENT.md §7.3
+\todo{Gian lận thẻ realtime; AML theo kiểu hình đồ thị; sàng lọc cấm vận.}
+
+\section{Ứng dụng}\label{sec:ung-dung}
+% Nguồn: etl/SAN-PHAM-CUOI.md; etl/KIEM-THU-APP.md
+\todo{Portal, app nhân viên, màn hình điều tra cảnh báo, dashboard; ảnh chụp.}
+
+\section{Kiểm thử}\label{sec:kiem-thu}
+\todo{Viết.}
+
+\section{Hiệu năng, chi phí và so sánh công nghệ}\label{sec:hieu-nang}
+% Nguồn: etl/PERF.md; etl/BAO-CAO-KY-THUAT.md §7
+\todo{Độ trễ, thông lượng, thời gian truy vấn, chi phí.}
+
+\section{Kết chương}
+\todo{Viết.}

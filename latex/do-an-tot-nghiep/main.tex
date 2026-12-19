@@ -1,0 +1,52 @@
+% Đồ án tốt nghiệp (SoICT, ĐHBK Hà Nội). Build: .\build.ps1 -> build/main.pdf (XeLaTeX + biber)
+\documentclass[a4paper,oneside]{report}
+\usepackage[fontsize=13pt]{scrextend}
+\usepackage{soict}
+\addbibresource{refs.bib}
+
+% ---------- Thông tin bìa: sửa ở đây ----------
+\newcommand{\tenSV}{Trịnh Hải Nam}
+\newcommand{\tenSVhoa}{TRỊNH HẢI NAM}
+\newcommand{\mssv}{20225054}                      % TODO kiểm lại MSSV
+\newcommand{\emailSV}{Nam.TH225054@sis.hust.edu.vn} % TODO kiểm lại email
+\newcommand{\ctdt}{Khoa học máy tính}
+\newcommand{\khoa}{Khoa học máy tính}
+\newcommand{\gvhd}{\todo{điền tên GVHD}}
+\newcommand{\tenDeTai}{Xây dựng nền tảng phân tích dữ liệu ngân hàng trên kiến trúc\\
+  Cloud Data Lakehouse kết hợp tầng ngữ nghĩa dữ liệu\\
+  để đánh giá phát hiện rủi ro}
+\newcommand{\noiThoiGian}{HÀ NỘI, 12/2026}
+
+\hypersetup{pdftitle={Đồ án tốt nghiệp - Cloud Data Lakehouse và tầng ngữ nghĩa cho phát hiện rủi ro ngân hàng},
+  pdfauthor={Trịnh Hải Nam}}
+
+% \nhapfalse   % bỏ comment khi xuất bản nộp: ẩn mọi \todo{}
+
+\begin{document}
+\pagenumbering{roman}
+\input{front/bia}
+\pagestyle{modau}
+\input{front/loi-cam-on}
+\input{front/tom-tat}
+\tableofcontents\thispagestyle{modau}
+\listoffigures\thispagestyle{modau}
+\listoftables\thispagestyle{modau}
+\input{front/thuat-ngu}
+
+\clearpage
+\pagestyle{fancy}
+\pagenumbering{arabic}
+\input{chapters/c1-gioi-thieu}
+\input{chapters/c2-khao-sat}
+\input{chapters/c3-ly-thuyet}
+\input{chapters/c4-thiet-ke}
+\input{chapters/c5-dong-gop}
+\input{chapters/c6-ket-luan}
+
+\batdauphuluc
+\input{appendix/a-trien-khai}
+\input{appendix/b-danh-muc}
+\input{appendix/c-cau-hoi-agent}
+
+\printbibliography[heading=bibintoc,title={TÀI LIỆU THAM KHẢO}]
+\end{document}

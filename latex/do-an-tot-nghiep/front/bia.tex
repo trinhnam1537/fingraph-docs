@@ -1,0 +1,36 @@
+% Hai trang bìa theo mẫu ĐATN SoICT: bìa 1 (bìa cứng) và bìa 2 (có chỗ GVHD ký)
+\newcommand{\noidungbia}[1]{%
+  \begin{titlepage}
+  \centering
+  {\bfseries ĐẠI HỌC BÁCH KHOA HÀ NỘI\par}
+  \vspace*{3.4cm}
+  {\bfseries\fontsize{24}{30}\selectfont ĐỒ ÁN TỐT NGHIỆP\par}
+  \vspace{1cm}
+  {\setstretch{1.15}\bfseries\large \tenDeTai\par}
+  \vspace{1.2cm}
+  {\bfseries \tenSVhoa\par}
+  {\emailSV\par}
+  \vspace{0.5cm}
+  {\bfseries Chương trình đào tạo: \ctdt\par}
+  \vfill
+  \begin{flushleft}\small
+  #1
+  \end{flushleft}
+  \vspace{1.6cm}
+  {\bfseries\small \noiThoiGian\par}
+  \end{titlepage}}
+
+\noidungbia{%
+  \begin{tabular}{@{}p{5.6cm}l@{}}
+    \textbf{Giảng viên hướng dẫn:} & \gvhd \\[22pt]
+    \textbf{Khoa:}                 & \khoa \\[22pt]
+    \textbf{Trường:}               & Công nghệ Thông tin và Truyền thông
+  \end{tabular}}
+
+\noidungbia{%
+  \begin{tabular}{@{}p{5.6cm}@{}l@{\hspace{1.2cm}}l@{}}
+    \textbf{Giảng viên hướng dẫn:} & \gvhd & \rule{3.6cm}{0.4pt} \\
+                                   &       & \footnotesize\itshape(Ký và ghi rõ họ tên) \\[22pt]
+    \textbf{Khoa:}                 & \khoa & \\[22pt]
+    \textbf{Trường:}               & \multicolumn{2}{@{}l@{}}{Công nghệ Thông tin và Truyền thông}
+  \end{tabular}}
