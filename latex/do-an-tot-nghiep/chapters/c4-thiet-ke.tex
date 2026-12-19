@@ -1028,8 +1028,161 @@ Phần mã tất định (tool, kiểm tham số, grounding, bộ chấm) có te
 \ma{Backend.run\_sql} và \ma{GraphBackend.run\_cypher} cho phép thay Athena và Neptune bằng bản giả trong test.
 
 \section{Phát hiện rủi ro}\label{sec:rui-ro}
-% Nguồn: ha-tang/REALTIME-FRAUD.md; ha-tang/STREAMING.md; etl/AML-DETECT.md; etl/AI-AGENT.md §7.3
-\todo{Gian lận thẻ realtime; AML theo kiểu hình đồ thị; sàng lọc cấm vận.}
+% Nguồn: ha-tang/REALTIME-FRAUD.md; ha-tang/STREAMING.md; etl/AML-DETECT.md (17/12); etl/AI-AGENT.md §7.3;
+% etl/TRANSFORMS.md (baseline thẻ)
+
+Hệ thống có ba luồng phát hiện rủi ro, ứng với ba loại rủi ro và ba nhịp thời gian khác nhau
+(\cref{tab:ba-luong-rui-ro}). Cả ba dùng chung lakehouse: dữ liệu vào qua cùng tầng nạp, baseline và luật đọc từ gold,
+kết quả ghi lại vào gold để đánh giá và hiển thị.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Ba luồng phát hiện rủi ro}\label{tab:ba-luong-rui-ro}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}p{3cm}X@{}}
+\toprule
+Luồng & Dữ liệu & Nhịp & Cách phát hiện \\
+\midrule
+Gian lận thẻ & Giao dịch thẻ qua Kafka & Vài giây & 3 luật trên baseline từng thẻ, chạy trong ClickHouse \\
+Rửa tiền & IBM AML, 32 triệu giao dịch liên ngân hàng & Lô (Glue) & 4 luật theo kiểu hình đồ thị, cửa sổ trượt \\
+Cấm vận & OpenSanctions, khách nội bộ & Mỗi lần dựng đồ thị & Khớp tên mờ, hàng đợi cho người duyệt \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Gian lận thẻ theo thời gian thực}
+
+\textbf{Luồng dữ liệu.} Bộ mô phỏng phát giao dịch thẻ vào topic \ma{card.authorizations} của Redpanda với nhịp 2 giao
+dịch mỗi giây. Topic có 3 phân vùng và giữ 7 ngày. Chủ thẻ gồm 919 thẻ của core banking cộng khoảng 98 nghìn chủ thẻ sinh
+ngẫu nhiên, để đạt nhịp đó mà mỗi thẻ vẫn chỉ có 0,5--3 giao dịch mỗi ngày. Kafka là điểm rẽ nhánh
+(\cref{fig:realtime}): hai nhóm consumer đọc cùng topic, mỗi nhóm giữ offset riêng.
+\begin{itemize}
+  \item \ma{kafka-sink} ghi xuống \ma{landing/} mỗi 5 phút, rồi đi tiếp lên silver và gold như mọi nguồn khác.
+  \item ClickHouse đọc liên tục bằng bảng \ma{ENGINE = Kafka} cộng materialized view. ClickHouse không phải một job cần
+  lập lịch: nó tự consume khi container chạy.
+\end{itemize}
+Redpanda bắt buộc xác thực SASL/SCRAM. ClickHouse đăng nhập bằng tài khoản riêng, chỉ được dùng nhóm consumer có tiền tố
+\ma{fingraph-rt-}. Bảng Kafka của ClickHouse không khai các cột PII (họ tên, địa chỉ, ngày sinh), nên PII không bao giờ
+vào kho nóng.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  khoi/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, fill=white},
+  mui/.style={-{Stealth[length=2mm]}, thick}]
+  \node[khoi, text width=22mm] (sim) at (0,0) {Bộ mô phỏng\\2 giao dịch/giây};
+  \node[khoi, text width=24mm, fill=nhat] (rp) at (3.2,0) {Redpanda\\\ma{card.}\\\ma{authorizations}};
+  \node[khoi, text width=26mm] (ch) at (6.9,0.9) {ClickHouse: 3 luật\\(MV, refreshable MV)};
+  \node[khoi, text width=20mm] (gf) at (10.6,0.9) {Grafana\\(5 giây)};
+  \node[khoi, text width=26mm] (lk) at (6.9,-0.9) {landing $\to$ silver\\$\to$ gold (5 phút)};
+  \node[khoi, text width=20mm, fill=nhat] (bl) at (10.6,-0.9) {\ma{gold.card\_}\\\ma{baseline}};
+  \draw[mui] (sim) -- (rp);
+  \draw[mui] (rp.east) -- node[above left, font=\tiny, pos=0.55]{\ma{fingraph-rt-*}} (ch.west);
+  \draw[mui] (rp.east) -- node[below left, font=\tiny, pos=0.55]{\ma{kafka-sink}} (lk.west);
+  \draw[mui] (ch) -- (gf);
+  \draw[mui] (lk) -- (bl);
+  \draw[mui, dashed] (bl.north west) -- node[right, font=\tiny, pos=0.5, xshift=1mm]{Parquet, mỗi giờ} (ch.south east);
+\end{tikzpicture}
+\caption{Luồng gian lận thẻ: một topic, hai đường đọc}\label{fig:realtime}
+\end{figure}
+
+\textbf{Baseline từ gold.} Job \ma{gold.card\_baseline} tính trên 90 ngày giao dịch của silver. Với từng thẻ, nó tính các
+phân vị số tiền (p50, p90, p95, p99), tỉ lệ giao dịch ban đêm và tỉ lệ giao dịch trực tuyến. Với từng nhóm merchant, nó
+tính ngưỡng dự phòng cho thẻ mới. Job ghi thêm một bản Parquet vào \ma{serving/realtime/}, và ClickHouse nạp lại mỗi
+giờ. Lần nạp lỗi thì giữ bản cũ. Dictionary trong ClickHouse đọc bảng cục bộ, không đọc thẳng S3: nếu dictionary lỗi,
+luật hỏng theo và Kafka ngừng consume.
+
+\textbf{Luật.} Ba luật được mô tả trong \cref{tab:luat-the}. Luật so với \textbf{p90} chứ không với p99 hay trung bình
+cộng $k$ lần độ lệch chuẩn. Lý do: nhãn gian lận đến trễ 20 ngày, nên baseline lẫn cả gian lận cũ. Một đợt 3--8 giao
+dịch gian lận trong khoảng 200 giao dịch của một thẻ đủ đẩy p99 và độ lệch chuẩn lên đúng mức của chính đợt đó. p90 chỉ
+bị lệch khi hơn 10\% giao dịch là gian lận. View \ma{v\_card\_risk} gộp theo thẻ: dính 2 luật khác nhau trong 2 giờ là mức
+\ma{high}, dính 3 luật là \ma{critical}.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Luật phát hiện gian lận thẻ}\label{tab:luat-the}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3cm}X>{\raggedright\arraybackslash}p{2.3cm}@{}}
+\toprule
+Luật & Bắn khi & Cài đặt, trễ \\
+\midrule
+\ma{AMOUNT\_SPIKE} & Thẻ có từ 20 giao dịch baseline: số tiền vượt $\max(2{,}5 \times \text{p90 của thẻ}, 100)$. Thẻ mới: vượt p99 của nhóm merchant & MV, $\approx$ 2 s \\
+\ma{NIGHT\_HIGH\_RISK} & 0h--4h59, nhóm merchant trực tuyến hoặc tạp hoá, số tiền vượt p90 của nhóm. Mức cao khi thẻ có dưới 5\% giao dịch đêm & MV, $\approx$ 2 s \\
+\ma{VELOCITY\_2H} & Giao dịch thứ 4 trở đi của một thẻ trong cửa sổ trượt 2 giờ & Refreshable MV mỗi phút \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+ClickHouse giữ giao dịch 14 ngày và cảnh báo 30 ngày. Mỗi cảnh báo có cột giải thích lý do, và hiệu giữa thời điểm ghi
+cảnh báo với thời điểm giao dịch là độ trễ phát hiện. Đổi luật không làm lọt giao dịch, vì có thứ tự áp cố định: gỡ
+materialized view đọc Kafka (offset vẫn giữ trong Redpanda), áp bảng, baseline, luật, view, rồi mới gắn lại view đọc
+Kafka. Dashboard Grafana ``Gian lận thẻ realtime'' làm mới mỗi 5 giây. Nó gồm luồng cảnh báo trực tiếp, thẻ nguy cơ cao,
+bản đồ merchant có cảnh báo và hiệu quả từng luật. Dashboard được khai trong git, nên sửa trên giao diện sẽ không được
+lưu.
+
+\textbf{Đánh giá ngược trên lake.} Nhãn gian lận (\ma{chargeback}) đến sau 20 ngày, còn ClickHouse chỉ giữ 14 ngày.
+Vì vậy chất lượng luật được đo bằng cách chạy lại đúng ba luật trên lịch sử silver (job \ma{gold.card\_fraud\_eval}),
+với baseline chụp lại đúng thời điểm: mỗi 7 ngày một bản, mỗi bản chỉ dùng 90 ngày trước ngày chụp. Kết quả nằm ở
+\cref{sec:dg-rui-ro}.
+
+\subsection{Rửa tiền theo kiểu hình đồ thị}
+
+Trước job \ma{gold.aml\_detect}, dữ liệu IBM AML~\cite{altman2023aml} đã có trên silver và trên đồ thị, nhưng hệ thống
+chỉ \emph{đếm nhãn có sẵn} của bộ dữ liệu, chưa tự phát hiện gì. Job này chạy 4 luật theo kiểu hình trên bảng giao dịch
+liên ngân hàng \ma{silver\_aml.transfer} (\cref{tab:luat-aml}). Mỗi luật xét một cửa sổ trượt $W$ ngày kết thúc ở ngày
+cảnh báo, và chỉ dùng dữ liệu tới ngày đó. Nhãn của IBM (\ma{label}, \ma{laundering\_attempt}) \emph{chỉ dùng để đánh
+giá}, không đi vào luật.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Luật phát hiện rửa tiền theo kiểu hình (mặc định $W = 3$ ngày)}\label{tab:luat-aml}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}X>{\raggedright\arraybackslash}p{2.6cm}@{}}
+\toprule
+Luật & Điều kiện & Kiểu hình IBM \\
+\midrule
+\ma{FAN\_OUT} & Một tài khoản chuyển cho từ 5 tài khoản khác nhau (mức cao: từ 10) & FAN-OUT \\
+\ma{FAN\_IN} & Một tài khoản nhận từ 5 tài khoản khác nhau (mức cao: từ 10) & FAN-IN \\
+\ma{CYCLE} & Tiền quay về sau 2 bước ($u \to v \to u$) hoặc 3 bước ($u \to m \to v \to u$) & CYCLE \\
+\ma{SCATTER\_GATHER} & $u$ chuyển qua từ 3 trung gian khác nhau rồi cùng dồn về $v$ (mức cao: từ 6) & SCATTER-GATHER, một phần BIPARTITE \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Ba chi tiết cài đặt quan trọng:
+\begin{itemize}
+  \item \textbf{Gộp cảnh báo.} Các ngày cảnh báo liên tiếp của cùng một khoá (tài khoản, hoặc cặp tài khoản với
+  \ma{CYCLE} và \ma{SCATTER\_GATHER}) gộp thành \emph{một} cảnh báo có khoảng ngày. Không gộp thì một đợt hoạt động 3 ngày
+  sinh ra 3 cảnh báo gần như trùng nhau.
+  \item \textbf{Loại tài khoản hub.} Tài khoản có trên 50 đối tác trong một ngày bị loại khỏi phần tìm đường 2 bước. Không
+  loại thì phép nối hai bước nổ trên 32 triệu giao dịch. \ma{FAN\_OUT} và \ma{FAN\_IN} vẫn xét hub.
+  \item \textbf{Độ phân giải là ngày.} Thứ tự các giao dịch trong cùng một ngày không được xét.
+\end{itemize}
+
+Job ghi bốn bảng gold:
+\begin{itemize}
+  \item \ma{aml\_alert}: danh sách cảnh báo (luật, mức, tài khoản, khoảng ngày, số giao dịch, kiểu hình IBM gặp trong cảnh
+  báo);
+  \item \ma{aml\_alert\_txn}: giao dịch của từng cảnh báo, cho hồ sơ điều tra;
+  \item \ma{aml\_rule\_eval\_summary}: precision, recall, F1 theo luật và mức, lưu kèm tham số;
+  \item \ma{aml\_rule\_eval\_typology}: tỉ lệ \emph{vụ} được phát hiện theo kiểu hình. Một vụ tính là phát hiện khi có ít
+  nhất một giao dịch của vụ nằm trong cảnh báo.
+\end{itemize}
+Logic đã được kiểm bằng test Spark trên đồ thị nhỏ: mỗi kiểu hình có một ca dương, và có các ca âm như quá cửa sổ, tài
+khoản hub, tự chuyển cho mình.
+
+\subsection{Sàng lọc cấm vận}
+
+Ở bước hợp nhất thực thể của đồ thị, tên khách nội bộ được khớp mờ với danh sách OpenSanctions~\cite{opensanctions2026}.
+Điểm được cộng từ các thành phần sau:
+\begin{itemize}
+  \item tên khớp chính xác sau khi bỏ dấu và sắp lại từ: 0,8;
+  \item tên gần đúng (tỉ lệ Levenshtein từ 0,85): 0,6--0,75;
+  \item trùng ngày sinh: cộng 0,15; trùng năm sinh: cộng 0,1;
+  \item cùng quốc gia: cộng 0,05.
+\end{itemize}
+Cặp từ 0,9 trở lên mới thành cạnh \ma{sameAs}. Cặp từ 0,6 đến dưới 0,9 vào hàng đợi \ma{same\_as\_review} và \emph{không}
+thành cạnh. Hệ thống không bao giờ tự kết luận một khách là đối tượng cấm vận. Chuyên viên xem hàng đợi trên ứng dụng
+hoặc qua tool \ma{sanctions\_review} của agent, và mọi kết quả đều kèm ghi chú ``ứng viên chưa duyệt''. Lần nghiệm thu
+ngày 06/12 có 19 ứng viên, độ tin cậy từ 0,61 đến 0,8, và không có cạnh nào được tạo tự động.
 
 \section{Ứng dụng}\label{sec:ung-dung}
 % Nguồn: etl/SAN-PHAM-CUOI.md; etl/KIEM-THU-APP.md
