@@ -25,7 +25,7 @@
   {\setmainfont{Times New Roman}}
   {\setmainfont{TeX Gyre Termes}}
 \setmathfont{TeX Gyre Termes Math}
-\setmonofont[Scale=MatchLowercase]{TeX Gyre Cursor}
+\setmonofont[Scale=0.88,Ligatures={NoCommon,NoRequired}]{TeX Gyre Cursor}
 
 \setlocalecaption{vietnamese}{contents}{MỤC LỤC}
 \setlocalecaption{vietnamese}{listfigure}{DANH MỤC HÌNH VẼ}
@@ -151,6 +151,17 @@
   \titleformat{\chapter}[block]{\centering\bfseries\large}{PHỤ LỤC \thechapter.}{0.5em}{\MakeUppercase}%
   \renewcommand{\chaptermark}[1]{\markboth{PHỤ LỤC \thechapter.\ \MakeUppercase{##1}}{}}%
   \addtocontents{toc}{\protect\renewcommand{\protect\cftchappresnum}{PHỤ LỤC }}}
+
+% Tên định danh trong mã (bảng, job, tham số): chữ đơn cách, viết \_ cho dấu gạch dưới (ngắt dòng được sau đó)
+\DeclareRobustCommand{\ma}[1]{{\ttfamily\def\_{\textunderscore\allowbreak}#1}}
+
+% Float: cho phép nhiều hình/bảng trên một trang, tránh trang float thưa
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.6}
+\renewcommand{\textfraction}{0.12}
+\renewcommand{\floatpagefraction}{0.75}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{4}
 
 % ---------- Ghi chú khi viết nháp ----------
 \newif\ifnhap \nhaptrue
