@@ -54,7 +54,8 @@ Mật khẩu Grafana (máy mới vẫn dùng file trên ổ dữ liệu cũ): `s
 | 6 | AWS Console: S3 → `fingraph-lakehouse-dev-439024108643` | |
 | 7 | AWS Console: Glue → Jobs; Lake Formation → Data permissions | |
 | 8 | IDE mở repo ETL: `sourcing_etl/sources/corebank/`, `README.md` (sơ đồ) | |
-| 9 | Terminal PowerShell đã chạy `assume-all.ps1` (phiên 12 giờ) | |
+| 9 | Terminal PowerShell đã chạy `assume-all.ps1` (phiên 12 giờ): dự phòng và bước P7 | |
+| 10 | AWS Console (Singapore `ap-southeast-1`): Lambda → `fingraph-dev-trigger` → tab **Test**, đã lưu sẵn 3 test event ở dưới | |
 
 Streaming bật lúc 12:30 ngày 20-12. Dashboard cần ít nhất 30 phút số liệu. Port forward tự đóng sau khoảng 20 phút không dùng: bấm thử tab 3, 4 trước giờ 5 phút.
 
@@ -131,14 +132,23 @@ Dùng nguồn **core banking** (Postgres trên máy của mình, không phụ th
 | # | Làm | Kỳ vọng | Nói |
 |---|---|---|---|
 | J1 | Tab 8: mở `sourcing_etl/sources/corebank/` một file entry, ví dụ bảng `card` | `source_type: jdbc`, secret `fingraph/src/corebank_pg`, `cdc`, `schedule` | "Một bảng = một file khai báo. Mật khẩu ở Secrets Manager, file chỉ ghi tên secret" |
-| J2 | Tab 9: chạy lệnh dưới | `"status": "STARTED"`, `"chain": true` | "Một event JSON là chạy. Lịch tự động cũng gọi đúng Lambda này" |
+| J2 | Tab 10: chọn test event `src-corebank-card` → **Test** | Khung Execution result xanh, response có `"status": "STARTED"`, `"chain": true` | "Một event JSON là chạy. Lịch tự động cũng gọi đúng Lambda này" |
 | J3 | Tab 5: mở lần chạy `src-corebank_card-…`, **Graph view** | Các ô xanh lần lượt: AcquireLease → RunGlueJobSized → RecordSuccess → EmitSucceeded. Khoảng 1 phút | "Step Functions giữ trạng thái, retry, ghi log. Glue chỉ lo xử lý" |
 | J4 | Tab 5: quay lại danh sách | Lần chạy `slv-corebank_card-…` tự xuất hiện | "Tôi không kích silver. Sự kiện xong của sourcing kích nó" |
 | J5 | Tab 6: `landing/corebank/card/ingest_date=2026-12-13/` và `landing/_manifests/corebank/card/…` | File `.ndjson.gz`; manifest liệt kê file, số dòng, mốc | "Landing là bản thô bất biến. Manifest là hợp đồng: silver chỉ đọc đúng lô đã khai, nên không trùng, không sót" |
 | J6 | Tab 7: Glue → Job runs của `fingraph-dev-slv-spark` | Lần chạy mới, thời gian, số DPU | "Một job silver dùng chung cho 40 bảng. Khác nhau chỉ ở cấu hình: khoá, kiểu lịch sử, luật chất lượng" |
 
+Test event trên Lambda (Tab 10 → **Test** → *Create new event*, lưu trước giờ demo; chọn *Private* là đủ):
+
+| Tên event | Event JSON | Dùng ở |
+|---|---|---|
+| `src-corebank-card` | `{"job_id":"src.corebank_card","chain":true}` | J2 |
+| `slv-cards-auth` | `{"job_id":"slv.cards_authorization","manifest":"<key manifest mới nhất>"}` | Mục 6.5 |
+| `watchdog` | `{}` (trên hàm `fingraph-dev-data-watchdog`) | Mục 7.1 |
+
+Nếu Console lỗi quyền hoặc mạng, dùng Tab 9 chạy lệnh tương đương:
+
 ```powershell
-# J2 (Tab 9)
 '{"job_id":"src.corebank_card","chain":true}' | Set-Content $env:TEMP\src.json -Encoding ascii
 aws lambda invoke --profile fingraph-mcp --function-name fingraph-dev-trigger --cli-binary-format raw-in-base64-out `
   --payload file://$env:TEMP/src.json $env:TEMP\src-out.json; Get-Content $env:TEMP\src-out.json
@@ -344,6 +354,11 @@ Mặc định 30 ngày, refresh 1 phút. ClickHouse đọc **thẳng file Iceber
 
 **Demo trực tiếp (tuỳ chọn, khoảng 3 phút):** đẩy một lô vào silver ngay trước khán giả.
 
+Trên giao diện: Tab 6 vào `landing/_manifests/cards/authorizations/ingest_date=<hôm nay UTC>/`, chọn file mới nhất → **Copy S3 URI**,
+bỏ phần `s3://fingraph-lakehouse-dev-439024108643/` rồi dán vào trường `manifest` của test event `slv-cards-auth` (Tab 10) → **Test**.
+
+Dự phòng ở Tab 9:
+
 ```powershell
 # Lấy manifest mới nhất của hôm nay rồi kích silver cho đúng lô đó
 $m = aws s3api list-objects-v2 --profile fingraph-mcp --bucket fingraph-lakehouse-dev-439024108643 `
@@ -390,7 +405,7 @@ Nói:
   Mỗi lượt gom thành một email; cảnh báo kéo dài nhắc lại sau 24 giờ, khi hết lỗi có thư "đã hồi phục". 08:00 sáng có thư tóm tắt ngày.
 - Chuyện thật lúc dựng máy: máy Kafka mới lên, kafka-sink lỗi `No module named boto3` (hai tiến trình cùng tạo venv). Nhật ký ghi `FAILED`, và watchdog bắt được loại lỗi này: quét thử 60 ngày, nó tìm ra cả lỗi Kafka timeout cũ ngày 18-11.
 
-Demo trực tiếp (tuỳ chọn, 30 giây):
+Demo trực tiếp (tuỳ chọn, 30 giây): Lambda → `fingraph-dev-data-watchdog` → **Test** với event `{}`. Dự phòng ở Tab 9:
 
 ```powershell
 aws lambda invoke --profile fingraph-mcp --function-name fingraph-dev-data-watchdog $env:TEMP\wd.json; Get-Content $env:TEMP\wd.json
