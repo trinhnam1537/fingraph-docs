@@ -1079,6 +1079,8 @@ Không vào được Grafana tối 12-13 vì lệnh port forward ở mục 11-09
 Lưu ý:
 - Sửa thẳng bảng cấu hình, **chưa** sửa YAML (`sourcing_etl/sources/corebank/*.yml` vẫn `enabled: false`, cron 18:00 UTC). Lần phát hành cấu hình ETL kế tiếp sẽ đưa về tắt. Muốn giữ thì sửa YAML: `enabled: true`, `expression: "cron(0 12 * * ? *)"`.
 - Tắt lại: cùng lệnh với `:t=false`, schedule-sync xoá lịch.
+- 19:00 VN (12:00Z) lịch chạy đúng: 8 `src-corebank_*` và 8 `slv-corebank_*` SUCCEEDED.
+- 15:05Z bật lại demo (portal image `21401a6`, `FINGRAPH_AI_DAILY_LIMIT=15`, streaming BẬT, Neptune starting) bằng đúng các lệnh dưới.
 - Bật lại demo: `aws ec2 start-instances --instance-ids i-0b9643d4fb6b0fcaf`, `aws neptune start-db-cluster --db-cluster-identifier fingraph-dev-graph`, `sudo /opt/fingraph/bin/streaming.sh start`.
 
 ### Cảnh báo email + backup (PR #50), dựng lại máy Kafka, chuẩn bị demo (12-20, 05:20–05:40Z), ĐÃ chạy
