@@ -1,4 +1,4 @@
-# Kịch bản demo phần data lakehouse (bản 13-12-2026)
+# Kịch bản demo phần data lakehouse (bản 20-12-2026)
 
 Phần đầu của buổi demo, khoảng 30 phút: kiến trúc, điều phối job, truy vấn, phân quyền và PII, bảo mật, streaming hai luồng,
 Grafana. Ontology, KG, AI agent và hệ gợi ý trình bày sau, theo [KICH-BAN-DEMO.md](KICH-BAN-DEMO.md) mục 4–5.
@@ -15,11 +15,34 @@ bên cạnh.
 | 4 | 5 | Phân quyền và PII: cùng câu lệnh, ba vai trò, ba kết quả |
 | 5 | 3 | Bảo mật theo từng lớp |
 | 6 | 7 | Streaming hai luồng, Redpanda Console, Grafana |
-| 7 | 2 | Vận hành và giám sát |
+| 7 | 4 | Vận hành, cảnh báo email, backup và backfill |
 
 ---
 
-## 0. Chuẩn bị (đã bật tối 13-12)
+## 0. Chuẩn bị (đã bật trưa 20-12)
+
+Trạng thái lúc 12:45 giờ VN ngày 20-12:
+
+| Thành phần | Trạng thái | Ghi chú |
+|---|---|---|
+| Máy Kafka `fingraph-dev-kafka` | **Máy mới** `i-053f8863f223f9aeb` (IP 10.0.0.68) | Spot cũ bị thu hồi; `terraform apply` dựng lại, ổ dữ liệu cũ gắn lại nên topic, offset, Postgres còn nguyên. **Luôn tra ID theo tag**, đừng chép ID cũ |
+| Streaming thẻ | **BẬT** từ 12:30 | Producer, kafka-sink (5 phút/lô), ClickHouse ingest. Sink đọc tiếp đúng offset từ 13-12 |
+| Portal | **BẬT**, UI `web`, link công khai trả 200 | |
+| Neptune | **Đang chạy** (AWS tự bật lại sau 7 ngày dừng) | Dùng được cho phần đồ thị AML; **tắt sau demo** |
+| Lịch gợi ý tuần | DISABLED | Giữ nguyên tới sau demo |
+| Watchdog cảnh báo email | **BẬT** từ 12:29 | Đã gửi email "backlog" cho silver thẻ (mục 7) |
+| Lịch ETL | 0 lịch bật | Kích trực tiếp ở mục 2.2 |
+
+Lấy ID máy Kafka và mở Grafana / Redpanda Console (mỗi lệnh một cửa sổ, mở **5–10 phút trước giờ chiếu**, tự đóng sau
+khoảng 20 phút không dùng):
+
+```powershell
+$K = aws ec2 describe-instances --profile fingraph-mcp --filters "Name=tag:Name,Values=fingraph-dev-kafka" "Name=instance-state-name,Values=running" --query "Reservations[0].Instances[0].InstanceId" --output text
+aws ssm start-session --profile fingraph-mcp --target $K --document-name AWS-StartPortForwardingSession --parameters "portNumber=3000,localPortNumber=3000"
+aws ssm start-session --profile fingraph-mcp --target $K --document-name AWS-StartPortForwardingSession --parameters "portNumber=8080,localPortNumber=8080"
+```
+
+Mật khẩu Grafana (máy mới vẫn dùng file trên ổ dữ liệu cũ): `sudo cat /data/realtime-secrets/grafana_admin_password` qua SSM.
 
 | Tab | Mở gì | Trạng thái |
 |---|---|---|
@@ -33,7 +56,7 @@ bên cạnh.
 | H | IDE mở repo ETL: `sourcing_etl/sources/corebank/`, `README.md` (sơ đồ) | |
 | T | Terminal PowerShell đã chạy `assume-all.ps1` (phiên 12 giờ) | |
 
-Streaming bật lúc 20:57: khoảng 270 giao dịch/phút. Port forward tự đóng sau khoảng 20 phút không dùng: bấm thử tab C, D trước giờ 5 phút.
+Streaming bật lúc 12:30 ngày 20-12. Dashboard cần ít nhất 30 phút số liệu. Port forward tự đóng sau khoảng 20 phút không dùng: bấm thử tab C, D trước giờ 5 phút.
 
 ---
 
@@ -315,7 +338,7 @@ Mặc định 30 ngày, refresh 1 phút. ClickHouse đọc **thẳng file Iceber
 | Lô landing cuối | 228 giây trước | kafka-sink ghi lô mỗi 5 phút |
 | Landing | 1.091 lô, 785.975 tin | Mọi tin qua Kafka đều có bản thô trong lake |
 | Silver ghi lần cuối / Dòng trong silver | 03-12; 733.744 dòng | |
-| **Chưa vào silver** | 52.231 tin | Bước landing → silver cho thẻ **đang tắt có chủ đích**: bật 24/7 thì Glue chạy 288 lần/ngày, khoảng 8,6 USD/ngày. Chạy theo lô khi cần |
+| **Chưa vào silver** | 52.231 tin (đo 13-12; hôm nay nhiều hơn) | Bước landing → silver cho thẻ **đang tắt có chủ đích**: bật 24/7 thì Glue chạy 288 lần/ngày, khoảng 8,6 USD/ngày. Chạy bù theo lô bằng `scripts/backfill.py` (mục 7.2). Watchdog đã email báo tồn đọng này |
 | Đối soát theo giờ: Kafka và silver | Hai đường trùng nhau ở các giờ đã xử lý | "Không tin lake đủ, mà đo: đếm `trans_num` khác nhau ở hai bên theo từng giờ" |
 | Silver: giao dịch theo giờ và bản trùng | `ban_trung` | Kafka giao ít nhất một lần, nên có thể trùng; silver khử trùng theo khoá |
 
@@ -324,7 +347,7 @@ Mặc định 30 ngày, refresh 1 phút. ClickHouse đọc **thẳng file Iceber
 ```powershell
 # Lấy manifest mới nhất của hôm nay rồi kích silver cho đúng lô đó
 $m = aws s3api list-objects-v2 --profile fingraph-mcp --bucket fingraph-lakehouse-dev-439024108643 `
-  --prefix landing/_manifests/cards/authorizations/ingest_date=2026-12-13/ --query "Contents[-1].Key" --output text
+  --prefix "landing/_manifests/cards/authorizations/ingest_date=$((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd'))/" --query "Contents[-1].Key" --output text
 "{`"job_id`":`"slv.cards_authorization`",`"manifest`":`"$m`"}" | Set-Content $env:TEMP\slv.json -Encoding ascii
 aws lambda invoke --profile fingraph-mcp --function-name fingraph-dev-trigger --cli-binary-format raw-in-base64-out `
   --payload file://$env:TEMP/slv.json $env:TEMP\slv-out.json; Get-Content $env:TEMP\slv-out.json
@@ -341,17 +364,61 @@ lại không chạy trùng.
 
 ---
 
-## 7. Vận hành và giám sát (2 phút)
+## 7. Vận hành, cảnh báo, backup, backfill (4 phút)
+
+### 7.1 Giám sát và cảnh báo email (2 phút)
 
 | Phương án | Chiếu |
 |---|---|
 | A. Portal A → **Vận hành hệ thống** (chỉ hiện với tài khoản nhóm `data-platform`) | Tình trạng máy, job 24 giờ, thời gian và chi phí từng job (bảng `ops.job_run`, `ops.cost_daily`, `ops.spark_usage`, `ops.table_health`), chi phí so với ngân sách |
-| B. Không có quyền / trang lỗi | Glue → Job runs của `ops-spark` (05:30 hằng ngày) + Grafana dashboard Lake |
+| B. **Hộp thư Gmail**: thư `[FinGraph dev] 1 canh bao: slv.cards_authorization` gửi lúc 12:29 | Cảnh báo **backlog**: manifest landing chưa vào silver, kèm dòng "Xử lý" chỉ lệnh chạy bù |
+| C. Không có quyền / trang lỗi | Glue → Job runs của `ops-spark` + Grafana dashboard Lake |
 
-Nói thêm:
-- Job Glue lỗi → EventBridge → SNS `fingraph-dev-alerts` gửi email.
-- Bảo trì Iceberg hằng tuần (gộp file nhỏ, xoá snapshot cũ): repo ETL `docs/iceberg-maintenance.md`.
-- Chi phí thật lấy từ Cost Explorer: repo hạ tầng `scripts/cost_report.py`.
+Nói:
+- Bốn nguồn cảnh báo cùng đổ về một SNS `fingraph-dev-alerts`, rồi gửi email:
+  - Glue job lỗi.
+  - Step Functions lỗi.
+  - Sự kiện kích job bị rơi (Lambda on_failure).
+  - **Watchdog dữ liệu**, 15 phút/lần.
+- Watchdog đọc nhật ký job nên thấy cả những lỗi **không nằm ở Glue**:
+  - kafka-sink chạy trên EC2 bị lỗi;
+  - job treo;
+  - dữ liệu quá hạn tươi;
+  - producer chết;
+  - **silver tồn đọng manifest**.
+
+  Mỗi lượt gom thành một email; cảnh báo kéo dài nhắc lại sau 24 giờ, khi hết lỗi có thư "đã hồi phục". 08:00 sáng có thư tóm tắt ngày.
+- Chuyện thật lúc dựng máy: máy Kafka mới lên, kafka-sink lỗi `No module named boto3` (hai tiến trình cùng tạo venv). Nhật ký ghi `FAILED`, và watchdog bắt được loại lỗi này: quét thử 60 ngày, nó tìm ra cả lỗi Kafka timeout cũ ngày 18-11.
+
+Demo trực tiếp (tuỳ chọn, 30 giây):
+
+```powershell
+aws lambda invoke --profile fingraph-mcp --function-name fingraph-dev-data-watchdog $env:TEMP\wd.json; Get-Content $env:TEMP\wd.json
+# {"jobs": 73, "findings": ..., "errors": []}
+```
+
+### 7.2 Backup và backfill (2 phút)
+
+Nói (chi tiết: `ha-tang/BACKUP-BACKFILL.md`):
+- **Review backup ngày 19-12 thấy ba lỗ, đã vá:**
+  - Landing từng tự xoá sau 30 ngày → giờ chuyển Glacier IR, giữ 400 ngày.
+  - Bucket không có versioning → bật, bản cũ giữ 14 ngày.
+  - Bảng checkpoint không có PITR, ổ Postgres nguồn không có snapshot → bật PITR, snapshot ổ hằng ngày.
+- **Snapshot Iceberg không phải backup**: nó không chống xoá nhầm S3 hay `DROP TABLE PURGE`. Versioning S3 che phần đó.
+- **Backfill**: landing là nguồn để phát lại. Silver phát lại theo **đúng thứ tự** manifest. Dữ liệu đến muộn làm SCD2 từ chối, nên phải dựng lại từ ngày đó (`--rebuild`). Gold, pretrain và onto chỉ cần chạy lại vì mỗi lần đều dựng lại toàn bộ.
+
+Demo trực tiếp (chỉ đọc, 30 giây, từ repo ETL):
+
+```powershell
+python scripts\backfill.py plan --entry cards_authorization --from 2026-12-01 --by-day --profile fg-de-mcp
+```
+
+Chỉ vào ba dòng:
+- "N/M manifest se chay".
+- "so lan Glue silver": gộp theo ngày, 43 lần còn 14.
+- "gop theo ngay": ngày đã có manifest vào silver thì **không gộp**, vì gộp sẽ ghi trùng.
+
+**Không** chạy `run` trên màn chiếu: tốn Glue và mất nhiều phút.
 
 ---
 
@@ -369,6 +436,9 @@ Nói thêm:
 | Precision/recall đo sao khi nhãn đến trễ 20 ngày? | Không đo trên ClickHouse (chỉ giữ 14 ngày). Chạy lại đúng 3 rule trên lịch sử silver với baseline đúng thời điểm, so với chargeback |
 | Postgres mở ra Internet? | Mục 5: đánh đổi chi phí, có giảm thiểu, môi trường thật sẽ đóng |
 | Quản trị hạ tầng có đọc được dữ liệu khách không? | Không: `lf-check.py` kiểm đúng trường hợp này |
+| Dữ liệu đến muộn xử lý sao? | Lấy nguồn có lookback chồng lấn + khử trùng theo key. SCD2 **từ chối** lô cũ hơn lịch sử đã có (không viết lại lịch sử ngầm), rồi backfill `--rebuild` từ ngày đó theo thứ tự. Gold dựng lại toàn bộ nên tự nhận |
+| Nguồn đổi schema thì sao? | Landing không áp schema nên không gãy. Silver tự `ADD COLUMNS` khi entry thêm cột, lệch kiểu thì dừng; `try_cast` + ngưỡng lỗi ép kiểu chặn kiểu đổi ngầm. Chưa làm: so cột manifest để cảnh báo cột lạ |
+| Hỏng thì mất bao nhiêu dữ liệu? | Ghi sai qua Iceberg: 0, rollback snapshot. Xoá nhầm S3: 0 nếu phát hiện trong 14 ngày. Mất ổ máy nguồn: tối đa 24 giờ. Mất region: chưa che (ngoài phạm vi dev) |
 
 ---
 
@@ -376,4 +446,7 @@ Nói thêm:
 
 Chuyển sang ontology, KG, AI agent và hệ gợi ý: [KICH-BAN-DEMO.md](KICH-BAN-DEMO.md) mục 4 (gợi ý) và 5 (trợ lý AI).
 
-Tắt sau demo: `streaming.sh stop` trên máy Kafka; Neptune đang tắt.
+Tắt sau demo:
+- Streaming: `streaming.sh stop` trên máy Kafka.
+- Neptune: `.\scripts\neptune-session.ps1 stop -Profile fingraph-mcp`. **Đang chạy từ khi AWS tự bật lại.**
+- Portal: `.\scripts\portal.ps1 stop -Profile fingraph-mcp`.
