@@ -25,9 +25,9 @@ Trạng thái lúc 12:45 giờ VN ngày 20-12:
 
 | Thành phần | Trạng thái | Ghi chú |
 |---|---|---|
-| Máy Kafka `fingraph-dev-kafka` | **Máy mới** `i-053f8863f223f9aeb` (IP 10.0.0.68) | Spot cũ bị thu hồi; `terraform apply` dựng lại, ổ dữ liệu cũ gắn lại nên topic, offset, Postgres còn nguyên. **Luôn tra ID theo tag**, đừng chép ID cũ |
-| Streaming thẻ | **BẬT** từ 12:30 | Producer, kafka-sink (5 phút/lô), ClickHouse ingest. Sink đọc tiếp đúng offset từ 13-12 |
-| Portal | **BẬT**, UI `web`, link công khai trả 200 | |
+| Máy Kafka `fingraph-dev-kafka` | **Máy mới** `i-0360865a1f204d29f` (dựng lại 2 lần trong ngày 20-12, lần cuối 05:44Z) | Spot cũ bị thu hồi; `terraform apply` dựng lại, ổ dữ liệu cũ gắn lại nên topic, offset, Postgres còn nguyên. **Luôn tra ID theo tag**, đừng chép ID cũ |
+| Streaming thẻ | **BẬT** từ 12:46 (tự bật lại trên máy mới) | Producer, kafka-sink (5 phút/lô), ClickHouse ingest. Sink đọc tiếp đúng offset từ 13-12 |
+| Portal | **BẬT**, UI `web`, bản `21401a6`, link công khai trả 200 | Hạn mức trợ lý AI **15 câu/tài khoản/ngày** (giữ chi phí demo agent dưới ~5 USD) |
 | Neptune | **Đang chạy** (AWS tự bật lại sau 7 ngày dừng) | Dùng được cho phần đồ thị AML; **tắt sau demo** |
 | Lịch gợi ý tuần | DISABLED | Giữ nguyên tới sau demo |
 | Watchdog cảnh báo email | **BẬT** từ 12:29 | Đã gửi email "backlog" cho silver thẻ (mục 7) |

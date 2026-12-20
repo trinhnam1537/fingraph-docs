@@ -1121,6 +1121,24 @@ Kết quả lần 1: 29 resource xong, lỗi ở `aws_lambda_function.watchdog`:
 2. Đặt `recsys_weekly_enabled` theo ý muốn rồi apply đầy đủ (kiểm kỹ diff portal/Reco API).
 3. Tắt Neptune, streaming và portal.
 
+### Auto-apply của CI dựng lại máy Kafka và bật lại lịch gợi ý (12-20, 05:42Z), ĐÃ xử lý
+
+- **Diễn biến:** merge PR #51 lúc 05:42Z kích workflow **Terraform Apply** trên main (role `fingraph-github-actions/gha-apply`). Workflow này apply **toàn bộ** `dev`, không chọn lọc. Kết quả `2 added, 15 changed, 2 destroyed`:
+  - `user_data` máy Kafka đổi (bản sửa `flock` của `etl_venv`), nên máy `i-053f8863f223f9aeb` bị terminate và tạo máy mới `i-0360865a1f204d29f`. Ổ dữ liệu được gắn lại; cờ streaming `BAT` nên máy mới tự bật streaming. Venv lần này tạo đúng (có `.ready`), sink `SUCCESS`.
+  - `recsys_train.aws_scheduler_schedule.weekly` → **ENABLED**, vì tfvars main vẫn để `true`. Hôm nay là Chủ nhật, lịch sẽ chạy 22:00.
+  - Các thay đổi còn lại: IAM persona DE, task recsys, Glue `src-*` (IP broker), watchdog, 8 object realtime, alarm Kafka.
+  - Không đổi: auth portal, CloudFront function, Lambda Reco API. Trên CI những resource này không lệch.
+- **Xử lý:**
+  - `scripts/mlops.ps1 schedule off` (bản của PR #47) lúc khoảng 06:50Z → `DISABLED`.
+  - Port forward Grafana/Redpanda mở lại theo ID máy mới.
+- **Bài học:**
+  - **Merge vào main hạ tầng = apply toàn bộ `dev`.** Trước khi merge PR có đổi `user_data` hoặc tfvars, phải đọc plan đầy đủ của main.
+  - Phải merge PR #47 (`recsys_weekly_enabled = false`) **trước** mọi PR hạ tầng khác cho tới sau demo; nếu không, lịch lại bật.
+- **Hạn mức trợ lý AI cho demo:** trên máy portal, thêm `-e FINGRAPH_AI_DAILY_LIMIT="${AI_DAILY_LIMIT:-30}"` vào `/opt/portal/portal-deploy.sh` và `AI_DAILY_LIMIT=15` vào `portal.env`, rồi chạy lại deploy.
+  - Kết quả: 15 câu/tài khoản/ngày, 2 tài khoản là tối đa 30 câu, khoảng 0,08–0,15 USD/câu, tức dưới 5 USD.
+  - Sửa tay trên máy, **chưa có trong Terraform**: máy portal dựng lại thì về mặc định 30.
+  - Portal Streamlit trên laptop (cổng 8503) chạy với cùng biến `FINGRAPH_AI_DAILY_LIMIT=15`.
+
 ### Đo độ trễ streaming bằng thời điểm Kafka (12-12), CHỜ apply sau demo
 
 `event_ts` trong ClickHouse là đồng hồ simulator (có thể chạy nhanh hơn giờ thật), nên không đo được độ trễ. Thêm cột
