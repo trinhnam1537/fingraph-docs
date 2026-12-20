@@ -13,7 +13,7 @@ Mở tài liệu này ra là biết ngay: đang ở đâu, làm gì tiếp, và 
 | Role Terraform dùng | `TerraformAdmin` (AdministratorAccess) |
 | Repo GitHub | `trinhnam1537/lakehouse_ontology_project` |
 | IP public hiện tại | `118.70.42.56` — **IP động; đã đổi 1 lần hôm 09-26** |
-| Cập nhật lần cuối | 2026-12-13 (tắt lịch gợi ý tuần, deploy lại app trước demo); 2026-12-12 (tắt lịch gợi ý tuần tới sau demo, khôi phục mục app nhân viên mới); 12-10 (portal nhân viên bản `8ae7f37`); 12-07 (Reco API hardening + fallback, bảo trì Iceberg chạy thật 4 tầng và lịch hằng tuần, LF khách reco_fallback, gỡ tfstate bootstrap khỏi git) |
+| Cập nhật lần cuối | 2026-12-20 (cảnh báo email + backup PR #50 apply có chọn lọc, dựng lại máy Kafka, sửa venv sink, bật demo); 2026-12-13 (tắt lịch gợi ý tuần, deploy lại app trước demo); 2026-12-12 (tắt lịch gợi ý tuần tới sau demo, khôi phục mục app nhân viên mới); 12-10 (portal nhân viên bản `8ae7f37`); 12-07 (Reco API hardening + fallback, bảo trì Iceberg chạy thật 4 tầng và lịch hằng tuần, LF khách reco_fallback, gỡ tfstate bootstrap khỏi git) |
 
 ---
 
@@ -1065,6 +1065,61 @@ Không vào được Grafana tối 12-13 vì lệnh port forward ở mục 11-09
 
 **Hạn:** chạy lại `neptune-session.ps1 stop` trước 18-12; bật streaming trước 20-12 (retention topic 7 ngày).
 **Khởi động lại:** [RUNBOOK-KHOI-DONG.md](RUNBOOK-KHOI-DONG.md).
+
+### Cảnh báo email + backup (PR #50), dựng lại máy Kafka, chuẩn bị demo (12-20, 05:20–05:40Z), ĐÃ chạy
+
+Ba việc làm cùng lúc: PR hạ tầng #50 (watchdog dữ liệu, cảnh báo Step Functions, on_failure của trigger, versioning S3,
+landing Glacier IR, PITR, snapshot EBS), PR ETL #53 (`scripts/backfill.py`, khối `alert:`), và chuẩn bị demo.
+Chi tiết: [CANH-BAO.md](CANH-BAO.md), [BACKUP-BACKFILL.md](BACKUP-BACKFILL.md).
+
+**Apply có chọn lọc (`-target`), không apply toàn bộ.** Plan đầy đủ của `dev` trên main có thêm các thay đổi lệch,
+**không được apply trước demo**:
+
+| Thay đổi lệch | Vì sao không apply |
+|---|---|
+| `recsys_train.aws_scheduler_schedule.weekly` DISABLED → ENABLED | tfvars để `recsys_weekly_enabled = true`, còn lịch tắt bằng tay ngày 12-13. **Đổi tfvars thành `false` trước lần apply đầy đủ kế tiếp**, nếu không lịch bật lại |
+| `portal.aws_ssm_parameter.auth`, `portal.aws_cloudfront_function.oidc` | Có thể làm hỏng đăng nhập Cognito ngay trước demo |
+| `recsys_api.aws_lambda_function.api` (`source_code_hash`) | Có thể ghi đè code Reco API đang chạy |
+| `neptune[0].aws_lambda_function.ops`, IAM persona / task / glue | Không liên quan, để lần apply sau demo |
+
+Lệnh (từ worktree `wt-infra-alerting`, nhánh `fix/dlm-description` = main + 3 bản sửa, `envs/dev`, profile `fingraph-mcp`):
+
+```powershell
+terraform plan -out alert.tfplan `
+  -target module.ops -target module.orchestrator.aws_iam_role_policy.trigger_on_failure `
+  -target module.orchestrator.aws_lambda_function_event_invoke_config.trigger `
+  -target module.lakehouse.aws_s3_bucket_versioning.lakehouse -target module.lakehouse.aws_s3_bucket_lifecycle_configuration.lakehouse `
+  -target module.silver.aws_dynamodb_table.job_log -target module.sourcing.aws_dynamodb_table.job_log `
+  -target module.kafka.aws_dlm_lifecycle_policy.data -target module.kafka.aws_instance.kafka `
+  -target module.kafka.aws_volume_attachment.data -target module.kafka.aws_s3_object.realtime `
+  -target module.sourcing.aws_glue_job.spark
+terraform apply alert.tfplan
+```
+
+Kết quả lần 1: 29 resource xong, lỗi ở `aws_lambda_function.watchdog`: `ReservedConcurrentExecutions ... below its minimum value of [10]`.
+- Nguyên nhân: tài khoản chỉ có hạn mức 10 lần chạy đồng thời cho Lambda.
+- Sửa: bỏ `reserved_concurrent_executions` (PR #51).
+- Lần 2: `5 added, 0 changed, 1 destroyed`. Lambda bị đánh dấu tainted nên được thay.
+
+| Việc | Kết quả |
+|---|---|
+| Máy Kafka | **Spot cũ `i-02b000b3ba4fd8013` đã bị thu hồi và terminate** (runbook 12-13 ghi "vẫn chạy"). Apply dựng máy mới `i-053f8863f223f9aeb` (10.0.0.68), gắn lại ổ `vol-0614bbf05b095af9e`: topic, offset, Postgres còn nguyên. Glue `src-*` nhận IP broker mới |
+| Watchdog | `aws lambda invoke --function-name fingraph-dev-data-watchdog`: 73 job, 1 phát hiện (backlog `slv.cards_authorization`); SNS ghi nhận đã gửi email |
+| Backup | Versioning `Enabled`; lifecycle `archive-landing`, `expire-noncurrent`, `clean-delete-markers`; PITR `src-job-log`, `slv-job-log`; DLM `policy-0d438dcf6ebf5b09f` (18:00 UTC, giữ 7) |
+| Streaming | `streaming.sh start` lúc 05:30Z. Sink lượt đầu **FAILED** `No module named 'boto3'` (xem dưới), sửa xong thì `SUCCESS doc=144`, đọc tiếp đúng offset từ 12-13 |
+| Portal | `portal.ps1 start` → running, UI `web`, link CloudFront 200 |
+| Neptune | Đang `available`: AWS tự bật lại sau 7 ngày dừng. Để chạy cho demo, **tắt sau demo** |
+| Lịch gợi ý tuần | Vẫn `DISABLED` (không nằm trong target) |
+
+**Sự cố venv trên máy mới.**
+- Nguyên nhân: `fingraph-cards-stream` và `fingraph-kafka-sink` cùng gọi `etl_venv` khi máy vừa lên. Một bên tạo dở `/opt/fingraph/edge-venv` (thiếu pip), bên kia thấy `bin/python` đã có nên bỏ qua, và venv thiếu gói mãi.
+- Sửa tay qua SSM: dừng cả hai service, `rm -rf /opt/fingraph/edge-venv`, tạo lại venv và cài đủ gói, rồi bật lại.
+- Sửa gốc trong PR #51: `etl_venv` thêm `flock` và file `.ready`. **Chưa apply**, vì đổi `user_data` sẽ dựng lại máy Kafka; apply sau demo.
+
+**Sau demo:**
+1. Merge PR #51.
+2. Đặt `recsys_weekly_enabled` theo ý muốn rồi apply đầy đủ (kiểm kỹ diff portal/Reco API).
+3. Tắt Neptune, streaming và portal.
 
 ### Đo độ trễ streaming bằng thời điểm Kafka (12-12), CHỜ apply sau demo
 
