@@ -46,17 +46,17 @@ Mật khẩu Grafana (máy mới vẫn dùng file trên ổ dữ liệu cũ): `s
 
 | Tab | Mở gì | Trạng thái |
 |---|---|---|
-| A | Portal trên máy chủ: `https://d2il2y4c8nvtmr.cloudfront.net` (đăng nhập Cognito) | Chạy |
-| B | Portal trên máy, đủ 3 vai trò: `http://localhost:8503` | Chạy |
-| C | Grafana `http://localhost:3000`, user `admin` (mật khẩu lấy trước, không mở trên màn chiếu) | Port forward qua SSM |
-| D | Redpanda Console `http://localhost:8080` | Port forward qua SSM |
-| E | AWS Console: Step Functions → `fingraph-dev-job-runner` | |
-| F | AWS Console: S3 → `fingraph-lakehouse-dev-439024108643` | |
-| G | AWS Console: Glue → Jobs; Lake Formation → Data permissions | |
-| H | IDE mở repo ETL: `sourcing_etl/sources/corebank/`, `README.md` (sơ đồ) | |
-| T | Terminal PowerShell đã chạy `assume-all.ps1` (phiên 12 giờ) | |
+| 1 | Portal trên máy chủ: `https://d2il2y4c8nvtmr.cloudfront.net` (đăng nhập Cognito) | Chạy |
+| 2 | Portal trên máy, đủ 3 vai trò: `http://localhost:8503` | Chạy |
+| 3 | Grafana `http://localhost:3000`, user `admin` (mật khẩu lấy trước, không mở trên màn chiếu) | Port forward qua SSM |
+| 4 | Redpanda Console `http://localhost:8080` | Port forward qua SSM |
+| 5 | AWS Console: Step Functions → `fingraph-dev-job-runner` | |
+| 6 | AWS Console: S3 → `fingraph-lakehouse-dev-439024108643` | |
+| 7 | AWS Console: Glue → Jobs; Lake Formation → Data permissions | |
+| 8 | IDE mở repo ETL: `sourcing_etl/sources/corebank/`, `README.md` (sơ đồ) | |
+| 9 | Terminal PowerShell đã chạy `assume-all.ps1` (phiên 12 giờ) | |
 
-Streaming bật lúc 12:30 ngày 20-12. Dashboard cần ít nhất 30 phút số liệu. Port forward tự đóng sau khoảng 20 phút không dùng: bấm thử tab C, D trước giờ 5 phút.
+Streaming bật lúc 12:30 ngày 20-12. Dashboard cần ít nhất 30 phút số liệu. Port forward tự đóng sau khoảng 20 phút không dùng: bấm thử tab 3, 4 trước giờ 5 phút.
 
 ---
 
@@ -130,15 +130,15 @@ Dùng nguồn **core banking** (Postgres trên máy của mình, không phụ th
 
 | # | Làm | Kỳ vọng | Nói |
 |---|---|---|---|
-| J1 | Tab H: mở `sourcing_etl/sources/corebank/` một file entry, ví dụ bảng `card` | `source_type: jdbc`, secret `fingraph/src/corebank_pg`, `cdc`, `schedule` | "Một bảng = một file khai báo. Mật khẩu ở Secrets Manager, file chỉ ghi tên secret" |
-| J2 | Tab T: chạy lệnh dưới | `"status": "STARTED"`, `"chain": true` | "Một event JSON là chạy. Lịch tự động cũng gọi đúng Lambda này" |
-| J3 | Tab E: mở lần chạy `src-corebank_card-…`, **Graph view** | Các ô xanh lần lượt: AcquireLease → RunGlueJobSized → RecordSuccess → EmitSucceeded. Khoảng 1 phút | "Step Functions giữ trạng thái, retry, ghi log. Glue chỉ lo xử lý" |
-| J4 | Tab E: quay lại danh sách | Lần chạy `slv-corebank_card-…` tự xuất hiện | "Tôi không kích silver. Sự kiện xong của sourcing kích nó" |
-| J5 | Tab F: `landing/corebank/card/ingest_date=2026-12-13/` và `landing/_manifests/corebank/card/…` | File `.ndjson.gz`; manifest liệt kê file, số dòng, mốc | "Landing là bản thô bất biến. Manifest là hợp đồng: silver chỉ đọc đúng lô đã khai, nên không trùng, không sót" |
-| J6 | Tab G: Glue → Job runs của `fingraph-dev-slv-spark` | Lần chạy mới, thời gian, số DPU | "Một job silver dùng chung cho 40 bảng. Khác nhau chỉ ở cấu hình: khoá, kiểu lịch sử, luật chất lượng" |
+| J1 | Tab 8: mở `sourcing_etl/sources/corebank/` một file entry, ví dụ bảng `card` | `source_type: jdbc`, secret `fingraph/src/corebank_pg`, `cdc`, `schedule` | "Một bảng = một file khai báo. Mật khẩu ở Secrets Manager, file chỉ ghi tên secret" |
+| J2 | Tab 9: chạy lệnh dưới | `"status": "STARTED"`, `"chain": true` | "Một event JSON là chạy. Lịch tự động cũng gọi đúng Lambda này" |
+| J3 | Tab 5: mở lần chạy `src-corebank_card-…`, **Graph view** | Các ô xanh lần lượt: AcquireLease → RunGlueJobSized → RecordSuccess → EmitSucceeded. Khoảng 1 phút | "Step Functions giữ trạng thái, retry, ghi log. Glue chỉ lo xử lý" |
+| J4 | Tab 5: quay lại danh sách | Lần chạy `slv-corebank_card-…` tự xuất hiện | "Tôi không kích silver. Sự kiện xong của sourcing kích nó" |
+| J5 | Tab 6: `landing/corebank/card/ingest_date=2026-12-13/` và `landing/_manifests/corebank/card/…` | File `.ndjson.gz`; manifest liệt kê file, số dòng, mốc | "Landing là bản thô bất biến. Manifest là hợp đồng: silver chỉ đọc đúng lô đã khai, nên không trùng, không sót" |
+| J6 | Tab 7: Glue → Job runs của `fingraph-dev-slv-spark` | Lần chạy mới, thời gian, số DPU | "Một job silver dùng chung cho 40 bảng. Khác nhau chỉ ở cấu hình: khoá, kiểu lịch sử, luật chất lượng" |
 
 ```powershell
-# J2 (Tab T)
+# J2 (Tab 9)
 '{"job_id":"src.corebank_card","chain":true}' | Set-Content $env:TEMP\src.json -Encoding ascii
 aws lambda invoke --profile fingraph-mcp --function-name fingraph-dev-trigger --cli-binary-format raw-in-base64-out `
   --payload file://$env:TEMP/src.json $env:TEMP\src-out.json; Get-Content $env:TEMP\src-out.json
@@ -146,7 +146,7 @@ aws lambda invoke --profile fingraph-mcp --function-name fingraph-dev-trigger --
 
 **Chạy thử J2 một lần trước giờ demo.** Kích hai lần liên tiếp thì lần sau báo khoá (đúng thiết kế, có thể dùng để minh hoạ lease).
 
-**Dự phòng:** chiếu lịch sử 11-12 trong tab E (`src-corebank_client-38359762…` 14:36, `slv-corebank_client-4b568235…` 14:37).
+**Dự phòng:** chiếu lịch sử 11-12 trong tab 5 (`src-corebank_client-38359762…` 14:36, `slv-corebank_client-4b568235…` 14:37).
 
 ### 2.3 Lịch chạy (nói)
 
@@ -159,7 +159,7 @@ aws lambda invoke --profile fingraph-mcp --function-name fingraph-dev-trigger --
 
 ## 3. Lưu trữ và truy vấn (4 phút)
 
-Portal B (`localhost:8503`), vai trò **Data engineer**, trang **Truy vấn SQL**.
+Portal tab 2 (`localhost:8503`), vai trò **Data engineer**, trang **Truy vấn SQL**.
 
 | # | SQL | Kỳ vọng (đo 13-12) | Nói |
 |---|---|---|---|
@@ -212,7 +212,7 @@ Bảng mới trong database có PII phải được khai mới đọc được: 
 
 ### 4.2 Demo: cùng câu lệnh, ba vai trò
 
-Portal B, trang Truy vấn SQL. Đổi vai trò ở thanh bên.
+Portal tab 2, trang Truy vấn SQL. Đổi vai trò ở thanh bên.
 
 | # | Vai trò | SQL | Kỳ vọng (đo 13-12) | Nói |
 |---|---|---|---|---|
@@ -222,7 +222,7 @@ Portal B, trang Truy vấn SQL. Đổi vai trò ở thanh bên.
 | P4 | Chuyên viên phân tích | `SELECT * FROM track_a_gold.corebank_customer_card LIMIT 2` | `Bohumila J.`, `Boleslav Č.`: tên đã rút gọn ngay trong pipeline | "Nhân viên vẫn nhận ra khách để tư vấn, nhưng không ai đọc được họ tên đầy đủ từ bảng này" |
 | P5 | Khách hàng (client 2) | `SELECT client_id, count(*) FROM track_a_gold.reco_topk GROUP BY 1` | Đúng **một** dòng: `client_id = 2` | "Câu lệnh không có `WHERE`, nhưng khách chỉ thấy dòng của mình: lọc dòng ở Lake Formation" |
 | P6 | Khách hàng (client 2) | `SELECT count(*) FROM silver_corebank.client` | `Insufficient Lake Formation permission(s): Required Describe on silver_corebank` | "Khách không thấy cả sự tồn tại của database khác" |
-| P7 | Tab T | `..\portal-venv\Scripts\python.exe ..\Hai_nam_graduation_project\scripts\lf-check.py` | `17/17 dat` | "Kiểm tự động 17 trường hợp, gồm cả: quản trị hạ tầng không đọc được dữ liệu khách" |
+| P7 | Tab 9 | `..\portal-venv\Scripts\python.exe ..\Hai_nam_graduation_project\scripts\lf-check.py` | `17/17 dat` | "Kiểm tự động 17 trường hợp, gồm cả: quản trị hạ tầng không đọc được dữ liệu khách" |
 
 P7 chỉ có giá trị khi phiên TerraformAdmin còn hạn. Hết hạn thì script vẫn báo đạt, vì không phân biệt được "thiếu credential" với
 "bị từ chối".
@@ -244,8 +244,8 @@ P7 chỉ có giá trị khi phiên TerraformAdmin còn hạn. Hết hạn thì s
 | Lớp | Đã làm | Kiểm ở đâu |
 |---|---|---|
 | Danh tính | Người dùng IAM chỉ có khoá dài hạn để **assume role kèm MFA**; mỗi role cần mã MFA riêng, phiên tối đa 12 giờ. Không ai làm việc trực tiếp bằng khoá dài hạn | `docs/iam/assume-all.ps1` repo hạ tầng |
-| Nhân viên | Portal công khai qua **Cognito**: nhóm `staff` (RM, marketing, AML, phân tích) và `data-platform` (thêm trang Vận hành). Mỗi lần đăng nhập ghi nhật ký | Tab A |
-| Mạng | Portal: Security Group cổng 8501 **chỉ nhận từ CloudFront** (VPC origin). Grafana, ClickHouse, Admin API Redpanda chỉ nghe localhost: vào bằng **SSM port forward**, không có SSH, không mở cổng | Tab C, D đang dùng đúng cách này |
+| Nhân viên | Portal công khai qua **Cognito**: nhóm `staff` (RM, marketing, AML, phân tích) và `data-platform` (thêm trang Vận hành). Mỗi lần đăng nhập ghi nhật ký | Tab 1 |
+| Mạng | Portal: Security Group cổng 8501 **chỉ nhận từ CloudFront** (VPC origin). Grafana, ClickHouse, Admin API Redpanda chỉ nghe localhost: vào bằng **SSM port forward**, không có SSH, không mở cổng | Tab 3, 4 đang dùng đúng cách này |
 | Kafka | SASL/SCRAM-SHA-512, mỗi thành phần một user, ACL theo topic và tiền tố consumer group. Producer thẻ ghi sang topic AML bị chặn | `docs/STREAMING.md` mục 4 |
 | Bí mật | Mật khẩu nguồn ở **Secrets Manager** (4 secret); mật khẩu Kafka sinh trên máy, nằm trên EBS. Không có trong repo, Terraform state hay S3 | |
 | Mã hoá, S3 | SSE AES-256, chặn public access trên bucket lake và bucket kết quả Athena | |
@@ -281,7 +281,7 @@ simulators.cards.stream ─SASL─► Redpanda topic card.authorizations (3 part
 kia. Luồng nóng để phát hiện tức thời, luồng lake để lưu đầy đủ và phân tích. Hai luồng nối với nhau: gold tính baseline hành vi từng thẻ,
 ClickHouse dùng baseline đó làm ngưỡng rule."
 
-### 6.2 Redpanda Console (tab D)
+### 6.2 Redpanda Console (tab 4)
 
 | # | Làm | Kỳ vọng | Nói |
 |---|---|---|---|
@@ -289,7 +289,7 @@ ClickHouse dùng baseline đó làm ngưỡng rule."
 | S2 | Consumer Groups | `fingraph-rt-clickhouse` lag ≈ 0; `fingraph-src-cards` lag tăng dần rồi về 0 mỗi 5 phút | "Hai nhịp khác nhau trên cùng dữ liệu: một cái đọc ngay, một cái gom lô 5 phút" |
 | S3 | (nói) Console đăng nhập Kafka bằng user `fingraph-console` chỉ đọc | | "Kể cả công cụ xem cũng không ghi được" |
 
-### 6.3 Đăng nhập Grafana, nguồn ClickHouse (tab C)
+### 6.3 Đăng nhập Grafana, nguồn ClickHouse (tab 3)
 
 | # | Làm | Kỳ vọng | Nói |
 |---|---|---|---|
@@ -326,7 +326,7 @@ Thư mục FinGraph. Mặc định 3 giờ gần nhất, refresh 5 giây.
 dashboard chủ yếu có cảnh báo `AMOUNT_SPIKE` mức medium (đo 21:07: 27 cảnh báo trong 10 phút, chưa có thẻ high/critical). Nói thẳng:
 "Đây là báo động trên giao dịch thường, chính là lý do một rule đơn lẻ báo nhầm nhiều. Hiệu quả thật phải đo trên nhãn."
 
-Rồi chuyển sang **Portal A → trang Gian lận thẻ**: backtest ba rule trên lịch sử silver so với nhãn chargeback (đến trễ 20 ngày).
+Rồi chuyển sang **Portal tab 1 → trang Gian lận thẻ**: backtest ba rule trên lịch sử silver so với nhãn chargeback (đến trễ 20 ngày).
 Kết hợp hai rule: precision 0,97, recall 0,995. Nói rõ dữ liệu và nhãn là **mô phỏng**.
 
 ### 6.5 Dashboard "Lake — giao dịch thẻ theo micro-batch" (luồng lake)
@@ -370,9 +370,9 @@ lại không chạy trùng.
 
 | Phương án | Chiếu |
 |---|---|
-| A. Portal A → **Vận hành hệ thống** (chỉ hiện với tài khoản nhóm `data-platform`) | Tình trạng máy, job 24 giờ, thời gian và chi phí từng job (bảng `ops.job_run`, `ops.cost_daily`, `ops.spark_usage`, `ops.table_health`), chi phí so với ngân sách |
-| B. **Hộp thư Gmail**: thư `[FinGraph dev] 1 canh bao: slv.cards_authorization` gửi lúc 12:29 | Cảnh báo **backlog**: manifest landing chưa vào silver, kèm dòng "Xử lý" chỉ lệnh chạy bù |
-| C. Không có quyền / trang lỗi | Glue → Job runs của `ops-spark` + Grafana dashboard Lake |
+| Cách 1. Portal tab 1 → **Vận hành hệ thống** (chỉ hiện với tài khoản nhóm `data-platform`) | Tình trạng máy, job 24 giờ, thời gian và chi phí từng job (bảng `ops.job_run`, `ops.cost_daily`, `ops.spark_usage`, `ops.table_health`), chi phí so với ngân sách |
+| Cách 2. **Hộp thư Gmail**: thư `[FinGraph dev] 1 canh bao: slv.cards_authorization` gửi lúc 12:29 | Cảnh báo **backlog**: manifest landing chưa vào silver, kèm dòng "Xử lý" chỉ lệnh chạy bù |
+| Cách 3. Không có quyền / trang lỗi | Glue → Job runs của `ops-spark` + Grafana dashboard Lake |
 
 Nói:
 - Bốn nguồn cảnh báo cùng đổ về một SNS `fingraph-dev-alerts`, rồi gửi email:
