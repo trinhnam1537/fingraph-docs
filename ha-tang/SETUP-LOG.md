@@ -1367,6 +1367,41 @@ Sau PR ETL #33, #34 và PR hạ tầng #31.
 | Smoke test 5 endpoint (`api_client`) | analyst + khách 2 | **12/12 đạt**: health, catalog, recommendations (RM có holdout, khách không), fallback nguồn `kg`, why-not RM có ngưỡng; khách xem khách khác 403; `rec_uid` của khách khác 400; `fallback_uid` hợp lệ 202 |
 | `scripts/iceberg_maintenance.py` (lần 2, sau CI #34) | fg-de-mcp | 4 tầng SUCCEEDED, 65 bảng, **số dòng khớp tuyệt đối** (silver 84.177.483, onto 11.867.842…), 0 bước lỗi; Athena trước / sau không đổi (đã gom ở lần 1) |
 
+### App: lưu trạng thái người dùng cho production (12-21), CHƯA apply
+
+Hai PR: ETL #56 `chore/prod-hardening` và hạ tầng #53 `chore/portal-app-state`.
+
+Trước đây trạng thái người dùng của app nằm ở đây:
+
+| Thông tin | Lưu ở đâu | Vấn đề |
+|---|---|---|
+| Danh tính, mật khẩu, MFA, nhóm, `custom:client_id` | Cognito user pool `fingraph-dev-portal-staff` | Ổn |
+| Phiên đăng nhập | Cookie ký `__Host-fingraph` (claims trong cookie, 12 giờ) | Khoá tài khoản hay đổi nhóm phải chờ hết phiên |
+| Bí mật OIDC, khoá cookie | SSM SecureString `/fingraph/dev/portal/auth`, gắn vào `/app/.streamlit/secrets.toml` | Ổn. Tên đường dẫn còn mang chữ streamlit, chỉ là tên |
+| Hạn mức trợ lý AI | Bộ nhớ container | Deploy lại hay thay máy thì đếm lại từ 0 |
+| Phản hồi gợi ý chưa gửi được | `localStorage` trình duyệt `fingraph-pending:<user>` | Ổn (gửi lại khi có mạng) |
+| Sự kiện phản hồi | Reco API → S3 `recsys/v2/events` | Ổn |
+| Nhật ký `[audit]` | stdout → CloudWatch `/fingraph/dev/portal`, giữ 90 ngày | Ổn |
+
+Thay đổi:
+- Bảng `fingraph-dev-portal-app-state` (on-demand, TTL `expires_at`). Hạn mức AI được đếm nguyên tử bằng `UpdateItem` có điều kiện, mỗi người mỗi ngày một dòng, tự xoá sau 3 ngày.
+- Mỗi 5 phút app hỏi lại Cognito (`AdminGetUser`, `AdminListGroupsForUser`). Tài khoản bị khoá ra 401 ngay, đổi nhóm có hiệu lực ngay.
+- Thêm header `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS.
+- Bỏ tham số Streamlit còn sót trong `portal-deploy.sh`: cổng 8502, `FINGRAPH_UI`, `FINGRAPH_INTERNAL_PORT`, `FINGRAPH_PERSONAS`, `STREAMLIT_BROWSER_SERVER_ADDRESS`.
+
+Chạy lại:
+1. Khôi phục state (mục 6, dòng 12-21).
+2. Merge #53. CI apply sẽ tạo bảng, sửa quyền, thay máy portal vì user_data đổi.
+3. Merge #56. CI build image, đổi con trỏ release.
+4. Kiểm: `aws dynamodb scan --table-name fingraph-dev-portal-app-state --profile fingraph-mcp` có dòng `quota#...` sau khi hỏi trợ lý. Khoá thử một tài khoản bằng `aws cognito-idp admin-disable-user`: sau tối đa 5 phút, trang ra "Tài khoản đã bị khoá".
+
+Mục còn lại (chưa làm):
+- Role đọc riêng `platform_reader` thay cho việc assume DE kèm session policy.
+- `SourceIdentity` = email khi assume, để CloudTrail ghi đúng người.
+- Lake Formation F2 (KE-HOACH-SAU-REVIEW).
+- WAF trên CloudFront.
+- Cognito advanced security.
+
 ### Reco API hardening, gợi ý dự phòng, bảo trì Iceberg (12-07)
 
 Sau PR ETL #30, #31 và PR hạ tầng #29.
@@ -2858,6 +2893,7 @@ Diff trước/sau của bước này là một minh chứng tốt cho chương b
 
 | Ngày | Triệu chứng | Nguyên nhân gốc | Khắc phục |
 |---|---|---|---|
+| 12-21 | Apply local (`-target=module.governance -target=module.portal`, profile `fingraph-mcp`) dừng ở `waiting for CloudFront VPC Origin ... create`, rồi `ExpiredToken` → `Failed to persist state to backend`, `Error releasing the state lock` | Session TerraformAdmin chỉ sống 1 giờ; tạo VPC origin CloudFront mất ~15 phút cộng việc thay máy portal, nên token hết hạn giữa chừng. Terraform ghi state vào `envs/dev/errored.tfstate` (máy cá nhân), state trên S3 là bản **trước** apply | Đã sao lưu `errored.tfstate` vào thư mục tạm. Khôi phục: `. .\scripts\iam\assume-all.ps1 -NewMfa`; trong `terraform/envs/dev`: `terraform state push errored.tfstate`; nếu bị khoá `terraform force-unlock <ID>` (khoá S3 `use_lockfile`, file `.tflock` cạnh state); `terraform plan -target=module.portal` rồi apply lại để VPC origin + distribution chạy xong. **Không merge PR hạ tầng nào trước khi push state**, vì CI apply trên state cũ sẽ tạo trùng máy portal / VPC origin. Bài học: apply dài (CloudFront) thì assume ngay trước khi chạy |
 | 12-12 | 5 commit app của repo ETL lên thẳng `main`, không qua PR; CI deploy đổi con trỏ release sang `caedac1` | Một session Claude khác `checkout main` trong cùng thư mục repo ETL giữa lúc đang làm ở nhánh `feat/app-complete`; `git push` trơn đẩy `main` | Huỷ hai lượt CI; job Portal image bị huỷ trước khi đẩy nên máy giữ `f8ac87b` (script không tìm thấy image thì giữ bản đang chạy). Người dùng duyệt giữ lại: chạy lại CI `2cb40b1`, đạt, release `2cb40b1`. Từ nay làm trong `git worktree` riêng, push bằng `git push origin HEAD:refs/heads/<nhánh>`. **Rủi ro cần nhớ:** con trỏ release trỏ vào SHA chưa có image thì máy portal dựng lại sẽ không có portal |
 | 09-13 | `terraform` không chạy trong terminal VS Code dù đã cài | VS Code giữ biến môi trường từ lúc khởi động, terminal mới vẫn kế thừa env cũ | Thoát hẳn VS Code mở lại, hoặc `$env:Path += ";$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Hashicorp.Terraform_Microsoft.Winget.Source_8wekyb3d8bbwe"` |
 | 09-22 | `NoSuchEntity: role TerraformAdmin cannot be found` khi `attach-role-policy` | `create-role` trước đó đã fail vì trust policy còn `<ACCOUNT_ID>` chưa thay và trỏ tới `user/hainam-admin` — user thật tên `namth` | Sửa `docs/iam/*.json` theo account và user thật, chạy lại `create-role` |
