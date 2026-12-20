@@ -66,7 +66,7 @@ Glue job riêng, ghi vào một database Glue riêng, nên lỗi ở tầng nào
       tang/.style={draw=chinh, rounded corners=2pt, fill=chinh!7, align=center, text width=2.35cm,
                    minimum height=1.55cm, font=\scriptsize},
       mui/.style={-{Stealth[length=1.6mm]}, thick, draw=chinh!70!black},
-      node distance=0.55cm]
+      node distance=0.5cm]
     \node[tang] (src) {\textbf{Nguồn}\\Postgres core banking\\(Berka + simulator),\\CSV Santander};
     \node[tang, right=of src] (land) {\textbf{landing}\\dữ liệu thô\\trên S3\\(job sourcing)};
     \node[tang, right=of land] (silver) {\textbf{silver}\\Iceberg: ép kiểu,\\khử trùng, kiểm\\chất lượng};
