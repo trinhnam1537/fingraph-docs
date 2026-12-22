@@ -1121,6 +1121,24 @@ Kết quả lần 1: 29 resource xong, lỗi ở `aws_lambda_function.watchdog`:
 2. Đặt `recsys_weekly_enabled` theo ý muốn rồi apply đầy đủ (kiểm kỹ diff portal/Reco API).
 3. Tắt Neptune, streaming và portal.
 
+### Bật hệ thống cho demo, deploy AML (12-23, 04:40–05:20 giờ VN), ĐÃ chạy
+
+Theo yêu cầu "xử lý MR conflict rồi bật mọi thứ lên để demo". Không đổi Terraform.
+
+| Việc | Lệnh | Kết quả |
+|---|---|---|
+| Merge ETL #52 (phát hiện rửa tiền theo kiểu hình đồ thị, trang Cảnh báo / hồ sơ / Tổng quan tuân thủ) | `gh pr merge 52 --merge` | Main `12595e3`, CI + Deploy dev xanh; máy app tự kéo image `12595e3` (`/opt/portal/current`), healthz 200 |
+| ETL #50 conflict | Merge main vào `feat/perf-compliance`, bỏ `apps/portal/app.py`, `compliance_page.py`, test Streamlit (trang Tuân thủ đã có bản React ở #52) | Chỉ còn `scripts/perf_bench.py`, chưa merge |
+| Streaming thẻ | `streaming.sh start` qua SSM trên máy Kafka **mới** `i-0360865a1f204d29f` (spot bị thay sau 20-12) | `co: BAT` từ 21:44Z 12-22, producer + sink active, ingest MV 1, lag 1 |
+| Neptune | `aws neptune start-db-cluster --db-cluster-identifier fingraph-dev-graph` | `available` sau khoảng 25 phút. **Tắt sau demo** |
+| Bảng cảnh báo rửa tiền | `aws glue start-job-run --profile fg-de-mcp --job-name fingraph-dev-gold-spark --arguments '{"--TRANSFORM":"gold.aml_detect"}' --number-of-workers 4 --worker-type G.2X` | Lần chạy thật đầu tiên: SUCCEEDED, 383 giây; `aml_alert` khoảng 196 nghìn dòng; analyst đọc được. Số đo: `etl/AML-DETECT.md` mục 4 |
+| Kiểm phân quyền | `..\portal-venv\Scripts\python.exe scripts\lf-check.py` | 17/17 |
+| Lịch gợi ý tuần | không đụng | `DISABLED` |
+
+Khi gửi lệnh SSM có kết quả chứa ký tự Unicode (`→`) thì `aws.exe` báo `'charmap' codec can't encode`: đặt `$env:PYTHONUTF8='1'` trước.
+
+**Chạy lại:** [RUNBOOK-KHOI-DONG.md](RUNBOOK-KHOI-DONG.md) mục 1–3 (đã cập nhật cho app 3 chế độ, docs PR #7). Tắt: mục 5.
+
 ### Đo độ trễ streaming bằng thời điểm Kafka (12-12), CHỜ apply sau demo
 
 `event_ts` trong ClickHouse là đồng hồ simulator (có thể chạy nhanh hơn giờ thật), nên không đo được độ trễ. Thêm cột
