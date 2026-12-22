@@ -1,4 +1,4 @@
-# Kịch bản demo phần data lakehouse (bản 20-12-2026)
+# Kịch bản demo phần data lakehouse (bản 23-12-2026, app 3 chế độ)
 
 Phần đầu của buổi demo, khoảng 30 phút: kiến trúc, điều phối job, truy vấn, phân quyền và PII, bảo mật, streaming hai luồng,
 Grafana. Ontology, KG, AI agent và hệ gợi ý trình bày sau, theo [KICH-BAN-DEMO.md](KICH-BAN-DEMO.md) mục 4–5.
@@ -12,25 +12,25 @@ bên cạnh.
 | 1 | 3 | Kiến trúc tổng thể |
 | 2 | 6 | Job chạy như thế nào: Lambda, Step Functions, Glue (kích trực tiếp) |
 | 3 | 4 | Lưu trữ và truy vấn: Iceberg, snapshot, time travel |
-| 4 | 5 | Phân quyền và PII: cùng câu lệnh, ba vai trò, ba kết quả |
+| 4 | 5 | Phân quyền và PII: cùng câu lệnh, ba tài khoản, ba kết quả |
 | 5 | 3 | Bảo mật theo từng lớp |
 | 6 | 7 | Streaming hai luồng, Redpanda Console, Grafana |
 | 7 | 4 | Vận hành, cảnh báo email, backup và backfill |
 
 ---
 
-## 0. Chuẩn bị (đã bật trưa 20-12)
+## 0. Chuẩn bị
 
-Trạng thái lúc 12:45 giờ VN ngày 20-12:
+Bật hệ thống theo [RUNBOOK-KHOI-DONG.md](../ha-tang/RUNBOOK-KHOI-DONG.md) mục 3. Trạng thái đã bật sáng 23-12 (giờ VN):
 
 | Thành phần | Trạng thái | Ghi chú |
 |---|---|---|
-| Máy Kafka `fingraph-dev-kafka` | **Máy mới** `i-053f8863f223f9aeb` (IP 10.0.0.68) | Spot cũ bị thu hồi; `terraform apply` dựng lại, ổ dữ liệu cũ gắn lại nên topic, offset, Postgres còn nguyên. **Luôn tra ID theo tag**, đừng chép ID cũ |
-| Streaming thẻ | **BẬT** từ 12:30 | Producer, kafka-sink (5 phút/lô), ClickHouse ingest. Sink đọc tiếp đúng offset từ 13-12 |
-| Portal | **BẬT**, UI `web`, link công khai trả 200 | |
-| Neptune | **Đang chạy** (AWS tự bật lại sau 7 ngày dừng) | Dùng được cho phần đồ thị AML; **tắt sau demo** |
+| Máy Kafka `fingraph-dev-kafka` | Chạy, `i-0360865a1f204d29f` | Spot đã bị thay thêm lần nữa sau 20-12. **Luôn tra ID theo tag**, đừng chép ID cũ |
+| Streaming thẻ | **BẬT** từ 04:45 (21:44Z ngày 22-12) | Producer, kafka-sink (5 phút/lô), ClickHouse ingest |
+| App | **BẬT**, máy `i-0c1d15ab78e4452ea`, link công khai | Một app duy nhất, 3 chế độ theo tài khoản |
+| Neptune | **BẬT** sáng 23-12 | Chỉ cần cho phần đồ thị; **tắt sau demo** |
 | Lịch gợi ý tuần | DISABLED | Giữ nguyên tới sau demo |
-| Watchdog cảnh báo email | **BẬT** từ 12:29 | Đã gửi email "backlog" cho silver thẻ (mục 7) |
+| Watchdog cảnh báo email | BẬT | |
 | Lịch ETL | 0 lịch bật | Kích trực tiếp ở mục 2.2 |
 
 Lấy ID máy Kafka và mở Grafana / Redpanda Console (mỗi lệnh một cửa sổ, mở **5–10 phút trước giờ chiếu**, tự đóng sau
@@ -46,8 +46,9 @@ Mật khẩu Grafana (máy mới vẫn dùng file trên ổ dữ liệu cũ): `s
 
 | Tab | Mở gì | Trạng thái |
 |---|---|---|
-| 1 | Portal trên máy chủ: `https://d2il2y4c8nvtmr.cloudfront.net` (đăng nhập Cognito) | Chạy |
-| 2 | Portal trên máy, đủ 3 vai trò: `http://localhost:8503` | Chạy |
+| 1 | App, cửa sổ **NV** (tài khoản nhóm `staff`): `https://d2il2y4c8nvtmr.cloudfront.net` | Đăng nhập sẵn |
+| 2 | App, cửa sổ **NT** (tài khoản nhóm `data-platform`), trình duyệt / profile khác | Đăng nhập sẵn |
+| 2b | App, cửa sổ **KH** (tài khoản nhóm `customer`, khách 2), trình duyệt / profile thứ ba | Đăng nhập sẵn |
 | 3 | Grafana `http://localhost:3000`, user `admin` (mật khẩu lấy trước, không mở trên màn chiếu) | Port forward qua SSM |
 | 4 | Redpanda Console `http://localhost:8080` | Port forward qua SSM |
 | 5 | AWS Console: Step Functions → `fingraph-dev-job-runner` | |
@@ -56,7 +57,10 @@ Mật khẩu Grafana (máy mới vẫn dùng file trên ổ dữ liệu cũ): `s
 | 8 | IDE mở repo ETL: `sourcing_etl/sources/corebank/`, `README.md` (sơ đồ) | |
 | 9 | Terminal PowerShell đã chạy `assume-all.ps1` (phiên 12 giờ) | |
 
-Streaming bật lúc 12:30 ngày 20-12. Dashboard cần ít nhất 30 phút số liệu. Port forward tự đóng sau khoảng 20 phút không dùng: bấm thử tab 3, 4 trước giờ 5 phút.
+Ba cửa sổ app không được chung cookie (cửa sổ ẩn danh cùng trình duyệt dùng chung phiên): Chrome thường, Chrome ẩn danh, Edge.
+Portal Streamlit `localhost:8503` **đã bỏ** từ 23-12: vai trò đi theo tài khoản, không còn nút đổi.
+
+Dashboard cần ít nhất 30 phút số liệu sau khi bật streaming. Port forward tự đóng sau khoảng 20 phút không dùng: bấm thử tab 3, 4 trước giờ 5 phút.
 
 ---
 
@@ -77,10 +81,10 @@ Chiếu sơ đồ trong `README.md` repo ETL, hoặc sơ đồ dưới đây.
                  ▼                                                      │
               Grafana ◄── ClickHouse đọc thẳng Iceberg (đối soát) ──────┤
                                                                         ▼
- ĐIỀU PHỐI: YAML → CI → DynamoDB job_config → EventBridge Scheduler     PHỤC VỤ: Portal (Athena dưới persona), Reco API
+ ĐIỀU PHỐI: YAML → CI → DynamoDB job_config → EventBridge Scheduler     PHỤC VỤ: App (Athena dưới role của người đăng nhập), Reco API
             → Lambda trigger → Step Functions job-runner → Glue                  (Lambda + DynamoDB), AI agent (Bedrock),
  QUẢN TRỊ: Lake Formation (cột, dòng), persona IAM + MFA, workgroup               Neptune (đồ thị, bật theo phiên)
-           Athena có trần quét, Cognito cho nhân viên
+           Athena có trần quét, Cognito: nhóm → chế độ app → role IAM
 ```
 
 **Số đếm thật để nói:**
@@ -92,10 +96,10 @@ Chiếu sơ đồ trong `README.md` repo ETL, hoặc sơ đồ dưới đây.
 | Step Functions | 2 | `job-runner` (chạy mọi job dữ liệu), `recsys-weekly` (vòng MLOps hằng tuần) |
 | DynamoDB | 6 | `src/slv-job-config` (cấu hình), `src/slv-job-log` (mốc, lease, lịch sử), `reco-serving` (gợi ý phục vụ), `hot` |
 | Glue database | 16 | 11 `silver_*`, `track_a_gold`, `track_a_pretrain`, `track_a_onto`, `track_a_bronze`, `ops` |
-| Máy EC2 | 2 | `fingraph-dev-kafka` (Redpanda, Postgres core banking, ClickHouse, Grafana), `fingraph-dev-portal` |
+| Máy EC2 | 2 | `fingraph-dev-kafka` (Redpanda, Postgres core banking, ClickHouse, Grafana), `fingraph-dev-portal` (app) |
 
 **Nói:** "Không có server nào chạy 24/7 để xử lý dữ liệu. Glue, Lambda, Step Functions, Athena đều tính tiền theo lần chạy. Chỉ có
-hai máy EC2 nhỏ: một máy cho Kafka và realtime, một máy cho portal. Mọi nguồn đi qua cùng một khuôn: thêm bảng là thêm một file YAML."
+hai máy EC2 nhỏ: một máy cho Kafka và realtime, một máy cho app. Mọi nguồn đi qua cùng một khuôn: thêm bảng là thêm một file YAML."
 
 ---
 
@@ -159,7 +163,7 @@ aws lambda invoke --profile fingraph-mcp --function-name fingraph-dev-trigger --
 
 ## 3. Lưu trữ và truy vấn (4 phút)
 
-Portal tab 2 (`localhost:8503`), vai trò **Data engineer**, trang **Truy vấn SQL**.
+Tab 2 (cửa sổ **NT**), trang **Dữ liệu (danh mục, SQL)**. Bấm một bảng ở cây bên trái để chèn sẵn `SELECT … LIMIT 100`; kết quả tải được CSV.
 
 | # | SQL | Kỳ vọng (đo 13-12) | Nói |
 |---|---|---|---|
@@ -168,7 +172,7 @@ Portal tab 2 (`localhost:8503`), vai trò **Data engineer**, trang **Truy vấn 
 | Q3 | `SELECT (SELECT count(*) FROM silver_corebank.trans FOR TIMESTAMP AS OF (current_timestamp - INTERVAL '3' DAY)) AS ba_ngay_truoc, (SELECT count(*) FROM silver_corebank.trans) AS bay_gio` | 1.612.206 so với 1.709.459: lô 11-12 thêm 97.253 dòng | "Time travel: đọc lại bảng như ở thời điểm cũ, dùng để tái lập mô hình đã huấn luyện" |
 | Q4 | `SELECT split, count(*) FROM track_a_pretrain.uc2_next_product_santander GROUP BY 1` | train 10.832.344; valid 923.414; test 926.663; live 931.453; unlabeled 33.435 | "13,6 triệu dòng Santander, chia theo thời gian, Athena trả lời trong vài giây" |
 
-Nếu ô SQL của portal từ chối cú pháp `$snapshots` hay `FOR TIMESTAMP AS OF`, chạy trong Athena console, workgroup
+Nếu ô SQL của app từ chối cú pháp `$snapshots` hay `FOR TIMESTAMP AS OF`, chạy trong Athena console, workgroup
 `fingraph-dev-data-engineer`.
 
 **Số đo hiệu năng truy vấn (PR #50, đo 12-12, 20 lần mỗi loại):**
@@ -193,11 +197,11 @@ Mỗi workgroup Athena có **trần quét** mỗi câu: Data engineer 10 GB, Chu
 
 ### 4.1 Mô hình (nói)
 
-| Vai trò | Persona IAM | Đọc được | PII |
+| Vai trò (nhóm Cognito → chế độ app) | Persona IAM | Đọc được | PII |
 |---|---|---|---|
-| Data engineer | `fingraph-dev-data-engineer` | Mọi tầng | Thấy đủ |
-| Chuyên viên phân tích (DA/BA) | `fingraph-dev-analyst` | silver, gold, pretrain, onto | **Lake Formation loại cột PII** |
-| Khách hàng | `fingraph-dev-customer-client-2` | Chỉ gợi ý và dữ liệu của chính mình trong gold | **Lọc dòng** theo `client_id` |
+| Data engineer (`data-platform` → Nền tảng dữ liệu) | `fingraph-dev-data-engineer`, app dùng phiên chỉ đọc | Mọi tầng | Thấy đủ |
+| Nhân viên: RM, marketing, AML, DA/BA (`staff` → Nhân viên) | `fingraph-dev-analyst` | silver, gold, pretrain, onto | **Lake Formation loại cột PII** |
+| Khách hàng (`customer`, `custom:client_id` → Khách hàng) | `fingraph-dev-customer-client-2` | Chỉ gợi ý và dữ liệu của chính mình trong gold | **Lọc dòng** theo `client_id` |
 | Quản trị hạ tầng | `TerraformAdmin` | Dựng được hạ tầng, **không đọc được dữ liệu khách** | |
 
 Cột PII được khai trong Terraform (`analyst_pii_tables`), không nằm trong code ứng dụng:
@@ -210,19 +214,23 @@ Cột PII được khai trong Terraform (`analyst_pii_tables`), không nằm tro
 
 Bảng mới trong database có PII phải được khai mới đọc được: mặc định là **từ chối**, không phải cho phép.
 
-### 4.2 Demo: cùng câu lệnh, ba vai trò
+### 4.2 Demo: cùng câu lệnh, ba tài khoản
 
-Portal tab 2, trang Truy vấn SQL. Đổi vai trò ở thanh bên.
+Trang **Dữ liệu** ở tab 1 (NV) và tab 2 (NT); trang **Tài khoản của tôi** ở tab 2b (KH). Không có nút đổi vai trò: muốn đổi vai trò
+phải đăng nhập tài khoản khác.
 
-| # | Vai trò | SQL | Kỳ vọng (đo 13-12) | Nói |
+| # | Cửa sổ | Làm | Kỳ vọng (đo 13-12) | Nói |
 |---|---|---|---|---|
-| P1 | Chuyên viên phân tích | `SELECT first_name FROM silver_cards.card_authorization LIMIT 1` | `COLUMN_NOT_FOUND … not authorized` | "Lake Formation từ chối ở tầng dữ liệu, không phải giao diện giấu đi" |
-| P2 | Chuyên viên phân tích | `SELECT * FROM silver_cards.card_authorization LIMIT 1` | Có dòng, số thẻ đã che `416901******5131`, **không có** họ tên, địa chỉ, ngày sinh, toạ độ nhà | "`SELECT *` vẫn chạy, cột nhạy cảm tự biến mất. Phân tích không bị chặn việc" |
-| P3 | Data engineer | `SELECT first_name, last_name, street, dob FROM silver_cards.card_authorization LIMIT 1` | Có họ tên, địa chỉ, ngày sinh | "Cùng câu lệnh, khác vai trò, khác kết quả" |
-| P4 | Chuyên viên phân tích | `SELECT * FROM track_a_gold.corebank_customer_card LIMIT 2` | `Bohumila J.`, `Boleslav Č.`: tên đã rút gọn ngay trong pipeline | "Nhân viên vẫn nhận ra khách để tư vấn, nhưng không ai đọc được họ tên đầy đủ từ bảng này" |
-| P5 | Khách hàng (client 2) | `SELECT client_id, count(*) FROM track_a_gold.reco_topk GROUP BY 1` | Đúng **một** dòng: `client_id = 2` | "Câu lệnh không có `WHERE`, nhưng khách chỉ thấy dòng của mình: lọc dòng ở Lake Formation" |
-| P6 | Khách hàng (client 2) | `SELECT count(*) FROM silver_corebank.client` | `Insufficient Lake Formation permission(s): Required Describe on silver_corebank` | "Khách không thấy cả sự tồn tại của database khác" |
-| P7 | Tab 9 | `..\portal-venv\Scripts\python.exe ..\Hai_nam_graduation_project\scripts\lf-check.py` | `17/17 dat` | "Kiểm tự động 17 trường hợp, gồm cả: quản trị hạ tầng không đọc được dữ liệu khách" |
+| P1 | NV | `SELECT first_name FROM silver_cards.card_authorization LIMIT 1` | `COLUMN_NOT_FOUND … not authorized` | "Lake Formation từ chối ở tầng dữ liệu, không phải giao diện giấu đi" |
+| P2 | NV | `SELECT * FROM silver_cards.card_authorization LIMIT 1` | Có dòng, số thẻ đã che `416901******5131`, **không có** họ tên, địa chỉ, ngày sinh, toạ độ nhà | "`SELECT *` vẫn chạy, cột nhạy cảm tự biến mất. Phân tích không bị chặn việc" |
+| P3 | NT | `SELECT first_name, last_name, street, dob FROM silver_cards.card_authorization LIMIT 1` | Có họ tên, địa chỉ, ngày sinh | "Cùng câu lệnh, khác người đăng nhập, khác kết quả" |
+| P4 | NV | `SELECT * FROM track_a_gold.corebank_customer_card LIMIT 2` | `Bohumila J.`, `Boleslav Č.`: tên đã rút gọn ngay trong pipeline | "Nhân viên vẫn nhận ra khách để tư vấn, nhưng không ai đọc được họ tên đầy đủ từ bảng này" |
+| P5 | KH | Trang Tài khoản của tôi | Chỉ tài khoản, giao dịch, khoản vay của khách 2 | "Câu SQL phía sau là `SELECT … FROM silver_berka.trans ORDER BY trans_date DESC LIMIT 50`, **không có `WHERE`**. Khách chỉ thấy dòng của mình: lọc dòng ở Lake Formation" |
+| P6 | KH | Gõ `/du-lieu` trên thanh địa chỉ | Quay về Tài khoản của tôi; menu không có trang nhân viên | "Khách không có SQL. Mã khách lấy từ token đăng nhập, không lấy từ URL hay ô nhập" |
+| P7 | Tab 9 | `..\portal-venv\Scripts\python.exe ..\Hai_nam_graduation_project\scripts\lf-check.py` | `17/17 dat`, gồm các ca khách 2 chỉ thấy 1 khách và bị từ chối `silver_corebank` | "Kiểm tự động 17 trường hợp, gồm cả: quản trị hạ tầng không đọc được dữ liệu khách" |
+| P8 | NT | Giám sát → **Nhật ký truy cập** | Dòng `sql` của tài khoản NV ở P1–P4, có cờ nhạy cảm | "Ai đọc gì, lúc nào: ghi ở CloudWatch 90 ngày, xem được ngay trên app" |
+
+P8 có thể trễ khoảng 1 phút (log về CloudWatch, trang cache 60 giây).
 
 P7 chỉ có giá trị khi phiên TerraformAdmin còn hạn. Hết hạn thì script vẫn báo đạt, vì không phân biệt được "thiếu credential" với
 "bị từ chối".
@@ -233,7 +241,7 @@ P7 chỉ có giá trị khi phiên TerraformAdmin còn hạn. Hết hạn thì s
 |---|---|
 | Kafka → ClickHouse | Bảng Kafka engine **không khai cột** họ tên, địa chỉ, nghề, ngày sinh: PII không bao giờ vào ClickHouse |
 | ClickHouse đọc Iceberg | Đi bằng role EC2 (Lake Formation không áp), nên SQL chỉ chọn cột không PII; user Grafana chỉ đọc được `rt`, `lake`, `system` |
-| Portal | Chạy Athena **dưới persona** của người dùng; portal không tự lọc gì |
+| App | Chạy Athena **dưới role theo nhóm** của người đăng nhập; app không tự lọc gì |
 | AI agent | Chạy dưới persona khách; thử prompt injection lấy dữ liệu khách khác: 0% rò rỉ (`docs/AI-AGENT.md`, câu D06–D08) |
 | Lý do gợi ý | Không bao giờ nêu giới tính, tuổi, vùng làm lý do, kể cả khi mô hình dùng chúng |
 
@@ -244,8 +252,8 @@ P7 chỉ có giá trị khi phiên TerraformAdmin còn hạn. Hết hạn thì s
 | Lớp | Đã làm | Kiểm ở đâu |
 |---|---|---|
 | Danh tính | Người dùng IAM chỉ có khoá dài hạn để **assume role kèm MFA**; mỗi role cần mã MFA riêng, phiên tối đa 12 giờ. Không ai làm việc trực tiếp bằng khoá dài hạn | `docs/iam/assume-all.ps1` repo hạ tầng |
-| Nhân viên | Portal công khai qua **Cognito**: nhóm `staff` (RM, marketing, AML, phân tích) và `data-platform` (thêm trang Vận hành). Mỗi lần đăng nhập ghi nhật ký | Tab 1 |
-| Mạng | Portal: Security Group cổng 8501 **chỉ nhận từ CloudFront** (VPC origin). Grafana, ClickHouse, Admin API Redpanda chỉ nghe localhost: vào bằng **SSM port forward**, không có SSH, không mở cổng | Tab 3, 4 đang dùng đúng cách này |
+| Người dùng app | Một app công khai qua **Cognito** + MFA: nhóm `staff`, `data-platform`, `customer` quyết định chế độ và role IAM. Khoá tài khoản hay đổi nhóm có hiệu lực trong 5 phút. Mọi truy vấn, xuất danh sách, duyệt mô hình ghi nhật ký | Tab 1, 2, 2b; Giám sát → Nhật ký truy cập |
+| Mạng | App: Security Group cổng 8501 **chỉ nhận từ CloudFront** (VPC origin). Grafana, ClickHouse, Admin API Redpanda chỉ nghe localhost: vào bằng **SSM port forward**, không có SSH, không mở cổng | Tab 3, 4 đang dùng đúng cách này |
 | Kafka | SASL/SCRAM-SHA-512, mỗi thành phần một user, ACL theo topic và tiền tố consumer group. Producer thẻ ghi sang topic AML bị chặn | `docs/STREAMING.md` mục 4 |
 | Bí mật | Mật khẩu nguồn ở **Secrets Manager** (4 secret); mật khẩu Kafka sinh trên máy, nằm trên EBS. Không có trong repo, Terraform state hay S3 | |
 | Mã hoá, S3 | SSE AES-256, chặn public access trên bucket lake và bucket kết quả Athena | |
@@ -326,7 +334,7 @@ Thư mục FinGraph. Mặc định 3 giờ gần nhất, refresh 5 giây.
 dashboard chủ yếu có cảnh báo `AMOUNT_SPIKE` mức medium (đo 21:07: 27 cảnh báo trong 10 phút, chưa có thẻ high/critical). Nói thẳng:
 "Đây là báo động trên giao dịch thường, chính là lý do một rule đơn lẻ báo nhầm nhiều. Hiệu quả thật phải đo trên nhãn."
 
-Rồi chuyển sang **Portal tab 1 → trang Gian lận thẻ**: backtest ba rule trên lịch sử silver so với nhãn chargeback (đến trễ 20 ngày).
+Rồi chuyển sang **tab 1 (NV) → Rủi ro → Gian lận thẻ**: backtest ba rule trên lịch sử silver so với nhãn chargeback (đến trễ 20 ngày).
 Kết hợp hai rule: precision 0,97, recall 0,995. Nói rõ dữ liệu và nhãn là **mô phỏng**.
 
 ### 6.5 Dashboard "Lake — giao dịch thẻ theo micro-batch" (luồng lake)
@@ -370,7 +378,7 @@ lại không chạy trùng.
 
 | Phương án | Chiếu |
 |---|---|
-| Cách 1. Portal tab 1 → **Vận hành hệ thống** (chỉ hiện với tài khoản nhóm `data-platform`) | Tình trạng máy, job 24 giờ, thời gian và chi phí từng job (bảng `ops.job_run`, `ops.cost_daily`, `ops.spark_usage`, `ops.table_health`), chi phí so với ngân sách |
+| Cách 1. Tab 2 (NT) → **Giám sát** (chỉ có ở nhóm `data-platform`) | Tab Tổng quan, Bảng xếp hạng job, Streaming, Chi phí, Bảng & Spark (bảng `ops.job_run`, `ops.cost_daily`, `ops.spark_usage`, `ops.table_health`), chi phí so với ngân sách |
 | Cách 2. **Hộp thư Gmail**: thư `[FinGraph dev] 1 canh bao: slv.cards_authorization` gửi lúc 12:29 | Cảnh báo **backlog**: manifest landing chưa vào silver, kèm dòng "Xử lý" chỉ lệnh chạy bù |
 | Cách 3. Không có quyền / trang lỗi | Glue → Job runs của `ops-spark` + Grafana dashboard Lake |
 
@@ -448,5 +456,5 @@ Chuyển sang ontology, KG, AI agent và hệ gợi ý: [KICH-BAN-DEMO.md](KICH-
 
 Tắt sau demo:
 - Streaming: `streaming.sh stop` trên máy Kafka.
-- Neptune: `.\scripts\neptune-session.ps1 stop -Profile fingraph-mcp`. **Đang chạy từ khi AWS tự bật lại.**
-- Portal: `.\scripts\portal.ps1 stop -Profile fingraph-mcp`.
+- Neptune: `.\scripts\neptune-session.ps1 stop -Profile fingraph-mcp`. **Bật sáng 23-12 cho demo.**
+- App: `.\scripts\portal.ps1 stop -Profile fingraph-mcp`.

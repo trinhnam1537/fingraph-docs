@@ -79,7 +79,7 @@ Thứ tự và thời điểm, tính ngược từ giờ demo:
 |---|---|---|
 | −60 phút | Credential | Mục 1 |
 | −45 phút | Bật streaming (dashboard cần ≥ 30 phút số liệu) | Mục 3.1 |
-| −40 phút | Bật máy portal | Mục 3.2 |
+| −40 phút | Bật máy app | Mục 3.2 |
 | −30 phút | Bật Neptune, **chỉ khi** demo phần đồ thị AML | Mục 3.3 |
 | −10 phút | Mở Grafana, Redpanda Console, lấy mật khẩu | Mục 3.4 |
 | −5 phút | Bấm thử từng tab | Mục 4 |
@@ -108,13 +108,11 @@ Invoke-Kafka @("journalctl -u fingraph-cards-stream -n 20 --no-pager", "journalc
 .\scripts\portal.ps1 ui -Profile fingraph-mcp       # link công khai đang phục vụ giao diện nào (web = app React)
 ```
 
-- Link công khai: `https://d2il2y4c8nvtmr.cloudfront.net`, đăng nhập Cognito (tài khoản nhóm `staff` / `data-platform`).
-- Mở giao diện nội bộ không qua đăng nhập: `.\scripts\portal.ps1 open -Profile fingraph-mcp` (giữ cửa sổ mở, Ctrl+C để đóng).
-- Portal trên máy, đủ 3 vai trò (tab B của kịch bản demo):
-  ```powershell
-  cd ..\banking_lakehouse_etl
-  ..\portal-venv-168\Scripts\streamlit.exe run apps\portal\app.py --server.port 8503
-  ```
+- Link công khai: `https://d2il2y4c8nvtmr.cloudfront.net`, đăng nhập Cognito + MFA. **Một app duy nhất**, chế độ theo nhóm của tài khoản:
+  `staff` (Nhân viên), `data-platform` (Nền tảng dữ liệu, có trang Giám sát), `customer` (Khách hàng, gắn `custom:client_id`).
+- Xem tài khoản: `.\scripts\portal-user.ps1 list`. Tạo tài khoản khách cho demo:
+  `.\scripts\portal-user.ps1 add -Email <email> -Group customer -ClientId 2` (mật khẩu tạm gửi về email đó).
+- Portal Streamlit trên máy (`localhost:8503`) và giao diện nội bộ `portal.ps1 open` **đã bỏ** từ 23-12.
 
 ### 3.3 Neptune (tuỳ chọn)
 
@@ -147,8 +145,9 @@ Invoke-Kafka @("sudo cat /data/realtime-secrets/grafana_admin_password")
 
 | Tab | Mở | Đạt khi |
 |---|---|---|
-| A | `https://d2il2y4c8nvtmr.cloudfront.net` | Đăng nhập được, trang khách hàng có số liệu |
-| B | `http://localhost:8503` | Đổi được 3 vai trò |
+| A | `https://d2il2y4c8nvtmr.cloudfront.net`, tài khoản `staff` | Trang chủ có số liệu, không có menu Giám sát |
+| B | Cùng link, trình duyệt khác, tài khoản `data-platform` | Có menu Giám sát, tab Nhật ký truy cập có dòng |
+| B2 | Cùng link, trình duyệt thứ ba, tài khoản `customer` | Chỉ 2 trang, thanh bên ghi "KH 2" |
 | C | `http://localhost:3000` → dashboard "Gian lận thẻ — realtime" | Số giao dịch/phút > 0, có cảnh báo |
 | D | `http://localhost:8080` → Consumer Groups | `fingraph-rt-clickhouse` lag ≈ 0 |
 | E, F | AWS Console: Step Functions `fingraph-dev-job-runner`, S3 `fingraph-lakehouse-dev-439024108643` | Mở được |
@@ -163,7 +162,7 @@ Invoke-Kafka @("sudo /opt/fingraph/bin/streaming.sh stop", "sudo /opt/fingraph/b
 .\scripts\neptune-session.ps1 stop -Profile fingraph-mcp      # nếu đã bật
 ```
 
-Đóng các cửa sổ port forward (C, D), streamlit cổng 8503 và `portal.ps1 open`. Ghi ngày tắt vào bảng mục 0 và tính lại hai hạn.
+Đóng các cửa sổ port forward (C, D). Ghi ngày tắt vào bảng mục 0 và tính lại hai hạn.
 
 ## 6. Gặp lỗi
 
