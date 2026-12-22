@@ -128,7 +128,13 @@ tiếp nhiều bước) trên giao dịch liên ngân hàng IBM AML. Chi tiết 
 | 4b.3 | Bấm một cảnh báo | Hồ sơ: luật, các giao dịch liên quan theo thứ tự thời gian, tài khoản đối ứng, ngân hàng | "Điều tra viên thấy ngay dòng tiền đi đâu, không phải tự viết SQL" |
 | 4b.4 | **Trùng tên cấm vận** | Cặp tên khách ↔ danh sách OpenSanctions cần người xem lại | "Trùng tên không tự kết luận: có hàng đợi để người duyệt" |
 
-Số cụ thể (số cảnh báo, recall từng kiểu hình) ghi ở [AML-DETECT.md](AML-DETECT.md) sau lần chạy thật 23-12.
+Số đo lần chạy thật 23-12 (chi tiết [AML-DETECT.md](AML-DETECT.md) mục 4), 24 triệu giao dịch IBM AML:
+- Luật bất kỳ bắt được **63–89% số vụ** tuỳ kiểu hình (SCATTER-GATHER 89%, FAN-IN 83%, CYCLE 68%).
+- Ở mức giao dịch, CYCLE chính xác 9,4% (gấp khoảng 80 lần tỉ lệ nền 0,12%); SCATTER_GATHER mức cao 86%. FAN_OUT báo quá rộng.
+- Nói: "Danh sách để **xếp thứ tự điều tra**, không để chặn giao dịch. FAN_OUT báo nhầm nhiều vì tài khoản trả lương cũng có hình rải ra:
+  đó là việc chỉnh tiếp."
+
+Ở 4b.2–4b.3 lọc **mức cao**, mở một cảnh báo **CYCLE**.
 
 **Dự phòng:** trang hiện "Chưa có cảnh báo" thì job chưa chạy xong: chiếu Tổng quan tuân thủ và trang Trùng tên cấm vận.
 

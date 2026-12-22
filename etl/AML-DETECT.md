@@ -68,8 +68,43 @@ aws glue start-job-run --profile fg-de-mcp --job-name fingraph-dev-gold-spark `
 # Theo dõi: Glue → Job runs; log in ra precision / recall từng luật ở cuối
 ```
 
-**Lần chạy thật đầu tiên chưa làm.** Logic đã kiểm bằng test Spark trên đồ thị nhỏ (mỗi kiểu hình một ca dương và các ca âm: quá
-cửa sổ, hub, tự chuyển). Thời gian và bộ nhớ trên 32 triệu giao dịch chưa đo. Nếu job chậm hoặc hết bộ nhớ:
+### Lần chạy thật đầu tiên (23-12-2026)
+
+Run `jr_dafafb89…`, 4 × G.2X, **383 giây**, SUCCEEDED. Tham số mặc định: `WINDOW_DAYS = 3`, `FAN_MIN = 5`, `SG_MIN = 3`, `HUB_MAX = 50`.
+Đánh giá trên 23.931.663 giao dịch, 03-01 → 16-01-2023, 28.703 giao dịch rửa tiền. Đọc bằng persona analyst: được.
+
+**Số cảnh báo** (`aml_alert`):
+
+| Luật | high | medium |
+|---|---|---|
+| CYCLE | 15.343 | |
+| FAN_IN | 16.968 | 49.153 |
+| FAN_OUT | 7.699 | 107.058 |
+| SCATTER_GATHER | 1 | 271 |
+
+**Theo vụ** (`aml_rule_eval_typology`, luật bất kỳ): bắt được 63–89% số vụ tuỳ kiểu hình. Cao nhất SCATTER-GATHER 89%, GATHER-SCATTER 89%,
+FAN-IN 83%, FAN-OUT 81%; thấp nhất RANDOM 63%, CYCLE 68%.
+
+**Theo giao dịch** (`aml_rule_eval_summary`):
+
+| Luật | precision | recall | Ghi chú |
+|---|---|---|---|
+| SCATTER_GATHER (high) | 0,86 | 0,0004 | Rất chính xác nhưng hiếm |
+| SCATTER_GATHER (any) | 0,47 | 0,02 | |
+| CYCLE | 0,094 | 0,082 | Gấp khoảng 80 lần tỉ lệ nền (0,12%) |
+| FAN_IN | 0,009 | 0,25 | |
+| FAN_OUT | 0,001 | 0,32 | Đánh dấu 30% giao dịch: quá rộng |
+| Luật bất kỳ | 0,002 | 0,58 | |
+| Từ 2 luật trở lên | 0,018 | 0,071 | |
+
+**Đọc kết quả, nói thẳng khi demo:**
+- Luật kiểu hình **bắt được phần lớn các vụ**: điều tra viên thường tìm thấy ít nhất một giao dịch của vụ trong danh sách.
+- Ở mức giao dịch thì **báo nhầm rất nhiều**, nhất là FAN_OUT và FAN_IN: tài khoản hub hợp lệ (doanh nghiệp trả lương, thu tiền) cũng
+  có hình rải ra / gom vào. Danh sách dùng để **xếp thứ tự điều tra**, không phải để chặn giao dịch.
+- Việc tiếp: nâng `FAN_MIN`, giảm `HUB_MAX`, hoặc chỉ giữ FAN_* khi trùng luật khác. Ghi tham số cùng con số mỗi lần đổi.
+- Khi demo, lọc **mức cao** và mở một cảnh báo **CYCLE** hoặc **SCATTER_GATHER**: chính xác hơn hẳn.
+
+Nếu job chậm hoặc hết bộ nhớ ở lần sau:
 
 1. giảm `HUB_MAX` (ví dụ 20): ít đường hai bước hơn;
 2. giảm `WINDOW_DAYS` xuống 2;
