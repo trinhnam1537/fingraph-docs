@@ -472,8 +472,46 @@ khách nhóm đối chứng không bao giờ thấy lời chào ở bất kỳ m
 lượt duyệt mô hình ghi đích danh người bấm và bị từ chối nếu phiên bản đang phục vụ đã đổi. Mỗi hành động đáng kể
 (đăng nhập, xuất danh sách, duyệt mô hình) được ghi nhật ký truy cập.
 
-\todo{Chèn 2--3 ảnh chụp: màn hình Tư vấn khách (gợi ý + lý do + vì sao không), màn hình Chiến dịch, trang Ưu đãi cho bạn ở chế độ khách.}
+\Cref{fig:tu-van-khach,fig:ho-so-360,fig:chien-dich,fig:uu-dai-khach} là ảnh chụp app trên dữ liệu core banking tháng
+11/2023. Ở \cref{fig:chien-dich}, khách đầu danh sách có khả năng nhận 100\%: đây không phải mô hình chắc chắn, mà là
+bậc cuối của hàm isotonic cho thẻ vàng. Trên tập kiểm định, mọi điểm thô từ 0,068 trở lên chỉ có một khách và khách đó
+đã mua, nên isotonic gán bậc này giá trị 1; bậc ngay dưới là 0,125 (một trên tám). Thẻ vàng hiếm nên phần đuôi của hàm
+hiệu chỉnh dựa trên rất ít mẫu. Cách sửa là gộp các bậc cuối tới khi đủ số mẫu tối thiểu, hoặc chặn trên xác suất hiển
+thị, rồi mới dùng xác suất này để tính giá trị kỳ vọng.
 
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{tu-van-khach}
+  \caption{Màn hình Tư vấn khách, thẻ ``Nên chào gì'': gợi ý kèm khả năng nhận đã hiệu chỉnh, lý do, luật đủ điều
+  kiện, câu mở lời và phần vì sao không chào sản phẩm khác}
+  \label{fig:tu-van-khach}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{ho-so-360}
+  \caption{Thẻ ``Hồ sơ 360'' của cùng khách: số dư, tuổi, thời gian gắn bó, sản phẩm đã dùng, số dư và dòng tiền
+  theo tháng}
+  \label{fig:ho-so-360}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{chien-dich}
+  \caption{Màn hình Chiến dịch cho thẻ vàng: 20 khách, chi phí 60 CZK một lần liên hệ; danh sách đã loại khách nhóm
+  đối chứng và khách vừa phản hồi}
+  \label{fig:chien-dich}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.45\textwidth]{uu-dai-khach}
+  \caption{Trang Ưu đãi cho bạn (bản mô phỏng nhân viên xem với khách mẫu; chế độ khách hiện cùng giao diện cho
+  chính khách): lý do bằng lời thường, không có xác suất hay mã mô hình}
+  \label{fig:uu-dai-khach}
+\end{figure}
+
+\clearpage
 \section{Kiểm thử}\label{sec:kiem-thu}
 % Nguồn: etl/RECSYS-V2.md §8.5; etl/KIEM-THU-APP.md; tests/ trong repo ETL
 
