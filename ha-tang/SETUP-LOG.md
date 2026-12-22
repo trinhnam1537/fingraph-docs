@@ -1134,6 +1134,7 @@ Theo yêu cầu "xử lý MR conflict rồi bật mọi thứ lên để demo". 
 | Bảng cảnh báo rửa tiền | `aws glue start-job-run --profile fg-de-mcp --job-name fingraph-dev-gold-spark --arguments '{"--TRANSFORM":"gold.aml_detect"}' --number-of-workers 4 --worker-type G.2X` | Lần chạy thật đầu tiên: SUCCEEDED, 383 giây; `aml_alert` khoảng 196 nghìn dòng; analyst đọc được. Số đo: `etl/AML-DETECT.md` mục 4 |
 | Kiểm phân quyền | `..\portal-venv\Scripts\python.exe scripts\lf-check.py` | 17/17 |
 | Lịch gợi ý tuần | không đụng | `DISABLED` |
+| Tài khoản khách cho demo | `.\scripts\portal-user.ps1 add -Email <email người dùng chọn> -Group customer -ClientId 2` (bản script trên **main**; nhánh cũ chưa có nhóm `customer`) | Nhóm `customer`, `custom:client_id = 2`, `FORCE_CHANGE_PASSWORD`: lần đầu đăng nhập đổi mật khẩu và gắn MFA. Giờ đủ 3 tài khoản cho 3 chế độ |
 
 Khi gửi lệnh SSM có kết quả chứa ký tự Unicode (`→`) thì `aws.exe` báo `'charmap' codec can't encode`: đặt `$env:PYTHONUTF8='1'` trước.
 
