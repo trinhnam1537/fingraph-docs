@@ -10,7 +10,7 @@ $\times$ tháng được dựng và chia tập theo thời gian. Mô hình đư�
 biến xác suất thành danh sách gợi ý, ghi vào lớp gold và đẩy sang DynamoDB cho Reco API; mọi tương tác của người
 dùng được ghi thành sự kiện và đưa ngược về lakehouse. Mã nguồn nằm trong thư mục \texttt{recsys/} của repo ETL
 (dựng đặc trưng, mô hình, đánh giá, phục vụ, lý do, so sánh họ thuật toán, TransE, mô phỏng online, vòng huấn
-luyện lại); app nhân viên nằm ở \texttt{apps/web}.
+luyện lại); ứng dụng web nằm ở \texttt{apps/web}.
 
 \begin{figure}[htbp]
   \centering
@@ -25,7 +25,7 @@ luyện lại); app nhân viên nằm ở \texttt{apps/web}.
     \node[hop, below=of dactrung] (huanluyen) {\textbf{Huấn luyện}\\LightGBM dạng dài, hiệu chỉnh isotonic,\\registry và model card};
     \node[hop, right=of huanluyen] (phucvu) {\textbf{Tầng phục vụ}\\đủ điều kiện, luật, cool-down, ngưỡng,\\giá trị kỳ vọng, lý do SHAP};
     \node[hop, right=of dactrung] (bang) {\textbf{Bảng gợi ý}\\gold \texttt{reco\_topk}, \texttt{reco\_score};\\DynamoDB \texttt{reco-serving}};
-    \node[hop, right=of lake] (api) {\textbf{Reco API (Lambda)}\\app nhân viên (React + FastAPI)};
+    \node[hop, right=of lake] (api) {\textbf{Reco API (Lambda)}\\app web 3 chế độ (React + FastAPI)};
     \node[hop, right=of nguon] (nguoi) {\textbf{Người dùng}\\RM, marketing, kênh số, khách};
     \draw[mui] (nguon) -- (lake);
     \draw[mui] (lake) -- (dactrung);
@@ -74,7 +74,7 @@ Glue job riêng, ghi vào một database Glue riêng, nên lỗi ở tầng nào
     \node[tang, right=of gold] (pre) {\textbf{pre-train}\\bảng dài, nhãn\\3 tháng, chia tập};
     \node[tang, below=0.8cm of pre] (rec) {\textbf{recsys.v2}\\huấn luyện, chấm\\(đọc qua Athena)};
     \node[tang, left=of rec] (serve) {\textbf{Bảng gợi ý}\\gold \texttt{reco\_*},\\DynamoDB};
-    \node[tang, left=of serve] (api) {\textbf{Reco API},\\app nhân viên};
+    \node[tang, left=of serve] (api) {\textbf{Reco API},\\app web};
     \node[tang, left=of api] (ev) {\textbf{Sự kiện}\\phản hồi, ghi\\vào landing};
     \draw[mui] (src) -- (land);
     \draw[mui] (land) -- (silver);
@@ -448,32 +448,42 @@ Athena phục vụ phân tích và truy vết, DynamoDB phục vụ phản hồi
 ghi vào S3, gom lô rồi nạp vào bảng silver \texttt{reco\_event}; lần chấm sau đọc bảng này để áp chính sách liên hệ,
 và mô-đun đánh giá online đọc nó để tính tỉ lệ nhận theo nhóm.
 
-\subsection{Ứng dụng cho nhân viên}
+\subsection{Ứng dụng web ba chế độ}
 
-Người dùng nghiệp vụ dùng app web React + FastAPI chạy trên EC2 sau CloudFront, đăng nhập qua Amazon Cognito có
-xác thực hai lớp; nhóm \texttt{staff} dùng chức năng nghiệp vụ, nhóm \texttt{data-platform} có thêm quyền duyệt mô
-hình. Màn hình \textbf{Tư vấn khách} cho RM tìm khách và xem tối đa ba gợi ý, mỗi gợi ý có xác suất đã hiệu chỉnh,
-lý do, câu mở lời và phần ``vì sao không chào sản phẩm khác''; nút ``Khách đồng ý'' / ``Khách không quan tâm'' ghi sự
-kiện, còn khách nhóm đối chứng chỉ hiện thông báo không chào. Màn hình \textbf{Chiến dịch} cho marketing chọn sản
-phẩm, số khách và chi phí liên hệ, trả danh sách khách xếp theo xác suất, số khách kỳ vọng nhận lời, doanh thu và ROI
-kỳ vọng so với chọn ngẫu nhiên; màn hình này chỉ làm được vì xác suất so được giữa các khách. Màn hình \textbf{Vòng
-đời mô hình} hiển thị các vòng chấm, phiên bản đang phục vụ, phản hồi và độ lệch phân bố, và cho nhóm
-\texttt{data-platform} duyệt mô hình mới. Màn hình \textbf{Kênh số (demo)} mô phỏng app ngân hàng: khách thấy ưu đãi
-và ``vì sao bạn thấy ưu đãi này'' nhưng không thấy xác suất hay mã mô hình. Một portal Streamlit nội bộ (qua SSM
-port forward) phục vụ kỹ thuật viên.
+Mọi người dùng đi qua một app web React + FastAPI duy nhất, chạy trên EC2 sau CloudFront và đăng nhập qua Amazon
+Cognito có xác thực hai lớp. \textbf{Nhóm Cognito quyết định chế độ}, chế độ quyết định role AWS mà máy chủ dùng để
+truy vấn, và Lake Formation quyết định role đó thấy dữ liệu gì; giao diện không có ô chọn vai trò. Nhóm
+\texttt{customer} vào \textbf{chế độ khách}, chạy bằng role riêng của khách có bộ lọc dòng; mã khách lấy từ token đăng
+nhập, không bao giờ từ URL hay nội dung yêu cầu. Nhóm \texttt{staff} vào \textbf{chế độ nhân viên} bằng role
+\texttt{analyst} đã che cột thông tin cá nhân. Nhóm \texttt{data-platform} có thêm màn hình giám sát và quyền duyệt mô
+hình.
 
-\todo{Chèn 2--3 ảnh chụp: màn hình Tư vấn khách (gợi ý + lý do + vì sao không), màn hình Chiến dịch, màn hình Kênh số.}
+Ở chế độ nhân viên, màn hình \textbf{Tư vấn khách} cho RM tìm khách và xem tối đa ba gợi ý, mỗi gợi ý có xác suất đã
+hiệu chỉnh, lý do, câu mở lời và phần ``vì sao không chào sản phẩm khác''; nút ``Khách đồng ý'' / ``Khách không quan
+tâm'' ghi sự kiện. Màn hình \textbf{Chiến dịch} cho marketing chọn sản phẩm, số khách và chi phí liên hệ, trả danh
+sách khách xếp theo xác suất, số khách kỳ vọng nhận lời, doanh thu và ROI kỳ vọng so với chọn ngẫu nhiên; màn hình này
+chỉ làm được vì xác suất so được giữa các khách. Màn hình \textbf{Vòng đời mô hình} hiển thị các vòng chấm, phiên bản
+đang phục vụ, phản hồi và độ lệch phân bố; chỉ nhóm \texttt{data-platform} được duyệt mô hình mới hoặc quay về bản cũ.
+Ở chế độ khách, trang \textbf{Ưu đãi cho bạn} hiện ưu đãi của chính khách kèm ``vì sao bạn thấy ưu đãi này'', cho ẩn
+ưu đãi, và không hiện xác suất hay mã mô hình; nhân viên xem được bản mô phỏng của trang này với vài khách mẫu.
+
+Các quy tắc an toàn đặt ở máy chủ, không dựa vào giao diện: mỗi API kiểm chế độ và trả 403 khi bị gọi từ chế độ khác;
+khách nhóm đối chứng không bao giờ thấy lời chào ở bất kỳ màn hình nào, file CSV nào hay câu trả lời nào của trợ lý AI;
+lượt duyệt mô hình ghi đích danh người bấm và bị từ chối nếu phiên bản đang phục vụ đã đổi. Mỗi hành động đáng kể
+(đăng nhập, xuất danh sách, duyệt mô hình) được ghi nhật ký truy cập.
+
+\todo{Chèn 2--3 ảnh chụp: màn hình Tư vấn khách (gợi ý + lý do + vì sao không), màn hình Chiến dịch, trang Ưu đãi cho bạn ở chế độ khách.}
 
 \section{Kiểm thử}\label{sec:kiem-thu}
 % Nguồn: etl/RECSYS-V2.md §8.5; etl/KIEM-THU-APP.md; tests/ trong repo ETL
 
-Kiểm thử gồm ba tầng. \textbf{Tự động}: theo \texttt{pytest -{}-collect-only} ngày 15/12/2026, repo ETL có 63 ca cho
-hệ gợi ý và 7 ca cho các trang gợi ý của portal, API của app nhân viên có thêm 27 hàm test, tất cả chạy trên dữ liệu
-tổng hợp nhỏ, không cần AWS; khi tạo file nộp Kaggle, mã tự chấm lại tháng kiểm thử nội bộ từ chính file đầu ra và
-dừng nếu không khớp MAP@7 của báo cáo offline. \textbf{Đầu -- cuối}: Streamlit AppTest chạy các trang như người dùng
-thật, ví dụ khách mã 2 nhận ``Thẻ classic'' (7,3\%) với lý do số dư bình quân và tiền ra 3 tháng, và bấm ``Khách đồng
-ý'' ghi hai sự kiện hiển thị và chấp nhận. \textbf{Thủ công sau triển khai}: danh sách kiểm 8 nhóm cho những gì test
-tự động không thấy, như phân quyền Cognito, khách nhóm đối chứng không bao giờ được chào ở mọi màn hình và file CSV,
+Kiểm thử gồm ba tầng. \textbf{Tự động}: theo \texttt{pytest -{}-collect-only} ngày 23/12/2026, repo ETL có 63 ca cho
+hệ gợi ý và 7 ca cho logic gợi ý dùng chung của app; app web có thêm 51 hàm test (API, quyền của từng chế độ, mã khách
+lấy từ token, ẩn khách đối chứng, luật duyệt mô hình). Tất cả chạy trên dữ liệu tổng hợp nhỏ, không cần AWS. Khi tạo
+file nộp Kaggle, mã tự chấm lại tháng kiểm thử nội bộ từ chính file đầu ra và dừng nếu không khớp MAP@7 của báo cáo
+offline. \textbf{Đầu -- cuối}: ở mỗi pull request, CI dựng image thật của app và kiểm app khởi động, trả lời được.
+\textbf{Thủ công sau triển khai}: một tài khoản cho mỗi chế độ trên link thật, cùng danh sách kiểm 8 nhóm cho những gì
+test tự động không thấy, như phân quyền Cognito, khách nhóm đối chứng không bao giờ được chào ở mọi màn hình và file CSV,
 phản hồi được gửi lại khi mất mạng, sự kiện kênh số xuất hiện trong \texttt{reco\_event}.
 
 \section{Kết chương}
