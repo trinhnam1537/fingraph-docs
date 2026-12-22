@@ -474,10 +474,11 @@ lượt duyệt mô hình ghi đích danh người bấm và bị từ chối n�
 
 \Cref{fig:tu-van-khach,fig:ho-so-360,fig:chien-dich,fig:uu-dai-khach} là ảnh chụp app trên dữ liệu core banking tháng
 11/2023. Ở \cref{fig:chien-dich}, khách đầu danh sách có khả năng nhận 100\%: đây không phải mô hình chắc chắn, mà là
-bậc cuối của hàm isotonic cho thẻ vàng. Trên tập kiểm định, mọi điểm thô từ 0,068 trở lên chỉ có một khách và khách đó
-đã mua, nên isotonic gán bậc này giá trị 1; bậc ngay dưới là 0,125 (một trên tám). Thẻ vàng hiếm nên phần đuôi của hàm
-hiệu chỉnh dựa trên rất ít mẫu. Cách sửa là gộp các bậc cuối tới khi đủ số mẫu tối thiểu, hoặc chặn trên xác suất hiển
-thị, rồi mới dùng xác suất này để tính giá trị kỳ vọng.
+bậc cuối của hàm isotonic cho thẻ vàng. Trong model card, hàm này bằng 0,125 ở điểm thô 0,061 và bằng 1 từ điểm thô
+0,068 trở lên (giữa hai mốc được nội suy tuyến tính): trên tập kiểm định, nhóm điểm thô cao nhất chỉ gồm khách đã mua.
+Thẻ vàng hiếm nên phần đuôi của hàm hiệu chỉnh dựa trên rất ít mẫu, đúng hiện tượng ``isotonic làm xấu đi ở sản phẩm
+hiếm'' của \cref{sec:hieu-chinh}. Con số này kéo theo giá trị kỳ vọng và lãi trên chi phí của chiến dịch. Cách sửa là
+gộp các bậc cuối tới khi đủ số mẫu tối thiểu, hoặc chặn trên xác suất hiển thị.
 
 \begin{figure}[htbp]
   \centering
