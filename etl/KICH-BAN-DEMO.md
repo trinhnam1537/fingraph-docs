@@ -107,7 +107,7 @@ này được che ngay ở pipeline, nhân viên vẫn nhận ra khách mà khô
 | 4.2 | Cùng khách, mở "Vì sao chưa chào" | Thẻ vàng: cần số dư ≥ 50.000 CZK, hiện 37.812. Thẻ junior: cần 25–60 tuổi, khách 21 tuổi. Thẻ classic: đã có | "Luật nằm trong ontology. Sửa luật là mọi kênh đổi theo, không sửa code" |
 | 4.3 | Khách **2** | **Thẻ vàng**, 3,9%; số dư 74.949 CZK (cao hơn 58% khách), đủ điều kiện. Khoản vay, thẻ classic, thẻ junior: đã có | "Khách khác, gợi ý khác, lý do khác" |
 | 4.4 | Marketing → **Chiến dịch**, sản phẩm khoản vay | Danh sách khách và ước tính kết quả | "Chiều ngược lại: có sản phẩm, tìm khách" |
-| 4.5 | Chiếu `docs/RECSYS-SANTANDER.md` mục 6.2 | Gợi ý đầu đúng 81% trong khoảng 20 sản phẩm; cách phổ biến nhất 45% | "Cùng kiến trúc, kiểm trên bộ chuẩn quốc tế, Kaggle chấm độc lập: 0,0283" |
+| 4.5 | Cửa sổ NV, Marketing → **Gợi ý trên Santander** (trang tạm, ETL #60) | Mô hình của nhóm: gợi ý đầu đúng 81,3%, MAP@3 0,858; kiểu Kaggle 82,1% / 0,864; phổ biến nhất 45%; ngẫu nhiên 6,5%. Top 1% khách mua thẻ tín dụng gấp 58 lần ngẫu nhiên. 17 tháng dữ liệu, 931 nghìn khách tháng cuối | "Cùng kiến trúc, kiểm trên dữ liệu ngân hàng thật 13,6 triệu dòng. Thua cách kiểu Kaggle 0,006 MAP@3 nhưng có xác suất đã hiệu chỉnh, cần để chọn khách chiến dịch. Santander mới đánh giá, chưa phục vụ gợi ý từng khách" |
 
 **Không dùng khách 3757:** đã có thẻ vàng mà vẫn được chào thẻ classic (235 khách bị như vậy, đo 12-12). Nếu bị hỏi: thiếu luật "không chào hạng thấp hơn",
 sẽ thêm vào ontology.
