@@ -3,12 +3,12 @@
 \section{Kiến trúc tổng quan}\label{sec:kien-truc}
 % Nguồn: etl/RECSYS-V2.md §2, §14.2; etl/SAN-PHAM-CUOI.md §4
 
-Hệ gợi ý dựng trên lakehouse sẵn có của đồ án (\cref{fig:kien-truc}). Dữ liệu nguồn đi qua các lớp bronze,
+Hệ gợi ý được xây dựng trên một lakehouse trên AWS (\cref{fig:kien-truc}). Dữ liệu nguồn đi qua các lớp bronze,
 silver, gold trên Amazon S3 (Apache Iceberg, phân quyền bằng Lake Formation). Từ lớp silver, bảng đặc trưng khách
 $\times$ tháng được dựng và chia tập theo thời gian. Mô hình được huấn luyện, hiệu chỉnh và ghi vào kho mô hình
 (registry) kèm model card (dữ liệu, các tháng huấn luyện và kiểm định, tham số, chỉ số). Mỗi lần chấm, tầng phục vụ
 biến xác suất thành danh sách gợi ý, ghi vào lớp gold và đẩy sang DynamoDB cho Reco API; mọi tương tác của người
-dùng được ghi thành sự kiện và đưa ngược về lakehouse. Mã nguồn nằm trong thư mục \texttt{recsys/} của repo ETL
+dùng được ghi thành sự kiện và đưa ngược về lakehouse. Mã nguồn hệ gợi ý nằm trong thư mục \texttt{recsys/}
 (dựng đặc trưng, mô hình, đánh giá, phục vụ, lý do, so sánh họ thuật toán, TransE, mô phỏng online, vòng huấn
 luyện lại); ứng dụng web nằm ở \texttt{apps/web}.
 
@@ -101,8 +101,8 @@ trùng lặp, kiểm tra chất lượng rồi ghi bảng Iceberg trong \texttt{
 Lỗi riêng của nguồn Santander được xử lý ở đây (\cref{sec:tien-xu-ly}); job dừng nếu số dòng dưới 13 triệu hoặc có
 khóa (khách, tháng) trùng.
 
-\paragraph{Gold và pre-train.} Hai tầng này là PySpark viết tay, chạy trên hai Glue job dùng chung
-(\texttt{fingraph-dev-gold-spark}, \texttt{fingraph-dev-pretrain-spark}); mỗi logic là một module có hàm
+\paragraph{Gold và pre-train.} Hai tầng này là PySpark viết tay, chạy trên hai Glue job dùng chung,
+một cho gold và một cho pre-train; mỗi logic là một module có hàm
 \texttt{run(spark, args)}, chọn bằng tham số \texttt{-{}-TRANSFORM}. Logic ở đây gồm lưới khách $\times$ tháng, cửa sổ
 trượt và nhãn nhìn về tương lai, nên không khai báo bằng YAML như hai tầng trước. Mọi bảng ghi bằng
 \texttt{createOrReplace}: mỗi lần chạy tính lại toàn bộ, chạy lại không sinh dòng thừa, và bản cũ vẫn còn dưới dạng
@@ -126,7 +126,7 @@ snapshot Iceberg để truy lại. \Cref{tab:bang-du-lieu} liệt kê các bản
     silver\_corebank.\allowbreak reco\_event & Sự kiện hiển thị, nhấp, chấp nhận, bỏ qua \\
     \bottomrule
   \end{tabularx}
-  \caption[Các bảng trên lakehouse mà hệ gợi ý đọc và ghi.]{Các bảng trên lakehouse mà hệ gợi ý đọc và ghi (database \texttt{track\_a\_gold}, \texttt{track\_a\_pretrain}, \texttt{silver\_corebank}).}
+  \caption[Các bảng trên lakehouse mà hệ gợi ý đọc và ghi.]{Các bảng trên lakehouse mà hệ gợi ý đọc và ghi (database gold, pre-train và \texttt{silver\_corebank}).}
   \label{tab:bang-du-lieu}
 \end{table}
 
@@ -148,7 +148,7 @@ tệp mô hình và model card. Bản sao registry trong git chỉ để đọc.
 \subsection{Vòng MLOps hằng tuần}
 
 Vòng tuần (\texttt{recsys/v2/pipeline.py}) chạy thành một tác vụ ECS Fargate theo lịch EventBridge, 22:00 Chủ nhật,
-từ một image Docker do CI của repo ETL đẩy lên ECR. Fargate được chọn vì quota huấn luyện SageMaker của tài khoản
+từ một image Docker do CI build và đẩy lên ECR. Fargate được chọn vì quota huấn luyện SageMaker của tài khoản
 bằng 0, trong khi Fargate có 30 vCPU. Mỗi vòng có mã riêng (ví dụ \texttt{weekly-20261211-143503}) và gửi email kết quả
 qua SNS. \Cref{fig:vong-mlops} cho thấy các bước.
 
@@ -516,7 +516,7 @@ gộp các bậc cuối tới khi đủ số mẫu tối thiểu, hoặc chặn 
 \section{Kiểm thử}\label{sec:kiem-thu}
 % Nguồn: etl/RECSYS-V2.md §8.5; etl/KIEM-THU-APP.md; tests/ trong repo ETL
 
-Kiểm thử gồm ba tầng. \textbf{Tự động}: theo \texttt{pytest -{}-collect-only} ngày 23/12/2026, repo ETL có 63 ca cho
+Kiểm thử gồm ba tầng. \textbf{Tự động}: theo \texttt{pytest -{}-collect-only} ngày 23/12/2026, mã nguồn có 63 ca cho
 hệ gợi ý và 7 ca cho logic gợi ý dùng chung của app; app web có thêm 51 hàm test (API, quyền của từng chế độ, mã khách
 lấy từ token, ẩn khách đối chứng, luật duyệt mô hình). Tất cả chạy trên dữ liệu tổng hợp nhỏ, không cần AWS. Khi tạo
 file nộp Kaggle, mã tự chấm lại tháng kiểm thử nội bộ từ chính file đầu ra và dừng nếu không khớp MAP@7 của báo cáo
