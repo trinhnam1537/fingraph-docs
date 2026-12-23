@@ -1135,6 +1135,8 @@ Theo yêu cầu "xử lý MR conflict rồi bật mọi thứ lên để demo". 
 | Kiểm phân quyền | `..\portal-venv\Scripts\python.exe scripts\lf-check.py` | 17/17 |
 | Lịch gợi ý tuần | không đụng | `DISABLED` |
 | Tài khoản khách cho demo | `.\scripts\portal-user.ps1 add -Email <email người dùng chọn> -Group customer -ClientId 2` (bản script trên **main**; nhánh cũ chưa có nhóm `customer`) | Nhóm `customer`, `custom:client_id = 2`, `FORCE_CHANGE_PASSWORD`: lần đầu đăng nhập đổi mật khẩu và gắn MFA. Giờ đủ 3 tài khoản cho 3 chế độ |
+| Máy Kafka bị thu hồi lúc **12:51 giờ VN** | CloudTrail `BidEvictedEvent`, không ai terminate | Spot `i-0360865a1f204d29f` mất, **chưa dựng lại**: streaming thẻ, Postgres core banking, ClickHouse, Grafana tạm không có. Ổ dữ liệu `vol-0614bbf05b095af9e` còn (`available`). Dựng lại: `terraform apply -target module.kafka.aws_instance.kafka -target module.kafka.aws_volume_attachment.data` (envs/dev, `fingraph-mcp`) như mục 12-20 |
+| Kiểm demo hệ gợi ý (20:30 giờ VN) | Athena (analyst) `reco_topk`; Reco API ký SigV4 `/v1/recommendations/{14624,2}` | Champion `v2-20261205-1600`, tháng 2023-11: khách 14624 → `loan` 0,133; khách 2 → `card_gold` 0,039, khớp kịch bản. App healthz 200, Neptune `available` |
 
 Khi gửi lệnh SSM có kết quả chứa ký tự Unicode (`→`) thì `aws.exe` báo `'charmap' codec can't encode`: đặt `$env:PYTHONUTF8='1'` trước.
 
