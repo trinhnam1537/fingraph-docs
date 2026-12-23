@@ -98,6 +98,8 @@ Nói rõ: dữ liệu thẻ và nhãn gian lận là **mô phỏng**, nên con s
 
 ## 4. Hệ gợi ý (5 phút)
 
+Bản chi tiết từng bước, kèm Chiến dịch, kênh khách, vòng đời mô hình và Santander: [KICH-BAN-DEMO-GOI-Y.md](KICH-BAN-DEMO-GOI-Y.md).
+
 Cửa sổ NV, Khách hàng → **Tư vấn khách**. Ô tìm khách ở thanh trên cùng tìm theo tên, số tài khoản hoặc mã khách. Tên chỉ hiện dạng "Denisa D.": bảng
 này được che ngay ở pipeline, nhân viên vẫn nhận ra khách mà không ai đọc được họ tên đầy đủ (nối với ý phân quyền ở phần 2).
 
