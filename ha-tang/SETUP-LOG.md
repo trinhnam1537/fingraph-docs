@@ -1121,6 +1121,28 @@ Kết quả lần 1: 29 resource xong, lỗi ở `aws_lambda_function.watchdog`:
 2. Đặt `recsys_weekly_enabled` theo ý muốn rồi apply đầy đủ (kiểm kỹ diff portal/Reco API).
 3. Tắt Neptune, streaming và portal.
 
+### Tạm dừng Neptune + streaming để giảm chi phí (12-24)
+
+Kiểm trạng thái lúc 12-24 (profile `fingraph-mcp`):
+
+| Thành phần | Thấy gì | Làm gì |
+|---|---|---|
+| Neptune `fingraph-dev-graph` | `available`: AWS đã tự bật lại sau 7 ngày dừng (lần dừng 13-12), tính tiền ~0,14 USD/giờ | `stop-db-cluster`, chờ đến `stopped` (~6 phút). Cụm và instance `fingraph-dev-graph-1` đều `stopped` |
+| Máy Kafka `fingraph-dev-kafka` | **Không còn máy.** CloudTrail có `BidEvictedEvent` lúc 2026-12-23 12:51 (+07): AWS thu hồi spot one-time, máy bị terminate | Không làm gì. Ổ dữ liệu `vol-0614bbf05b095af9e` (50 GB) còn nguyên, trạng thái `available` |
+| Streaming (producer, kafka-sink, ClickHouse ingest) | Tắt theo máy Kafka. Không có Glue job nào RUNNING, không có EventBridge Schedule nào ENABLED | Không cần lệnh `streaming.sh stop` |
+| Portal `fingraph-dev-portal` | `running` (dựng lại bởi `gha-apply` 12-22) | Giữ nguyên, người dùng chỉ yêu cầu dừng Neptune và streaming |
+
+```powershell
+aws neptune stop-db-cluster --profile fingraph-mcp --region ap-southeast-1 --db-cluster-identifier fingraph-dev-graph
+aws neptune describe-db-clusters --profile fingraph-mcp --db-cluster-identifier fingraph-dev-graph --query "DBClusters[0].Status" --output text   # đạt: stopped
+# Tìm lý do máy Kafka biến mất
+aws cloudtrail lookup-events --profile fingraph-mcp --lookup-attributes AttributeKey=EventName,AttributeValue=BidEvictedEvent --start-time 2026-12-19T00:00:00Z
+```
+
+**Hệ quả khi máy Kafka mất:** Postgres core banking (nguồn ETL hằng ngày), ClickHouse và Grafana cũng tắt theo, nên job
+nguồn đọc Postgres sẽ lỗi cho tới khi dựng lại máy. Dựng lại = `terraform apply` có chọn lọc `module.kafka` (máy mới gắn
+lại ổ cũ, như lần 12-20). **Hạn:** Neptune sẽ tự bật lại khoảng **31-12**, phải chạy lại lệnh stop trước ngày đó.
+
 ### Workspace nền tảng trong app + Grafana / Redpanda Console qua app (12-24), CHƯA apply, CHƯA merge
 
 Mục đích: nhóm data-platform vận hành mọi thứ trong app FinGraph, không phải dùng CLI + MFA hay port forward SSM nữa: job, entry, streaming, Grafana, Redpanda Console, AWS Console.

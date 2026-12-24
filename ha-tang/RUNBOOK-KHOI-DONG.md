@@ -7,22 +7,21 @@ cd D:\hust_materials\Do_an_Trinh_hai_nam\Hai_nam_graduation_project
 git switch main; git pull       # script vận hành theo bản trên main (vd. assume-all ở scripts\iam\ từ 13-12)
 ```
 
-## 0. Trạng thái khi tạm dừng (13-12-2026, 23:46 giờ VN)
+## 0. Trạng thái khi tạm dừng (24-12-2026)
 
 | Thành phần | Trạng thái | Ghi chú |
 |---|---|---|
-| Streaming thẻ (producer, kafka-sink, ClickHouse ingest) | **TẮT** | Cờ `TAT`, lag `fingraph-rt-clickhouse` = 0, offset giữ nguyên |
-| Máy portal `fingraph-dev-portal` | **TẮT** (stopped) | Link CloudFront sẽ báo lỗi 502/504 cho tới khi bật lại |
-| Neptune `fingraph-dev-graph` | **TẮT** (stopped) | AWS tự bật lại sau 7 ngày dừng |
+| Streaming thẻ (producer, kafka-sink, ClickHouse ingest) | **TẮT** | Tắt theo máy Kafka |
+| Máy portal `fingraph-dev-portal` | **Đang chạy** | Dựng lại bởi CI apply 22-12 |
+| Neptune `fingraph-dev-graph` | **TẮT** (stopped 24-12) | AWS tự bật lại sau 7 ngày dừng |
 | Lịch gợi ý tuần `fingraph-dev-recsys-weekly` | **DISABLED** | Tắt từ 12-13 để số liệu demo đứng yên |
-| Máy Kafka `fingraph-dev-kafka` | **Vẫn chạy** | Giữ Redpanda, Postgres core banking (nguồn ETL hằng ngày), ClickHouse, Grafana. Không tắt máy này |
+| Máy Kafka `fingraph-dev-kafka` | **KHÔNG CÒN MÁY** | AWS thu hồi spot 23-12 12:51. Ổ dữ liệu `vol-0614bbf05b095af9e` còn nguyên. Redpanda, Postgres core banking (nguồn ETL hằng ngày), ClickHouse, Grafana đều tắt theo. Dựng lại bằng `terraform apply` có chọn lọc `module.kafka` (SETUP-LOG 12-24) trước mục 3 |
 
 ### Hạn phải nhớ
 
 | Hạn | Việc | Vì sao |
 |---|---|---|
-| **trước 18-12** | `.\scripts\neptune-session.ps1 stop -Profile fingraph-mcp` | Neptune dừng quá 7 ngày thì AWS tự bật lại (~0,14 USD/giờ) |
-| **trước 20-12** | Bật streaming lại (mục 3) ít nhất một lần | Topic Kafka giữ tin 7 ngày; quá hạn thì kafka-sink mất phần tin chưa kịp ghi xuống lake |
+| **trước 31-12** | `.\scripts\neptune-session.ps1 stop -Profile fingraph-mcp` | Neptune dừng quá 7 ngày thì AWS tự bật lại (~0,14 USD/giờ) |
 
 ## 1. Nạp credential (luôn làm đầu tiên)
 
