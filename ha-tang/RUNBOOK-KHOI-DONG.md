@@ -128,7 +128,8 @@ Invoke-Kafka @("journalctl -u fingraph-cards-stream -n 20 --no-pager", "journalc
 Mỗi lệnh chạy trong **một cửa sổ PowerShell riêng** và giữ cửa sổ đó mở. Mỗi cửa sổ mới phải gán lại `$K` (mục 2).
 
 ```powershell
-# Cửa sổ C: Grafana -> http://localhost:3000, user admin
+# Cửa sổ C: Grafana -> http://localhost:3000/grafana/ (từ 12-24; trước đó http://localhost:3000), user admin
+# Sau khi apply + merge feat/platform-ops: không cần cửa sổ này, mở <link app>/grafana/ hoặc trang Workspace > Streaming
 aws ssm start-session --profile fingraph-mcp --target $K --document-name AWS-StartPortForwardingSession --parameters "portNumber=3000,localPortNumber=3000"
 
 # Cửa sổ D: Redpanda Console -> http://localhost:8080
@@ -149,7 +150,7 @@ Invoke-Kafka @("sudo cat /data/realtime-secrets/grafana_admin_password")
 |---|---|---|
 | A | `https://d2il2y4c8nvtmr.cloudfront.net` | Đăng nhập được, trang khách hàng có số liệu |
 | B | `http://localhost:8503` | Đổi được 3 vai trò |
-| C | `http://localhost:3000` → dashboard "Gian lận thẻ — realtime" | Số giao dịch/phút > 0, có cảnh báo |
+| C | `http://localhost:3000/grafana/` (hoặc `<link app>/grafana/`) → dashboard "Gian lận thẻ — realtime" | Số giao dịch/phút > 0, có cảnh báo |
 | D | `http://localhost:8080` → Consumer Groups | `fingraph-rt-clickhouse` lag ≈ 0 |
 | E, F | AWS Console: Step Functions `fingraph-dev-job-runner`, S3 `fingraph-lakehouse-dev-439024108643` | Mở được |
 

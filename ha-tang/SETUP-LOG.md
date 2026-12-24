@@ -1121,6 +1121,41 @@ Kết quả lần 1: 29 resource xong, lỗi ở `aws_lambda_function.watchdog`:
 2. Đặt `recsys_weekly_enabled` theo ý muốn rồi apply đầy đủ (kiểm kỹ diff portal/Reco API).
 3. Tắt Neptune, streaming và portal.
 
+### Workspace nền tảng trong app + Grafana / Redpanda Console qua app (12-24), CHƯA apply, CHƯA merge
+
+Mục đích: nhóm data-platform vận hành mọi thứ trong app FinGraph, không phải dùng CLI + MFA hay port forward SSM nữa: job, entry, streaming, Grafana, Redpanda Console, AWS Console.
+Thiết kế và cách dùng: [../etl/WORKSPACE-APP.md](../etl/WORKSPACE-APP.md).
+
+- Repo hạ tầng, nhánh `feat/platform-ops` (commit `c20bd60`):
+  - Compose máy Kafka: Grafana chạy ở `/grafana/` với auth proxy (`PROXY_ALLOW_CIDR` = dải VPC) và mở cổng 3000 trên máy.
+  - Security group: portal được đi ra 3000 và 8080 tới máy Kafka; máy Kafka chỉ nhận hai cổng đó từ portal.
+  - `sts:SetSourceIdentity`: thêm vào trust của persona và vào quyền của role portal.
+- Repo ETL, nhánh `feat/platform-ops`: code app, proxy, cột `paused` trong orchestrator.
+
+**`user_data` máy Kafka đổi, nên apply sẽ dựng lại máy.** Ổ EBS dữ liệu giữ nguyên, máy mất khoảng 5 phút, mã máy đổi (runbook tìm máy theo tag). Nếu đang demo thì chưa apply.
+
+Chạy lại, theo thứ tự (plan đầy đủ của dev còn thay đổi lệch như lần 12-20, nên apply có chọn lọc):
+
+```powershell
+cd terraform\envs\dev        # repo ha tang, sau khi merge feat/platform-ops (hoac checkout nhanh)
+$env:AWS_PROFILE = "fingraph"  # TerraformAdmin, MFA
+terraform plan -out ws.plan `
+  -target="module.governance.aws_iam_role.persona" `
+  -target="module.portal.aws_iam_role_policy.portal" `
+  -target="module.portal.aws_security_group.portal" `
+  -target="module.portal.aws_vpc_security_group_ingress_rule.kafka_from_portal" `
+  -target="module.kafka.aws_instance.kafka[0]"
+# Doc plan: may portal KHONG duoc replace (user_data portal khong doi); may Kafka replace; 2 rule SG moi
+terraform apply ws.plan
+```
+
+Sau đó:
+1. Merge PR ETL `feat/platform-ops`. CI deploy Lambda trigger / schedule-sync và image app.
+2. Kiểm W1–W10 ở WORKSPACE-APP mục 5.
+3. Từ đây Grafana qua SSM port forward ở `http://localhost:3000/grafana/` (không còn ở `/`).
+
+Hoàn tác: `git revert` hai commit trên rồi apply lại đúng các `-target` trên. Lần này máy Kafka cũng bị dựng lại.
+
 ### Đo độ trễ streaming bằng thời điểm Kafka (12-12), CHỜ apply sau demo
 
 `event_ts` trong ClickHouse là đồng hồ simulator (có thể chạy nhanh hơn giờ thật), nên không đo được độ trễ. Thêm cột
