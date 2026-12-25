@@ -1143,6 +1143,37 @@ aws cloudtrail lookup-events --profile fingraph-mcp --lookup-attributes Attribut
 nguồn đọc Postgres sẽ lỗi cho tới khi dựng lại máy. Dựng lại = `terraform apply` có chọn lọc `module.kafka` (máy mới gắn
 lại ổ cũ, như lần 12-20). **Hạn:** Neptune sẽ tự bật lại khoảng **31-12**, phải chạy lại lệnh stop trước ngày đó.
 
+### Bật lại app + máy Kafka + lịch gợi ý tuần, giữ tắt streaming và Neptune (12-25), ĐÃ chạy
+
+Quyết định của chủ hệ thống: dựng lại máy Kafka theo bản trên `main`; lịch batch `corebank_*` giữ tắt (chạy tay khi cần);
+bật lại lịch gợi ý tuần; streaming và Neptune giữ tắt.
+
+| Việc | Lệnh | Kết quả |
+|---|---|---|
+| App | `portal.ps1 status` + mở link CloudFront | `i-0c1d15ab78e4452ea` running, link 200 (máy chạy sẵn từ 12-22) |
+| Máy Kafka | Apply có chọn lọc từ worktree `wt-infra-kafka` (main `2cd8f97`, `core.autocrlf=false`), lệnh dưới | `2 added, 5 changed, 0 destroyed`. Máy mới `i-0dabcf0ce8d621fac` (10.0.0.83), gắn lại `vol-0614bbf05b095af9e`. Glue `src-spark` / `src-shell` nhận broker mới; quyền SSM của role data-engineer và task gợi ý trỏ máy mới; alarm `kafka-status-check` theo máy mới |
+| Streaming | Cờ `/data/streaming/ENABLED` còn từ 12-22 nên máy tự `streaming.sh start` khi khởi động. Chờ `cloud-init status --wait` rồi `streaming.sh stop` | Cờ `TAT`, producer + sink `disabled / inactive`, ingest MV 0, lag 0. 5 container chạy: redpanda, corebank-db, clickhouse, grafana, console |
+| Lịch gợi ý tuần | `.\scripts\mlops.ps1 schedule on -Profile fingraph-mcp` | `ENABLED`, `cron(0 22 ? * SUN *)` Asia/Ho_Chi_Minh. PR hạ tầng #56 đặt `recsys_weekly_enabled = true` cho khớp (chưa merge) |
+| Neptune | không đụng | `stopped` |
+
+```powershell
+# Worktree từ main, xuống dòng LF như CI (checkout CRLF trên Windows làm 8 file aws_s3_object.realtime bị coi là đổi)
+git worktree add ..\wt-infra-kafka origin/main --detach
+cd ..\wt-infra-kafka; git config core.autocrlf false; git rm -q -r --cached terraform/modules/kafka; git reset -q --hard HEAD
+cd terraform\envs\dev; $env:AWS_PROFILE='fingraph-mcp'; terraform init
+terraform plan -out kafka.tfplan -target="module.kafka.aws_instance.kafka[0]" -target="module.kafka.aws_volume_attachment.data[0]" `
+  -target="module.ops.aws_cloudwatch_metric_alarm.kafka_status[0]" -target='module.sourcing.aws_glue_job.profile[\"src-shell\"]' `
+  -target="module.sourcing.aws_glue_job.spark[0]" -target='module.governance.aws_iam_role_policy.persona[\"data_engineer\"]' `
+  -target="module.recsys_train.aws_iam_role_policy.task"      # đạt: 2 to add, 5 to change, 0 to destroy
+terraform apply kafka.tfplan
+```
+
+**Plan đầy đủ của dev (chỉ xem, không apply) còn lệch:** `portal.aws_ssm_parameter.auth`, `portal.aws_cloudfront_function.oidc`,
+`recsys_api.aws_lambda_function.api`, `neptune[0].aws_lambda_function.ops`, `ops.aws_lambda_function.watchdog`
+(`source_code_hash`). Giống bảng 12-20: không apply chung khi chưa kiểm từng cái.
+**Máy Kafka mất lần 2 trong tuần (12-22 thay máy bởi CI, 12-23 bị thu hồi spot):** lần sau mất máy, cờ streaming trên EBS
+quyết định máy mới có tự bật streaming hay không; tắt streaming bằng `streaming.sh stop` để xoá cờ.
+
 ### Workspace nền tảng trong app + Grafana / Redpanda Console qua app (12-24), CHƯA apply, CHƯA merge
 
 Mục đích: nhóm data-platform vận hành mọi thứ trong app FinGraph, không phải dùng CLI + MFA hay port forward SSM nữa: job, entry, streaming, Grafana, Redpanda Console, AWS Console.

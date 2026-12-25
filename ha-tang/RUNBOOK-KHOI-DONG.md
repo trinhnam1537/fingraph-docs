@@ -7,15 +7,16 @@ cd D:\hust_materials\Do_an_Trinh_hai_nam\Hai_nam_graduation_project
 git switch main; git pull       # script vận hành theo bản trên main (vd. assume-all ở scripts\iam\ từ 13-12)
 ```
 
-## 0. Trạng thái khi tạm dừng (24-12-2026)
+## 0. Trạng thái hiện tại (25-12-2026)
 
 | Thành phần | Trạng thái | Ghi chú |
 |---|---|---|
-| Streaming thẻ (producer, kafka-sink, ClickHouse ingest) | **TẮT** | Tắt theo máy Kafka |
-| Máy portal `fingraph-dev-portal` | **Đang chạy** | Dựng lại bởi CI apply 22-12 |
+| Streaming thẻ (producer, kafka-sink, ClickHouse ingest) | **TẮT** | Cờ `TAT`, lag 0 (25-12) |
+| Máy portal `fingraph-dev-portal` | **Đang chạy** | Link CloudFront 200 |
 | Neptune `fingraph-dev-graph` | **TẮT** (stopped 24-12) | AWS tự bật lại sau 7 ngày dừng |
-| Lịch gợi ý tuần `fingraph-dev-recsys-weekly` | **DISABLED** | Tắt từ 12-13 để số liệu demo đứng yên |
-| Máy Kafka `fingraph-dev-kafka` | **KHÔNG CÒN MÁY** | AWS thu hồi spot 23-12 12:51. Ổ dữ liệu `vol-0614bbf05b095af9e` còn nguyên. Redpanda, Postgres core banking (nguồn ETL hằng ngày), ClickHouse, Grafana đều tắt theo. Dựng lại bằng `terraform apply` có chọn lọc `module.kafka` (SETUP-LOG 12-24) trước mục 3 |
+| Lịch gợi ý tuần `fingraph-dev-recsys-weekly` | **ENABLED** (25-12) | Chủ nhật 22:00 giờ VN; mỗi vòng thay gợi ý đang phục vụ. Cần số liệu đứng yên thì `mlops.ps1 schedule off` |
+| Lịch batch `corebank_*` | **Tắt** (từ 10-20) | Chạy tay khi cần |
+| Máy Kafka `fingraph-dev-kafka` | **Đang chạy** | Dựng lại 25-12 (spot bị thu hồi 23-12). Giữ Redpanda, Postgres core banking, ClickHouse, Grafana. Không tắt máy này |
 
 ### Hạn phải nhớ
 
