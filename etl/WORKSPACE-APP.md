@@ -78,7 +78,7 @@ Nếu merge ETL trước khi apply hạ tầng: các trang xem vẫn chạy bìn
 | # | Kiểm | Kỳ vọng |
 |---|---|---|
 | W1 | Tài khoản `staff` mở `/jobs`, `/grafana/` | 403, không có menu Workspace |
-| W2 | `data-platform` mở `/jobs`, `/entries` | danh sách job / entry, lần chạy gần nhất khớp tab Bảng xếp hạng job |
+| W2 | `data-platform` mở `/jobs`, `/entries` | danh sách job / entry, lần chạy gần nhất khớp tab Giám sát › Lần chạy |
 | W3 | Đăng nhập trên 15 phút, bấm Chạy ngay | "Cần xác thực lại", bấm vào thì Cognito hỏi mật khẩu + TOTP, quay về đúng job |
 | W4 | Chạy ngay `xfm.gold.card_fraud_eval` | Glue run mới, log đầu ra hiện và tự làm mới; CloudTrail `StartJobRun` có `sourceIdentity` = email |
 | W5 | Tạm dừng lịch một entry có lịch | EventBridge Schedule của entry biến mất; tick sau ghi `SKIPPED`; Tiếp tục thì lịch có lại |
@@ -94,3 +94,40 @@ Nếu merge ETL trước khi apply hạ tầng: các trang xem vẫn chạy bìn
 - Lệnh trên máy Kafka bị giới hạn ở `streaming.sh status|start|stop` bằng code app. IAM chỉ giới hạn được document (`AWS-RunShellScript`) và máy, không giới hạn được nội dung lệnh. Muốn chặt hơn: tạo SSM document riêng có `allowedValues`.
 - Log Glue của lần chạy `src` / `slv` **đang chạy** được ghép theo thời điểm khởi động (lệch tối đa 15 phút). Khi chạy xong thì dùng `glue_run_id` lưu trong `ORCH#`.
 - Grafana Live (websocket) không qua proxy.
+
+## 7. Giám sát nền tảng (`/giam-sat`, 12-25)
+
+Hai trang tách vai và link qua lại:
+- **Giám sát** trả lời đang hỏng gì, vì sao, tốn bao nhiêu.
+- **Workspace › Job** là danh mục job, chứa log đầy đủ và cấu hình.
+
+Code: `apps/web/monitor.py` gồm các hàm thuần (test ở `tests/web/test_monitor.py`), endpoint `/api/monitor/*` trong `apps/web/main.py`, giao diện `apps/web/ui/src/pages/monitor/`. Phần thao tác dùng chung với Workspace nằm ở `operate.tsx`.
+
+| Tab | Đường dẫn | Câu hỏi | Nội dung chính |
+|---|---|---|---|
+| Tổng quan | `/giam-sat` | Hệ thống có ổn không, có gì cần xử lý ngay? | KPI có so với kỳ trước (thành công 24 giờ / 7 ngày, sự cố, đang chạy, độ tươi, ngân sách, máy bật). **Sự cố đang mở**: job lỗi / treo, cộng sự cố watchdog (stale, backlog, nodata). Dải tầng pipeline. Biểu đồ lần chạy 14 ngày, bấm vào cột để xem ngày đó. |
+| Lần chạy | `/giam-sat/lan-chay` | Job nào lỗi, vì sao, chạy lại thế nào? | Sức khoẻ từng job ở mọi tầng: 12 lần gần nhất, p50 / p95 kèm sparkline, cờ chậm (lần cuối > 2 × trung vị), cờ bản ghi (0 dòng hoặc giảm quá nửa). Lần chạy gần nhất. Nhóm lỗi đã chuẩn hoá. Bộ lọc nằm trên URL. |
+| Độ tươi dữ liệu | `/giam-sat/do-tuoi` | Dataset nào cũ quá ngưỡng? | So với `alert.max_age_hours`, có xét lịch bật / tắt; liệt kê silver hạ nguồn. Backlog silver kèm lệnh `scripts/backfill.py --by-day`. Cờ file nhỏ / snapshot từ `ops.table_health`, kèm lệnh `scripts/iceberg_maintenance.py`. |
+| Streaming | `/giam-sat/streaming` | Luồng thẻ có chảy không? | Trạng thái luồng, lô 24 giờ, độ trễ lô, sự cố, job của luồng. Bật / tắt và consumer lag nằm ở Workspace › Streaming. |
+| Chi phí | `/giam-sat/chi-phi` | Tiền đi đâu, cái gì nên tắt? | Chi phí mỗi ngày xếp chồng theo 5 thành phần lớn nhất cộng "Khác". Ngày tăng đột biến (> 1,5 × TB 7 ngày). Tài nguyên tốn nhất, chi phí theo job Glue, tiền tốn cho lần chạy lỗi, gợi ý tiết kiệm. |
+| Hiệu năng Spark | `/giam-sat/spark` | Job nào chậm dần, cấp máy thừa hay thiếu? | Xu hướng 30 ngày, cờ chậm dần (p50 7 ngày > 1,3 × p50 30 ngày), CPU / heap / task lỗi, USD và DPU-giờ, gợi ý cỡ máy (`number_of_workers`, `worker_type` trong YAML). |
+| Nhật ký truy cập | `/giam-sat/nhat-ky` | Ai đã làm gì? | Lọc theo người, theo việc, và "mọi thao tác trên AWS" (`ws_*`). Thao tác trên job có link tới đúng lần chạy. |
+
+**Thao tác** (Chạy lại, Dừng, Tạm dừng / Tiếp tục lịch) gọi lại `/api/ws/jobs/*`, nên vẫn đòi xác thực lại (step-up MFA) và có ghi audit. Không có endpoint ghi mới.
+
+**Menu ⋯** của mỗi job / lần chạy gồm:
+- Mở trong Workspace.
+- YAML trên GitHub và link sửa YAML. Đường dẫn file lấy từ cột `config_path` do `config_sync` ghi. Mọi sửa cấu hình vẫn đi qua pull request.
+- Lần chạy Glue, log CloudWatch, execution Step Functions, Glue job, item DynamoDB. Các link này mở qua `/api/ws/console` với `destination`: link đăng nhập Console 1 giờ, chỉ xem, đích phải nằm trong vùng của hệ thống, có ghi audit `ws_aws_console`.
+
+**Kiểm bằng tay** (cần đăng nhập `data-platform` + MFA):
+
+| # | Kiểm | Kỳ vọng |
+|---|---|---|
+| M1 | Tổng quan, khi `slv.cards_authorization` còn backlog | Sự cố "Silver tồn manifest chưa xử lý" kèm nút Chạy lại |
+| M2 | Bấm Chạy lại một job rẻ (vd. `src.cnb_czk_rates`) | Hỏi xác thực lại nếu đã quá 15 phút; sau đó tab Lần chạy có lần chạy mới, Nhật ký có `ws_job_run` |
+| M3 | Menu ⋯ → YAML trên GitHub | Mở đúng file trong `sourcing_etl/sources/…` hoặc `silver_etl/entries/…` |
+| M4 | Menu ⋯ → Lần chạy Glue | AWS Console mở đúng trang run trong tab mới |
+| M5 | Lần chạy → Log | `/jobs/<id>?run=<run_id>` mở sẵn log của lần chạy đó |
+| M6 | Kéo trang xuống ở mọi tab | Hàng tab không đè lên bảng; menu ⋯ đóng khi cuộn |
+

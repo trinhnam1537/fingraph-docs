@@ -1201,6 +1201,26 @@ terraform apply p55.tfplan
 **Chưa rõ:** vì sao `portal-deploy` không tự thay container sau deploy (lần 2, sau 12-13). Xem job "Deploy dev" có gọi
 `portal-deploy.service` qua SSM hay chỉ đổi con trỏ release.
 
+### Phát hành Giám sát v2 (12-25, khoảng 16:40–17:05Z), ĐÃ chạy
+
+Chỉ đổi app, không đổi hạ tầng. Trang `/giam-sat` có 7 tab (xem [WORKSPACE-APP.md](../etl/WORKSPACE-APP.md) mục 7), thay tab "Bảng xếp hạng job".
+
+| Bước | Lệnh / việc | Kết quả |
+|---|---|---|
+| PR ETL #63 `feat/monitor-v2` | `gh pr merge 63 --merge` sau khi CI xanh (pytest 3.9 / 3.12, Web UI, Portal image chạy thử) | Run `51815176188` xanh cả 7 job, release `01ee797` |
+| Container portal | Lần này **tự thay** (không cần ép như lần trước): `docker ps` qua SSM thấy image `fingraph-dev-portal:01ee797…`, healthy | Qua CloudFront: `/api/monitor/overview` 401 (đòi đăng nhập, đúng), `/api/monitor/jobs` 404 (endpoint cũ đã bỏ), `/giam-sat/lan-chay` 200 |
+| `config_sync` | Bước deploy ghi thêm cột `config_path` vào `*-job-config` | Có `config_path` trên item (vd. `sourcing_etl/sources/lending/lending_credit_card_balance.yml`); menu ⋯ "YAML trên GitHub" có link |
+
+Cách chạy lại (nếu container không tự thay):
+
+```powershell
+aws ssm send-command --profile fingraph-mcp --region ap-southeast-1 --instance-ids <máy portal> --document-name AWS-RunShellScript `
+  --parameters 'commands=["rm -f /opt/portal/current","systemctl start portal-deploy.service"]'
+```
+
+**Quyền:** session policy đọc của Workspace (`read_policy`) được đọc thêm bảng `fingraph-dev-ops-alert-state` (sự cố watchdog). Role DE đã có quyền đọc DynamoDB `fingraph-dev-*`, nên không cần Terraform.
+**Còn phải kiểm bằng tay (cần đăng nhập + MFA):** M1–M6 trong WORKSPACE-APP.md mục 7.
+
 ### Workspace nền tảng trong app + Grafana / Redpanda Console qua app (12-24), ĐÃ apply + merge 12-25 (mục trên)
 
 Mục đích: nhóm data-platform vận hành mọi thứ trong app FinGraph, không phải dùng CLI + MFA hay port forward SSM nữa: job, entry, streaming, Grafana, Redpanda Console, AWS Console.
