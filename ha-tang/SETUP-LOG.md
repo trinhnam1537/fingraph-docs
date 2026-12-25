@@ -1174,7 +1174,34 @@ terraform apply kafka.tfplan
 **Máy Kafka mất lần 2 trong tuần (12-22 thay máy bởi CI, 12-23 bị thu hồi spot):** lần sau mất máy, cờ streaming trên EBS
 quyết định máy mới có tự bật streaming hay không; tắt streaming bằng `streaming.sh stop` để xoá cờ.
 
-### Workspace nền tảng trong app + Grafana / Redpanda Console qua app (12-24), CHƯA apply, CHƯA merge
+### Phát hành Workspace + Grafana / Console qua app (12-25, 15:40–16:03Z), ĐÃ chạy
+
+Người dùng cho phép tự merge và chạy action không cần duyệt (12-25).
+
+| Bước | Lệnh / việc | Kết quả |
+|---|---|---|
+| Sửa CI PR ETL #61 | `apps/web/requirements.txt`: `httpx2>=2` → `httpx>=0.27,<1` (ghi nhầm package; module `httpx` chỉ có sẵn trên máy dev) | pytest 3.12 + chạy thử Portal image xanh; venv sạch 84 test web qua |
+| PR ETL #62 (sửa tab Giám sát xếp dọc) | người dùng merge 15:30Z | Deploy dev xanh |
+| Apply hạ tầng PR #55 | Worktree `wt-infra-kafka` checkout `origin/feat/platform-ops` với `core.autocrlf=false`, plan có chọn lọc (lệnh dưới) | `4 added, 11 changed, 2 destroyed`. Máy Kafka mới `i-000c142633bfd247c`; streaming `TAT`; 5 container chạy; `PROXY_ALLOW_CIDR=10.0.0.0/16`; Grafana `/grafana/api/health` 200 |
+| Merge hạ tầng #55, #56 | `gh pr merge --merge` | Chỉ chạy Terraform Plan (Apply là `workflow_dispatch`) |
+| Merge ETL #61 | `gh pr merge 61 --merge` | Run `51810428319` xanh cả 7 job, release `f3c567c` |
+| Container portal **không tự thay** | Sau deploy, container vẫn image `9ce261d`, `/api/ws/jobs` 404. Ép thay như 12-13 qua SSM: `rm -f /opt/portal/current; systemctl start portal-deploy.service` | Image `f3c567c`; trên máy `/api/ws/jobs` 401, `/grafana/api/health` 401 (đòi đăng nhập: đúng) |
+
+```powershell
+terraform plan -out p55.tfplan -target='module.governance.aws_iam_role.persona' -target='module.portal.aws_iam_role_policy.portal' `
+  -target='module.portal.aws_security_group.portal' -target='module.portal.aws_vpc_security_group_ingress_rule.kafka_from_portal' `
+  -target='module.kafka.aws_instance.kafka[0]' -target='module.kafka.aws_volume_attachment.data[0]' `
+  -target='module.ops.aws_cloudwatch_metric_alarm.kafka_status[0]' -target='module.sourcing.aws_glue_job.profile[\"src-shell\"]' `
+  -target='module.sourcing.aws_glue_job.spark[0]' -target='module.governance.aws_iam_role_policy.persona[\"data_engineer\"]' `
+  -target='module.recsys_train.aws_iam_role_policy.task'
+terraform apply p55.tfplan
+```
+
+**Còn phải kiểm bằng tay (cần đăng nhập + MFA):** W1–W10 trong [WORKSPACE-APP.md](../etl/WORKSPACE-APP.md).
+**Chưa rõ:** vì sao `portal-deploy` không tự thay container sau deploy (lần 2, sau 12-13). Xem job "Deploy dev" có gọi
+`portal-deploy.service` qua SSM hay chỉ đổi con trỏ release.
+
+### Workspace nền tảng trong app + Grafana / Redpanda Console qua app (12-24), ĐÃ apply + merge 12-25 (mục trên)
 
 Mục đích: nhóm data-platform vận hành mọi thứ trong app FinGraph, không phải dùng CLI + MFA hay port forward SSM nữa: job, entry, streaming, Grafana, Redpanda Console, AWS Console.
 Thiết kế và cách dùng: [../etl/WORKSPACE-APP.md](../etl/WORKSPACE-APP.md).

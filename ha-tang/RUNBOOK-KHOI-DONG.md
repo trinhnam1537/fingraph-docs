@@ -129,7 +129,7 @@ Mỗi lệnh chạy trong **một cửa sổ PowerShell riêng** và giữ cửa
 
 ```powershell
 # Cửa sổ C: Grafana -> http://localhost:3000/grafana/ (từ 12-24; trước đó http://localhost:3000), user admin
-# Sau khi apply + merge feat/platform-ops: không cần cửa sổ này, mở <link app>/grafana/ hoặc trang Workspace > Streaming
+# Từ 12-25 (đã phát hành): không cần cửa sổ này, mở https://d2il2y4c8nvtmr.cloudfront.net/grafana/ hoặc Workspace > Streaming
 aws ssm start-session --profile fingraph-mcp --target $K --document-name AWS-StartPortForwardingSession --parameters "portNumber=3000,localPortNumber=3000"
 
 # Cửa sổ D: Redpanda Console -> http://localhost:8080
