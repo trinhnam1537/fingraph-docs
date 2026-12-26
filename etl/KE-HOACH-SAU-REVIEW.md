@@ -66,6 +66,13 @@ Review chia ba phần: kiến trúc cloud, endpoint, và AI / ontology / KG. Tà
 | E4 | Thu hẹp quyền CI: thay PowerUserAccess bằng danh sách dịch vụ thật sự dùng (Glue, S3 prefix, SSM `platform/*`, Lambda `fingraph-*`) | |
 | E5 | Firehose cho `/events` nếu cần độ trễ dưới giờ; hiện sourcing gom theo giờ là đủ cho chấm theo tháng | |
 
+### F. Ghi sau buổi chạy thử demo 12-20
+
+| Mã | Việc | Cần quyết |
+|---|---|---|
+| F1 | **Trang Truy vấn SQL phải hiện data catalog theo vai trò.** Hiện ô SQL chỉ có một câu mẫu: người dùng không biết có database / bảng / cột nào để viết câu truy vấn. Danh mục đang nằm ở trang riêng "Danh mục dữ liệu" (`apps/portal/app.py` `page_overview`, `data.visible_tables`), trang SQL (`page_sql`) không có. Sửa: cột bên trái của trang SQL liệt kê database → bảng → cột mà role **thấy được** (Glue `get_databases` / `get_tables` đã lọc theo grant DESCRIBE của Lake Formation), bấm vào bảng thì chèn `SELECT * FROM db.bang LIMIT 100`. Làm cho cả app web (React) lẫn Streamlit | Có: phạm vi từng role (dưới) |
+| F2 | **Chia lại phạm vi catalog cho từng role để demo rõ.** Mong muốn: DE thấy toàn bộ; DA thấy các database chính; khách hàng chỉ thấy core banking. Hiện trạng kiểm ngày 12-20 bằng `aws glue get-databases --profile <role>`: DE (`fg-de-mcp`) 16 database, gồm `ops`, `track_a_bronze`; DA (`fg-analyst-mcp`) 14, mọi `silver_*` + `track_a_silver/gold/onto/pretrain`, không có `ops`, `track_a_bronze`; khách 2 (`fg-client2-mcp`) **`silver_berka`, `track_a_gold`**, không phải `silver_corebank`. Cần: sửa grant Lake Formation trong Terraform (repo hạ tầng) cho khách → `silver_corebank` (+ filter dòng theo `client_id` như `reco_fallback`); thu DA về danh sách "DB chính" **đã chốt 12-20: `silver_corebank`, `silver_cards`, `silver_aml`, `track_a_gold`** (bỏ các `silver_*` khác, `track_a_silver/onto/pretrain`; lưu ý các trang portal / trợ lý AI của DA đang đọc bảng nào ngoài 4 DB này thì phải đổi theo hoặc giữ grant riêng bảng đó); thêm ca vào `scripts/lf-check.py` để kiểm tự động | Đã chốt 12-20 |
+
 ## 3. Lịch
 
 | Ngày | Việc |
