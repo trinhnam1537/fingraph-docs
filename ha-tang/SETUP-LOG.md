@@ -1291,6 +1291,8 @@ Kiểm 12-26 03:56Z: `mv_consumer_lag` Scheduled, lần đầu ghi 3 partition `
 | Database `stg_stream`, 2 bảng DynamoDB, IAM `stream-stage`, grant LF, unit systemd, `streaming.sh` | infra #60 | merge `c9dd236`, ĐÃ apply có chọn lọc |
 | Giám sát nhanh hơn: nguồn của một tab chạy song song, cả tab trong cache (bản cũ + làm mới nền), nạp sẵn lúc khởi động và 2 phút/lần khi có người xem; lần mở đầu Chi phí 13,5 → 3,7 giây, Streaming 9,6 → 5,9 giây, Spark 3,6 → 1,6 giây, lần sau dưới 30 ms | ETL #73 | merge `bcb2dc2`, Deploy dev xanh, máy app chạy image mới 08:24Z |
 | Trước demo: Workspace ẩn 3 transform `*.iceberg_maintenance` chưa có Glue job; Giám sát hiện giờ số liệu; Độ tươi hiện hết khi chưa có ngưỡng theo dõi; Tải CSV ra đủ dòng (LIMIT tự thêm = 100.000) | ETL #74 | merge `597fa5c`, Deploy dev xanh, máy app chạy image mới 09:28Z |
+| Role data-engineer thêm quyền Spark UI của Glue console (`glue:RequestLogParsing`, `GetStages`...). Cùng lần apply sửa lệch `ops_instance_ids` sang máy Kafka mới `i-0f1064eac4a064a7e` (trước đó nút Bật/Tắt/Tình trạng streaming gửi SSM bị từ chối). Chạy lại: `terraform -chdir=terraform/envs/dev apply -target='module.governance.aws_iam_role_policy.persona["data_engineer"]'` | infra #61 | apply 12-26, plan chỉ thêm; `simulate-principal-policy` → allowed |
+| Link AWS Console từ app đọc được script job (`_ops/etl/`, `_ops/glue-scripts/`) và log Spark (`_ops/spark-logs/`); dữ liệu lake vẫn chặn (đã kiểm bằng `simulate-custom-policy`). Workspace và Giám sát › Streaming có bảng tình trạng lấy từ máy Kafka: job nào bật, container, ClickHouse `rt`, consumer lag | ETL #75 | CI xanh |
 
 Thiết kế: [../etl/STREAMING-ICEBERG.md](../etl/STREAMING-ICEBERG.md).
 
