@@ -1346,6 +1346,37 @@ của `stream-iceberg` nằm trong snapshot Iceberg, nên bật lại thì đọ
 p95 độ trễ producer → ClickHouse 2,6 giây, lag `fingraph-rt-clickhouse` 8, `fingraph-src-stream-iceberg` 135, RAM trống khoảng 1,5 GB.
 Tắt khi không demo: `streaming.sh stop` (hoặc nút Tắt). Máy Kafka vẫn tính tiền khi luồng tắt; muốn tiết kiệm hơn thì tắt cả máy.
 
+### Workspace cho data engineer: SQL ClickHouse, checkpoint, job streaming (12-26), ĐÃ merge + deploy
+
+ETL #76 (3cfc603), #77 (c607166), #78 (45c77d2). Không đổi hạ tầng: dùng role DE và phiên theo việc có sẵn
+(`checkpoint_policy` ghi Get/Query/Put/Delete trên `fingraph-dev-src-job-log`; role DE vốn có quyền này).
+
+- **Dữ liệu › SQL, engine ClickHouse (#76).** App gọi `POST /grafana/api/ds/query` (datasource `clickhouse-rt`) với user Grafana
+  là người đang đăng nhập. ClickHouse chặn ghi bằng profile `readonly_rt` (readonly=2, 30 giây, 256 MB); app chặn thêm hàm bảng,
+  `FORMAT` / `INTO OUTFILE`, nhiều câu, và tự thêm `LIMIT 10001`.
+- **Checkpoint (#77).** Tab Checkpoint ở trang job `src.*` và `stm.card_profile_dynamo`: lùi về bản lịch sử, đặt tay, xoá,
+  tra offset Kafka theo thời điểm (`rpk topic consume -o @<ms>` qua SSM). Chỉ sửa được khi lịch tạm dừng / unit trên máy Kafka đã tắt.
+  Mỗi lần sửa ghi thêm bản `CKPT#<iso>#manual-<user>` để hoàn tác.
+- **Job streaming (#78).** Workspace › Streaming › bảng "Job streaming", trang `/streaming/<job>`: bật / tắt từng unit, cấu hình
+  `streaming_etl/jobs/*.yml` + hotfix (`stm.<job>` / `CONFIG#HOTFIX`, chỉ dùng khi `base_sha` trùng main), kéo lại dữ liệu
+  (`CKPT#SEEK` cho Iceberg; `rpk group seek` cho ClickHouse).
+
+**Sau deploy 12-26 (12:4xZ):** portal chạy image `45c77d2`. Khởi động lại `fingraph-stream-iceberg` để nạp code mới
+(timer `stream-dynamo` tự nạp ở lần chạy sau):
+
+```bash
+aws ssm send-command --instance-ids i-0f1064eac4a064a7e --document-name AWS-RunShellScript \
+  --parameters 'commands=["systemctl restart fingraph-stream-iceberg.service"]'
+# hoặc nút Khởi động lại ở trang /streaming/card_events_iceberg
+```
+
+Kiểm: log `cau hinh main 720a12255c (streaming_etl/jobs/card_events_iceberg.yml)` (máy Kafka không có PyYAML, đọc bằng
+`streaming/config.py` `mini_yaml`, ra cùng sha với app); đọc tiếp từ offset `{0: 298993, 1: 304820, 2: 286696}`;
+lần `stream-dynamo` kế tiếp SUCCESS (882 dòng, 437 giao dịch, 878 thẻ).
+
+Lưu ý quyền: role máy Kafka không có `dynamodb:DeleteItem` trên job_log, nên sau khi áp `CKPT#SEEK` job chỉ ghi `applied_at`
+(item tự hết hạn sau 1 ngày theo `expires_at`).
+
 ### Tăng tốc API rủi ro, SQL bất đồng bộ, hotfix entry, database `sandbox` (12-26), ĐÃ merge + apply
 
 | Việc | Repo / PR | Trạng thái |
