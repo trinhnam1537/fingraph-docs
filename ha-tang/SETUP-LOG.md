@@ -1221,6 +1221,45 @@ aws ssm send-command --profile fingraph-mcp --region ap-southeast-1 --instance-i
 **Quyền:** session policy đọc của Workspace (`read_policy`) được đọc thêm bảng `fingraph-dev-ops-alert-state` (sự cố watchdog). Role DE đã có quyền đọc DynamoDB `fingraph-dev-*`, nên không cần Terraform.
 **Còn phải kiểm bằng tay (cần đăng nhập + MFA):** M1–M6 trong WORKSPACE-APP.md mục 7.
 
+### Tăng tốc API rủi ro, SQL bất đồng bộ, hotfix entry, database `sandbox` (12-26), ĐÃ merge + apply
+
+| Việc | Repo / PR | Trạng thái |
+|---|---|---|
+| Ô rủi ro: truy vấn song song, cache trả bản cũ rồi làm mới nền (1 giờ / 1 ngày), nạp sẵn khi khởi động | ETL #64 | merge (gộp qua #65) |
+| SQL bất đồng bộ (hết 504 khi quá 60 giây), nút Huỷ, EXPLAIN / DESCRIBE / SHOW, giá trị đúng kiểu, MB quét + USD, CSV tới 100 nghìn dòng, cột Chất lượng cho lần chạy silver | ETL #65 | merge, CI main xanh |
+| Sửa entry YAML trên app (hotfix vào DynamoDB, step-up), Đồng bộ lại từ main; `config_sync` ghi đè hotfix và in CẢNH BÁO | ETL #66 | merge `baa47e8` |
+| SQL ghi có chặn cho data-platform, trang chi tiết bảng, editor nhiều tab | ETL #67 | mở, chờ CI |
+| Glue database `sandbox` (`track-a/sandbox/`) + grant LF cho glue role và DE; role data engineer là **read-only admin** Lake Formation | infra #57 | merge, ĐÃ apply có chọn lọc |
+
+**Vì sao DE là read-only admin.** Người không phải admin LF gọi `ListPermissions` chỉ thấy grant của chính mình,
+nên trang chi tiết bảng không biết cột nào bị che với analyst. Read-only admin xem được mọi grant nhưng không cấp
+hay thu được. ARN dựng từ tên role (`arn:aws:iam::<account>:role/fingraph-dev-data-engineer`), không lấy output của
+module governance, vì governance `depends_on` catalog nên lấy output sẽ thành vòng phụ thuộc.
+
+**Không đặt lifecycle xoá file cho `sandbox`.** Xoá file dưới một bảng Iceberg mà metadata còn trỏ tới làm hỏng bảng.
+Dọn bằng `DROP TABLE` (app chỉ cho DROP TABLE trong `sandbox`).
+
+**Apply hai bước.** Plan chung một lần kéo theo 4 role persona với `assume_role_policy -> (known after apply)`:
+data source trust policy của governance bị hoãn vì module catalog còn thay đổi. Nội dung không đổi (code vẫn MFA +
+PortalEc2), nhưng tách hai bước thì bước 2 không còn đụng persona.
+
+```bash
+cd terraform/envs/dev   # repo infra, profile fingraph-mcp
+terraform apply \
+  -target='module.catalog.aws_glue_catalog_database.this["sandbox"]' \
+  -target='module.catalog.aws_lakeformation_permissions.glue_role_db["sandbox"]' \
+  -target='module.catalog.aws_lakeformation_permissions.glue_role_tables["sandbox"]' \
+  -target='module.catalog.aws_lakeformation_data_lake_settings.this[0]'      # 3 thêm, 1 sửa
+terraform apply \
+  -target='module.governance.aws_lakeformation_permissions.de_db["sandbox"]' \
+  -target='module.governance.aws_lakeformation_permissions.de_tables["sandbox"]'  # 2 thêm, không persona
+aws lakeformation get-data-lake-settings --query 'DataLakeSettings.ReadOnlyAdmins'   # -> role data engineer
+```
+
+Kiểm: trang `/du-lieu/bang/silver_cards/card_authorization` hiện 7 cột (dob, first_name, last_name, lat, lon, street,
+zip) bị che với "Nhân viên (analyst)". Chưa chạy thử ghi thật (CTAS / INSERT / DELETE / DROP trong `sandbox`): cần bạn
+cho phép.
+
 ### Workspace nền tảng trong app + Grafana / Redpanda Console qua app (12-24), ĐÃ apply + merge 12-25 (mục trên)
 
 Mục đích: nhóm data-platform vận hành mọi thứ trong app FinGraph, không phải dùng CLI + MFA hay port forward SSM nữa: job, entry, streaming, Grafana, Redpanda Console, AWS Console.
