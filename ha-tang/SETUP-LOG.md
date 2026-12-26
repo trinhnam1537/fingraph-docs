@@ -1221,6 +1221,37 @@ aws ssm send-command --profile fingraph-mcp --region ap-southeast-1 --instance-i
 **Quyền:** session policy đọc của Workspace (`read_policy`) được đọc thêm bảng `fingraph-dev-ops-alert-state` (sự cố watchdog). Role DE đã có quyền đọc DynamoDB `fingraph-dev-*`, nên không cần Terraform.
 **Còn phải kiểm bằng tay (cần đăng nhập + MFA):** M1–M6 trong WORKSPACE-APP.md mục 7.
 
+### Grafana độ trễ luồng + consumer lag; chi phí theo nhóm nguồn (12-26), ĐÃ apply / merge
+
+**Độ trễ luồng (infra PR #59, gồm #48 đã đóng).** Chỉ đổi SQL và dashboard đẩy qua S3, không đổi user_data (máy Kafka có
+`user_data_replace_on_change = true`: đổi user_data là thay máy).
+
+- `rt.card_events.kafka_ts` = `_timestamp_ms` của Kafka engine (CreateTime producer). `event_ts` là đồng hồ mô phỏng nên
+  không đo được trễ. MV ingest mới có cột này được tạo lúc `streaming.sh start` lần tới (streaming đang tắt; `stop` xoá MV).
+- `60_lag.sql`: bảng `rt.consumer_lag` (TTL 14 ngày) + refreshable MV `rt.mv_consumer_lag` mỗi phút đọc
+  `http://redpanda:9644/public_metrics` bằng `url()`: lag = `redpanda_kafka_max_offset − redpanda_kafka_consumer_group_committed_offset`.
+  Chỉ group commit offset vào Redpanda mới có số (`fingraph-rt-clickhouse`); kafka-sink giữ mốc trong DynamoDB.
+- Dashboard `card-fraud-realtime`, hàng **Độ trễ luồng**: trễ Kafka → ClickHouse p50/p95, trễ phát hiện đầu cuối p95 theo
+  rule, consumer lag theo group, lag hiện tại (vàng ≥ 1.000, đỏ ≥ 10.000), tuổi lần đo cuối (đỏ > 3 phút).
+
+```bash
+cd terraform/envs/dev   # repo infra, profile fingraph-mcp
+terraform apply -target='module.kafka.aws_s3_object.realtime'     # 1 thêm (60_lag.sql), 3 sửa
+# trên máy (SSM):
+sudo systemctl start fingraph-realtime-sync
+docker compose exec -T clickhouse clickhouse-client -q "SELECT view, status, last_success_time FROM system.view_refreshes"
+docker compose exec -T clickhouse clickhouse-client -q "SELECT * FROM rt.consumer_lag ORDER BY ts DESC LIMIT 3"
+```
+
+Kiểm 12-26 03:56Z: `mv_consumer_lag` Scheduled, lần đầu ghi 3 partition `card.authorizations`, lag 0 (khớp `rpk group describe`).
+
+**Chi phí theo nhóm nguồn (ETL PR #68).** Tab Giám sát › Chi phí: bảng + biểu đồ theo nhóm (thư mục
+`sourcing_etl/sources/<nhóm>/`, silver theo nguồn của dataset nó đọc). Khối Streaming mỗi job một ô: tiền máy Kafka/ngày
+(CUR) chia theo % CPU; nút **Đo CPU** (step-up) gửi lệnh SSM cố định đọc `cpu.stat` của các cgroup trong 30 giây. Đo 12-26
+(streaming tắt): ClickHouse 3 %, Redpanda 0,5 %, nhàn rỗi 95 %, tức khoảng 0,56 trên 0,59 USD/ngày là tiền máy chạy không.
+
+**MCP.** Xem mục 8 (12-26: chuyển sang AWS MCP Server).
+
 ### Tăng tốc API rủi ro, SQL bất đồng bộ, hotfix entry, database `sandbox` (12-26), ĐÃ merge + apply
 
 | Việc | Repo / PR | Trạng thái |
@@ -1228,7 +1259,7 @@ aws ssm send-command --profile fingraph-mcp --region ap-southeast-1 --instance-i
 | Ô rủi ro: truy vấn song song, cache trả bản cũ rồi làm mới nền (1 giờ / 1 ngày), nạp sẵn khi khởi động | ETL #64 | merge (gộp qua #65) |
 | SQL bất đồng bộ (hết 504 khi quá 60 giây), nút Huỷ, EXPLAIN / DESCRIBE / SHOW, giá trị đúng kiểu, MB quét + USD, CSV tới 100 nghìn dòng, cột Chất lượng cho lần chạy silver | ETL #65 | merge, CI main xanh |
 | Sửa entry YAML trên app (hotfix vào DynamoDB, step-up), Đồng bộ lại từ main; `config_sync` ghi đè hotfix và in CẢNH BÁO | ETL #66 | merge `baa47e8` |
-| SQL ghi có chặn cho data-platform, trang chi tiết bảng, editor nhiều tab | ETL #67 | mở, chờ CI |
+| SQL ghi có chặn cho data-platform, trang chi tiết bảng, editor nhiều tab | ETL #67 | merge `89176dd`, Deploy dev xanh |
 | Glue database `sandbox` (`track-a/sandbox/`) + grant LF cho glue role và DE; role data engineer là **read-only admin** Lake Formation | infra #57 | merge, ĐÃ apply có chọn lọc |
 
 **Vì sao DE là read-only admin.** Người không phải admin LF gọi `ListPermissions` chỉ thấy grant của chính mình,
