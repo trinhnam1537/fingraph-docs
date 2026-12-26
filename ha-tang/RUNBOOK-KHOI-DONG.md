@@ -7,22 +7,22 @@ cd D:\hust_materials\Do_an_Trinh_hai_nam\Hai_nam_graduation_project
 git switch main; git pull       # script vận hành theo bản trên main (vd. assume-all ở scripts\iam\ từ 13-12)
 ```
 
-## 0. Trạng thái khi tạm dừng (13-12-2026, 23:46 giờ VN)
+## 0. Trạng thái hiện tại (25-12-2026)
 
 | Thành phần | Trạng thái | Ghi chú |
 |---|---|---|
-| Streaming thẻ (producer, kafka-sink, ClickHouse ingest) | **TẮT** | Cờ `TAT`, lag `fingraph-rt-clickhouse` = 0, offset giữ nguyên |
-| Máy portal `fingraph-dev-portal` | **TẮT** (stopped) | Link CloudFront sẽ báo lỗi 502/504 cho tới khi bật lại |
-| Neptune `fingraph-dev-graph` | **TẮT** (stopped) | AWS tự bật lại sau 7 ngày dừng |
-| Lịch gợi ý tuần `fingraph-dev-recsys-weekly` | **DISABLED** | Tắt từ 12-13 để số liệu demo đứng yên |
-| Máy Kafka `fingraph-dev-kafka` | **Vẫn chạy** | Giữ Redpanda, Postgres core banking (nguồn ETL hằng ngày), ClickHouse, Grafana. Không tắt máy này |
+| Streaming thẻ (producer, kafka-sink, ClickHouse ingest) | **TẮT** | Cờ `TAT`, lag 0 (25-12) |
+| Máy portal `fingraph-dev-portal` | **Đang chạy** | Link CloudFront 200 |
+| Neptune `fingraph-dev-graph` | **TẮT** (stopped 24-12) | AWS tự bật lại sau 7 ngày dừng |
+| Lịch gợi ý tuần `fingraph-dev-recsys-weekly` | **ENABLED** (25-12) | Chủ nhật 22:00 giờ VN; mỗi vòng thay gợi ý đang phục vụ. Cần số liệu đứng yên thì `mlops.ps1 schedule off` |
+| Lịch batch `corebank_*` | **Tắt** (từ 10-20) | Chạy tay khi cần |
+| Máy Kafka `fingraph-dev-kafka` | **Đang chạy** | Dựng lại 25-12 (spot bị thu hồi 23-12). Giữ Redpanda, Postgres core banking, ClickHouse, Grafana. Không tắt máy này |
 
 ### Hạn phải nhớ
 
 | Hạn | Việc | Vì sao |
 |---|---|---|
-| **trước 18-12** | `.\scripts\neptune-session.ps1 stop -Profile fingraph-mcp` | Neptune dừng quá 7 ngày thì AWS tự bật lại (~0,14 USD/giờ) |
-| **trước 20-12** | Bật streaming lại (mục 3) ít nhất một lần | Topic Kafka giữ tin 7 ngày; quá hạn thì kafka-sink mất phần tin chưa kịp ghi xuống lake |
+| **trước 31-12** | `.\scripts\neptune-session.ps1 stop -Profile fingraph-mcp` | Neptune dừng quá 7 ngày thì AWS tự bật lại (~0,14 USD/giờ) |
 
 ## 1. Nạp credential (luôn làm đầu tiên)
 
@@ -128,7 +128,8 @@ Invoke-Kafka @("journalctl -u fingraph-cards-stream -n 20 --no-pager", "journalc
 Mỗi lệnh chạy trong **một cửa sổ PowerShell riêng** và giữ cửa sổ đó mở. Mỗi cửa sổ mới phải gán lại `$K` (mục 2).
 
 ```powershell
-# Cửa sổ C: Grafana -> http://localhost:3000, user admin
+# Cửa sổ C: Grafana -> http://localhost:3000/grafana/ (từ 12-24; trước đó http://localhost:3000), user admin
+# Từ 12-25 (đã phát hành): không cần cửa sổ này, mở https://d2il2y4c8nvtmr.cloudfront.net/grafana/ hoặc Workspace > Streaming
 aws ssm start-session --profile fingraph-mcp --target $K --document-name AWS-StartPortForwardingSession --parameters "portNumber=3000,localPortNumber=3000"
 
 # Cửa sổ D: Redpanda Console -> http://localhost:8080
@@ -149,7 +150,7 @@ Invoke-Kafka @("sudo cat /data/realtime-secrets/grafana_admin_password")
 |---|---|---|
 | A | `https://d2il2y4c8nvtmr.cloudfront.net` | Đăng nhập được, trang khách hàng có số liệu |
 | B | `http://localhost:8503` | Đổi được 3 vai trò |
-| C | `http://localhost:3000` → dashboard "Gian lận thẻ — realtime" | Số giao dịch/phút > 0, có cảnh báo |
+| C | `http://localhost:3000/grafana/` (hoặc `<link app>/grafana/`) → dashboard "Gian lận thẻ — realtime" | Số giao dịch/phút > 0, có cảnh báo |
 | D | `http://localhost:8080` → Consumer Groups | `fingraph-rt-clickhouse` lag ≈ 0 |
 | E, F | AWS Console: Step Functions `fingraph-dev-job-runner`, S3 `fingraph-lakehouse-dev-439024108643` | Mở được |
 
