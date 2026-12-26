@@ -1413,6 +1413,28 @@ Sau đó:
 
 Hoàn tác: `git revert` hai commit trên rồi apply lại đúng các `-target` trên. Lần này máy Kafka cũng bị dựng lại.
 
+### Bật hệ thống cho demo, deploy AML (12-23, 04:40–05:20 giờ VN), ĐÃ chạy
+
+Theo yêu cầu "xử lý MR conflict rồi bật mọi thứ lên để demo". Không đổi Terraform.
+
+| Việc | Lệnh | Kết quả |
+|---|---|---|
+| Merge ETL #52 (phát hiện rửa tiền theo kiểu hình đồ thị, trang Cảnh báo / hồ sơ / Tổng quan tuân thủ) | `gh pr merge 52 --merge` | Main `12595e3`, CI + Deploy dev xanh; máy app tự kéo image `12595e3` (`/opt/portal/current`), healthz 200 |
+| ETL #50 conflict | Merge main vào `feat/perf-compliance`, bỏ `apps/portal/app.py`, `compliance_page.py`, test Streamlit (trang Tuân thủ đã có bản React ở #52) | Chỉ còn `scripts/perf_bench.py`, chưa merge |
+| Streaming thẻ | `streaming.sh start` qua SSM trên máy Kafka **mới** `i-0360865a1f204d29f` (spot bị thay sau 20-12) | `co: BAT` từ 21:44Z 12-22, producer + sink active, ingest MV 1, lag 1 |
+| Neptune | `aws neptune start-db-cluster --db-cluster-identifier fingraph-dev-graph` | `available` sau khoảng 25 phút. **Tắt sau demo** |
+| Bảng cảnh báo rửa tiền | `aws glue start-job-run --profile fg-de-mcp --job-name fingraph-dev-gold-spark --arguments '{"--TRANSFORM":"gold.aml_detect"}' --number-of-workers 4 --worker-type G.2X` | Lần chạy thật đầu tiên: SUCCEEDED, 383 giây; `aml_alert` khoảng 196 nghìn dòng; analyst đọc được. Số đo: `etl/AML-DETECT.md` mục 4 |
+| Kiểm phân quyền | `..\portal-venv\Scripts\python.exe scripts\lf-check.py` | 17/17 |
+| Lịch gợi ý tuần | không đụng | `DISABLED` |
+| Tài khoản khách cho demo | `.\scripts\portal-user.ps1 add -Email <email người dùng chọn> -Group customer -ClientId 2` (bản script trên **main**; nhánh cũ chưa có nhóm `customer`) | Nhóm `customer`, `custom:client_id = 2`, `FORCE_CHANGE_PASSWORD`: lần đầu đăng nhập đổi mật khẩu và gắn MFA. Giờ đủ 3 tài khoản cho 3 chế độ |
+| Máy Kafka bị thu hồi lúc **12:51 giờ VN** | CloudTrail `BidEvictedEvent`, không ai terminate | Spot `i-0360865a1f204d29f` mất, **chưa dựng lại**: streaming thẻ, Postgres core banking, ClickHouse, Grafana tạm không có. Ổ dữ liệu `vol-0614bbf05b095af9e` còn (`available`). Dựng lại: `terraform apply -target module.kafka.aws_instance.kafka -target module.kafka.aws_volume_attachment.data` (envs/dev, `fingraph-mcp`) như mục 12-20 |
+| Kiểm demo hệ gợi ý (20:30 giờ VN) | Athena (analyst) `reco_topk`; Reco API ký SigV4 `/v1/recommendations/{14624,2}` | Champion `v2-20261205-1600`, tháng 2023-11: khách 14624 → `loan` 0,133; khách 2 → `card_gold` 0,039, khớp kịch bản. App healthz 200, Neptune `available` |
+| Trang tạm **Gợi ý trên Santander** (ETL #60, merge 21:0x) | CI deploy `e5f0fd0`; ép máy app: SSM `systemctl start portal-deploy.service` trên `i-0c1d15ab78e4452ea` | `/santander` 200, `/api/santander` 401 khi chưa đăng nhập. Đọc báo cáo offline trong image + Athena `uc2_next_product_santander_stats`. **Gỡ sau demo:** revert PR #60 rồi deploy |
+
+Khi gửi lệnh SSM có kết quả chứa ký tự Unicode (`→`) thì `aws.exe` báo `'charmap' codec can't encode`: đặt `$env:PYTHONUTF8='1'` trước.
+
+**Chạy lại:** [RUNBOOK-KHOI-DONG.md](RUNBOOK-KHOI-DONG.md) mục 1–3 (đã cập nhật cho app 3 chế độ, docs PR #7). Tắt: mục 5.
+
 ### Đo độ trễ streaming bằng thời điểm Kafka (12-12), CHỜ apply sau demo
 
 `event_ts` trong ClickHouse là đồng hồ simulator (có thể chạy nhanh hơn giờ thật), nên không đo được độ trễ. Thêm cột
@@ -1658,6 +1680,41 @@ Sau PR ETL #33, #34 và PR hạ tầng #31.
 | Kiểm trạng thái | TerraformAdmin | 4 trigger `*-iceberg-maintenance` **ACTIVATED** (CN 19:00 UTC); LF filter `cust_client_2_reco_fallback` có |
 | Smoke test 5 endpoint (`api_client`) | analyst + khách 2 | **12/12 đạt**: health, catalog, recommendations (RM có holdout, khách không), fallback nguồn `kg`, why-not RM có ngưỡng; khách xem khách khác 403; `rec_uid` của khách khác 400; `fallback_uid` hợp lệ 202 |
 | `scripts/iceberg_maintenance.py` (lần 2, sau CI #34) | fg-de-mcp | 4 tầng SUCCEEDED, 65 bảng, **số dòng khớp tuyệt đối** (silver 84.177.483, onto 11.867.842…), 0 bước lỗi; Athena trước / sau không đổi (đã gom ở lần 1) |
+
+### App: lưu trạng thái người dùng cho production (12-21), ĐÃ apply hạ tầng 12-22
+
+Hai PR: ETL #56 `chore/prod-hardening` và hạ tầng #53 `chore/portal-app-state`.
+
+Trước đây trạng thái người dùng của app nằm ở đây:
+
+| Thông tin | Lưu ở đâu | Vấn đề |
+|---|---|---|
+| Danh tính, mật khẩu, MFA, nhóm, `custom:client_id` | Cognito user pool `fingraph-dev-portal-staff` | Ổn |
+| Phiên đăng nhập | Cookie ký `__Host-fingraph` (claims trong cookie, 12 giờ) | Khoá tài khoản hay đổi nhóm phải chờ hết phiên |
+| Bí mật OIDC, khoá cookie | SSM SecureString `/fingraph/dev/portal/auth`, gắn vào `/app/.streamlit/secrets.toml` | Ổn. Tên đường dẫn còn mang chữ streamlit, chỉ là tên |
+| Hạn mức trợ lý AI | Bộ nhớ container | Deploy lại hay thay máy thì đếm lại từ 0 |
+| Phản hồi gợi ý chưa gửi được | `localStorage` trình duyệt `fingraph-pending:<user>` | Ổn (gửi lại khi có mạng) |
+| Sự kiện phản hồi | Reco API → S3 `recsys/v2/events` | Ổn |
+| Nhật ký `[audit]` | stdout → CloudWatch `/fingraph/dev/portal`, giữ 90 ngày | Ổn |
+
+Thay đổi:
+- Bảng `fingraph-dev-portal-app-state` (on-demand, TTL `expires_at`). Hạn mức AI được đếm nguyên tử bằng `UpdateItem` có điều kiện, mỗi người mỗi ngày một dòng, tự xoá sau 3 ngày.
+- Mỗi 5 phút app hỏi lại Cognito (`AdminGetUser`, `AdminListGroupsForUser`). Tài khoản bị khoá ra 401 ngay, đổi nhóm có hiệu lực ngay.
+- Thêm header `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS.
+- Bỏ tham số Streamlit còn sót trong `portal-deploy.sh`: cổng 8502, `FINGRAPH_UI`, `FINGRAPH_INTERNAL_PORT`, `FINGRAPH_PERSONAS`, `STREAMLIT_BROWSER_SERVER_ADDRESS`.
+
+Chạy lại:
+1. Khôi phục state (mục 6, dòng 12-21).
+2. Merge #53. CI apply sẽ tạo bảng, sửa quyền, thay máy portal vì user_data đổi.
+3. Merge #56. CI build image, đổi con trỏ release.
+4. Kiểm: `aws dynamodb scan --table-name fingraph-dev-portal-app-state --profile fingraph-mcp` có dòng `quota#...` sau khi hỏi trợ lý. Khoá thử một tài khoản bằng `aws cognito-idp admin-disable-user`: sau tối đa 5 phút, trang ra "Tài khoản đã bị khoá".
+
+Mục còn lại (chưa làm):
+- Role đọc riêng `platform_reader` thay cho việc assume DE kèm session policy.
+- `SourceIdentity` = email khi assume, để CloudTrail ghi đúng người.
+- Lake Formation F2 (KE-HOACH-SAU-REVIEW).
+- WAF trên CloudFront.
+- Cognito advanced security.
 
 ### Reco API hardening, gợi ý dự phòng, bảo trì Iceberg (12-07)
 
@@ -3150,6 +3207,8 @@ Diff trước/sau của bước này là một minh chứng tốt cho chương b
 
 | Ngày | Triệu chứng | Nguyên nhân gốc | Khắc phục |
 |---|---|---|---|
+| 12-22 | Sau deploy `08dd9e1`, bấm Đăng nhập ra `{"detail":"Chưa lấy được dữ liệu..."}`; log: `MismatchingIssuerError` ở `/auth/login` | Image build lại kéo authlib 1.10.0 (requirements chỉ ghi `<2`). Bản này bắt issuer của metadata khớp tham số `issuer`, không có thì đòi URL metadata dựng từ issuer; URL của ta là bản sao `/.well-known/portal-oidc.json` trên CloudFront nên luôn lệch | ETL #59: `login.issuer()` truyền issuer Cognito (từ `FINGRAPH_USER_POOL_ID`), ghim `authlib<1.10`. Deploy `1195ab2`; kiểm: `curl -s -o /dev/null -w '%{http_code}' https://d2il2y4c8nvtmr.cloudfront.net/auth/login` ra 302 sang Cognito. Bài học: thư viện đăng nhập phải ghim cận trên chặt |
+| 12-21 | Apply local (`-target=module.governance -target=module.portal`, profile `fingraph-mcp`) dừng ở `waiting for CloudFront VPC Origin ... create`, rồi `ExpiredToken` → `Failed to persist state to backend`, `Error releasing the state lock` | Session TerraformAdmin chỉ sống 1 giờ; tạo VPC origin CloudFront mất ~15 phút cộng việc thay máy portal, nên token hết hạn giữa chừng. Terraform ghi state vào `envs/dev/errored.tfstate` (máy cá nhân), state trên S3 là bản **trước** apply | Đã sao lưu `errored.tfstate` vào thư mục tạm. Khôi phục: `. .\scripts\iam\assume-all.ps1 -NewMfa`; trong `terraform/envs/dev`: `terraform state push errored.tfstate`; nếu bị khoá `terraform force-unlock <ID>` (khoá S3 `use_lockfile`, file `.tflock` cạnh state); `terraform plan -target=module.portal` rồi apply lại để VPC origin + distribution chạy xong. **Không merge PR hạ tầng nào trước khi push state**, vì CI apply trên state cũ sẽ tạo trùng máy portal / VPC origin. Bài học: apply dài (CloudFront) thì assume ngay trước khi chạy. **12-22 đã khôi phục:** khoá là của chính lượt apply lỗi (`37c6adc9…`, máy THINKPAD) → `terraform force-unlock -force 37c6adc9-5bfe-6006-220d-8c3596cf85d7`; `terraform state push errored.tfstate` (cùng lineage, serial 124 > 122 trên S3; sau push S3 = 125). CI Plan main chạy lại xanh, rồi apply bằng CI (`gh workflow run terraform-apply.yml -f environment=dev -f confirm=APPLY`, không giới hạn 1 giờ như TerraformAdmin): 4 add / 16 change / 4 destroy, máy portal mới `i-0c1d15ab78e4452ea`, `/healthz` 200 trên link CloudFront. Trong lúc khoá còn treo, mọi CI Plan/Apply đều dừng ở `Error acquiring the state lock`, nên không có gì được apply lên state cũ |
 | 12-12 | 5 commit app của repo ETL lên thẳng `main`, không qua PR; CI deploy đổi con trỏ release sang `caedac1` | Một session Claude khác `checkout main` trong cùng thư mục repo ETL giữa lúc đang làm ở nhánh `feat/app-complete`; `git push` trơn đẩy `main` | Huỷ hai lượt CI; job Portal image bị huỷ trước khi đẩy nên máy giữ `f8ac87b` (script không tìm thấy image thì giữ bản đang chạy). Người dùng duyệt giữ lại: chạy lại CI `2cb40b1`, đạt, release `2cb40b1`. Từ nay làm trong `git worktree` riêng, push bằng `git push origin HEAD:refs/heads/<nhánh>`. **Rủi ro cần nhớ:** con trỏ release trỏ vào SHA chưa có image thì máy portal dựng lại sẽ không có portal |
 | 09-13 | `terraform` không chạy trong terminal VS Code dù đã cài | VS Code giữ biến môi trường từ lúc khởi động, terminal mới vẫn kế thừa env cũ | Thoát hẳn VS Code mở lại, hoặc `$env:Path += ";$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Hashicorp.Terraform_Microsoft.Winget.Source_8wekyb3d8bbwe"` |
 | 09-22 | `NoSuchEntity: role TerraformAdmin cannot be found` khi `attach-role-policy` | `create-role` trước đó đã fail vì trust policy còn `<ACCOUNT_ID>` chưa thay và trỏ tới `user/hainam-admin` — user thật tên `namth` | Sửa `docs/iam/*.json` theo account và user thật, chạy lại `create-role` |
