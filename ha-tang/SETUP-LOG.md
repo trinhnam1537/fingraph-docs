@@ -1260,6 +1260,8 @@ Kiểm 12-26 03:56Z: `mv_consumer_lag` Scheduled, lần đầu ghi 3 partition `
 | SQL bất đồng bộ (hết 504 khi quá 60 giây), nút Huỷ, EXPLAIN / DESCRIBE / SHOW, giá trị đúng kiểu, MB quét + USD, CSV tới 100 nghìn dòng, cột Chất lượng cho lần chạy silver | ETL #65 | merge, CI main xanh |
 | Sửa entry YAML trên app (hotfix vào DynamoDB, step-up), Đồng bộ lại từ main; `config_sync` ghi đè hotfix và in CẢNH BÁO | ETL #66 | merge `baa47e8` |
 | SQL ghi có chặn cho data-platform, trang chi tiết bảng, editor nhiều tab | ETL #67 | merge `89176dd`, Deploy dev xanh |
+| Dòng dữ liệu đầu cuối, xu hướng chất lượng silver, backfill trên app (chế độ pending, step-up) | ETL #69 | merge, Deploy dev xanh |
+| Trung tâm báo cáo `/bao-cao` (báo cáo mô hình trong image + `_ops/recsys`, `_ops/benchmark`, `_ops/cost/ce`, `_ops/backfill`) | ETL #70 | merge `dcf0427`, Deploy dev xanh |
 | Glue database `sandbox` (`track-a/sandbox/`) + grant LF cho glue role và DE; role data engineer là **read-only admin** Lake Formation | infra #57 | merge, ĐÃ apply có chọn lọc |
 
 **Vì sao DE là read-only admin.** Người không phải admin LF gọi `ListPermissions` chỉ thấy grant của chính mình,
