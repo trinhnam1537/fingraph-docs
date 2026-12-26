@@ -1304,6 +1304,9 @@ aws ssm send-command --instance-ids <id máy Kafka> --document-name AWS-RunShell
   `{0: 293809, 1: 299649, 2: 281564}`. Sau đó mỗi partition n = số offset khác nhau = khoảng offset
   (15.403 / 15.155 / 15.374): không mất, không trùng.
 
+**Đã tắt lại** sau khi kiểm và chụp ảnh (12-26 khoảng 06:10Z, `streaming.sh stop`), giữ đúng trạng thái tắt như trước. Offset
+của `stream-iceberg` nằm trong snapshot Iceberg, nên bật lại thì đọc tiếp, không mất.
+
 ### Tăng tốc API rủi ro, SQL bất đồng bộ, hotfix entry, database `sandbox` (12-26), ĐÃ merge + apply
 
 | Việc | Repo / PR | Trạng thái |
