@@ -1289,6 +1289,7 @@ Kiểm 12-26 03:56Z: `mv_consumer_lag` Scheduled, lần đầu ghi 3 partition `
 | `streaming/iceberg_sink.py`, `streaming/dynamo_upsert.py`, panel "Luồng staging" ở Giám sát › Streaming | ETL #71 | merge, Deploy dev xanh |
 | Sửa "Invalid Date" trang chi tiết cảnh báo; chỉ đếm giao dịch mới ở `stream-dynamo`; "phút trước" không âm | ETL #72 | xem PR |
 | Database `stg_stream`, 2 bảng DynamoDB, IAM `stream-stage`, grant LF, unit systemd, `streaming.sh` | infra #60 | merge `c9dd236`, ĐÃ apply có chọn lọc |
+| Giám sát nhanh hơn: nguồn của một tab chạy song song, cả tab trong cache (bản cũ + làm mới nền), nạp sẵn lúc khởi động và 2 phút/lần khi có người xem; lần mở đầu Chi phí 13,5 → 3,7 giây, Streaming 9,6 → 5,9 giây, Spark 3,6 → 1,6 giây, lần sau dưới 30 ms | ETL #73 | merge `bcb2dc2`, Deploy dev xanh, máy app chạy image mới 08:24Z |
 
 Thiết kế: [../etl/STREAMING-ICEBERG.md](../etl/STREAMING-ICEBERG.md).
 
