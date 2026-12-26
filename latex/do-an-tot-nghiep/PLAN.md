@@ -88,15 +88,14 @@ Cuối quyển: các phụ lục rồi tài liệu tham khảo. Đề mục đ�
 | 19/12 | Chương 5: 6 giải pháp, mức bằng chứng, mục gợi ý (ontology) | xong (AML chờ số đo) |
 | 19/12 | Chương 1 (bảng đối chiếu phiếu), chương 6; thêm 4.2.5 giám sát và cảnh báo (phiếu nội dung 3) | xong |
 | 19/12 | Phụ lục A (triển khai), B (35 bảng silver, 2 topic, endpoint), C (61 + 7 câu hỏi agent); tóm tắt | xong |
+| 26/12 | Cập nhật theo app mới (một app, Workspace, Giám sát 7 tab, SQL ghi, backfill; bỏ chế độ khách và trang Santander); luồng staging; kết quả AML 23/12; 6 ảnh chụp app; test 909 tại 597fa5c; UC5 vận hành | xong |
 
 ### `\todo` còn mở cần tác giả cung cấp hoặc chạy
 
-- `gold.aml_detect` chưa chạy thật: chưa có kết quả AML cho 5.5 và trang `/tuan-thu`.
-- Độ trễ Kafka → ClickHouse (`stream-latency.ps1`, cần bật streaming) cho 4.11.2.
-- Bảng chi phí cập nhật tới tháng 12 (cổng web, Fargate) cho 4.11.4.
-- Ảnh chụp: tổng quan tuân thủ, hồ sơ cảnh báo AML, Grafana realtime, trang gợi ý (4.9.2).
-- Số dòng bảng AML / Santander (4.4); đối chiếu tên bảng gold với Glue catalog (4.5).
+- Độ trễ Kafka → ClickHouse (`stream-latency.ps1` hoặc hàng "Độ trễ luồng" trên Grafana, cần bật streaming) cho 4.11.
+- (Tuỳ chọn) bảng chi phí tháng 12 theo nhóm dịch vụ; hiện chỉ có tổng 62,88 USD và dự báo 77,97 USD (26/12).
+- Số dòng bảng AML / Santander (4.4); đối chiếu tên bảng gold với Glue catalog (21 bảng) (4.5).
 - Lời cảm ơn, tên GVHD (phiếu ghi: Lê Đức Trung), kiểm email sinh viên.
-- Lý do không dùng Superset, Databricks (1.2); ops.collect đã chạy trên AWS chưa (4.2.5).
+- Lý do không dùng Superset, Databricks (1.2).
 - (Tuỳ chọn) chạy thêm 2 lượt agent cho cả hai cấu hình để có CI qua lượt (5.4).
-- `etl/AI-AGENT.md` §9.6 ghi 23 number / 13 refuse / 11 exact_set: không khớp `questions.yml` (27 / 15 / 12); luận văn dùng số từ file câu hỏi.
+- Ảnh tổng quan tuân thủ: cột "Số cảnh báo" (181.235) khác tổng của `aml_alert` (196.493 theo AML-DETECT.md); cần xác nhận vì sao.

@@ -2,7 +2,7 @@
 
 % Nguồn: tóm từ các chương 1, 4, 5, 6 (mọi số liệu đã có nguồn ở chương tương ứng)
 Dữ liệu của một ngân hàng nằm rải rác ở nhiều hệ thống: core banking, giao dịch thẻ, chuyển tiền liên ngân hàng, danh sách
-cấm vận. Mỗi hệ thống có lược đồ và cách gọi tên riêng. Các bài toán rủi ro như gian lận thẻ, rửa tiền và sàng lọc cấm vận
+cấm vận, mỗi hệ thống một lược đồ riêng. Các bài toán rủi ro như gian lận thẻ, rửa tiền và sàng lọc cấm vận
 lại cần nối dữ liệu xuyên nguồn, cần biết ``khách hàng'', ``tài khoản'', ``sản phẩm'' ở mỗi nguồn là gì. Trợ lý dùng mô hình
 ngôn ngữ lớn có thể giúp nhân viên tra cứu, nhưng chỉ dùng được khi mọi câu trả lời có căn cứ trong dữ liệu. Đồ án này xây
 dựng một nền tảng phân tích dữ liệu ngân hàng trên kiến trúc Cloud Data Lakehouse, có tầng ngữ nghĩa dữ liệu, và dùng nó
@@ -18,12 +18,12 @@ giao dịch thẻ realtime (Redpanda, ClickHouse, Grafana), luật phát hiện 
 theo kiểu hình đồ thị, hàng đợi duyệt cấm vận, và một ứng dụng web dùng chung cho nhân viên nghiệp vụ và nhóm vận hành nền tảng.
 
 Đồ thị đạt 3,4 triệu nút và 8,5 triệu cạnh, qua 11/11 mục nghiệm thu và trả lời được 17/20 câu hỏi năng lực. Phân quyền đạt
-17/17 mục kiểm, agent cho khách hàng không lộ dòng dữ liệu nào của khách khác. Trên 50 câu hỏi chung, agent có căn cứ đúng
+17/17 mục kiểm. Trên 50 câu hỏi chung, agent có căn cứ đúng
 90\% so với 68\% của agent text-to-SQL đối chứng (McNemar $p = 0{,}015$). Hạn chế chính: phần lớn dữ liệu là dữ liệu mô phỏng
 hoặc tổng hợp, kết quả agent mới có một lượt chạy trên bộ câu do tác giả viết, và luật rửa tiền bắt được 63--89\% số vụ nhưng báo nhầm nhiều ở mức giao dịch. Các kết quả
 vì vậy chứng minh tính đúng của cơ chế, chưa phải chất lượng trên dữ liệu ngân hàng thật.
 
-\vspace{1cm}
+\vspace{0.3cm}
 \begin{flushright}
 Sinh viên thực hiện\\
 {\itshape (Ký và ghi rõ họ tên)}
