@@ -13,7 +13,7 @@ Mở tài liệu này ra là biết ngay: đang ở đâu, làm gì tiếp, và 
 | Role Terraform dùng | `TerraformAdmin` (AdministratorAccess) |
 | Repo GitHub | `trinhnam1537/lakehouse_ontology_project` |
 | IP public hiện tại | `118.70.42.56` — **IP động; đã đổi 1 lần hôm 09-26** |
-| Cập nhật lần cuối | 2026-12-20 (cảnh báo email + backup PR #50 apply có chọn lọc, dựng lại máy Kafka, sửa venv sink, bật demo); 2026-12-13 (tắt lịch gợi ý tuần, deploy lại app trước demo); 2026-12-12 (tắt lịch gợi ý tuần tới sau demo, khôi phục mục app nhân viên mới); 12-10 (portal nhân viên bản `8ae7f37`); 12-07 (Reco API hardening + fallback, bảo trì Iceberg chạy thật 4 tầng và lịch hằng tuần, LF khách reco_fallback, gỡ tfstate bootstrap khỏi git) |
+| Cập nhật lần cuối | 2026-12-20 (17:30Z một app 3 chế độ PR #52/#54, dừng streaming/Neptune/portal); 2026-12-20 (07:40Z tắt streaming, Neptune, portal sau demo; bật lịch 8 bảng core banking 19:00 VN); 2026-12-20 (cảnh báo email + backup PR #50 apply có chọn lọc, dựng lại máy Kafka, sửa venv sink, bật demo); 2026-12-13 (tắt lịch gợi ý tuần, deploy lại app trước demo); 2026-12-12 (tắt lịch gợi ý tuần tới sau demo, khôi phục mục app nhân viên mới); 12-10 (portal nhân viên bản `8ae7f37`); 12-07 (Reco API hardening + fallback, bảo trì Iceberg chạy thật 4 tầng và lịch hằng tuần, LF khách reco_fallback, gỡ tfstate bootstrap khỏi git) |
 
 ---
 
@@ -1065,6 +1065,36 @@ Không vào được Grafana tối 12-13 vì lệnh port forward ở mục 11-09
 
 **Hạn:** chạy lại `neptune-session.ps1 stop` trước 18-12; bật streaming trước 20-12 (retention topic 7 ngày).
 **Khởi động lại:** [RUNBOOK-KHOI-DONG.md](RUNBOOK-KHOI-DONG.md).
+
+### Một app duy nhất, 3 chế độ; tạm dừng streaming và phần tốn tiền (12-20, 16:15–17:30Z)
+
+| Việc | Lệnh / nơi | Kết quả |
+|---|---|---|
+| Tắt luồng thẻ | SSM `i-0360865a1f204d29f`: `sudo /opt/fingraph/bin/streaming.sh stop` | TẮT. Máy Kafka vẫn bật (Postgres core banking cho lịch 19:00) |
+| Dừng Neptune, máy portal | `aws neptune stop-db-cluster ...`, `aws ec2 stop-instances --instance-ids i-0b9643d4fb6b0fcaf` | stopping / stopped |
+| Bỏ Streamlit, gộp về app React | PR ETL #54 `feat/one-app-3-modes` | 3 chế độ theo nhóm Cognito; trang Dữ liệu (catalog + SQL), Giám sát (bảng xếp hạng job, streaming, chi phí, bảng) |
+| Hạ tầng cho 3 chế độ | PR hạ tầng #52 `feat/app-3-modes` (đặt trên PR #47) | Nhóm `customer`, `custom:client_id`, portal assume DE (chỉ đọc) + role khách, ops_viewer đọc DynamoDB job, `ai_daily_limit = 15` |
+
+**Chưa apply, chưa merge.** Thứ tự: merge #52 (apply tự động: thay máy portal + VPC origin, plan local `5 add / 26 change / 3 destroy`, không dựng lại user pool, lịch gợi ý tuần giữ DISABLED) → merge #54 (CI build image) → `.\scripts\portal-user.ps1 add -Email <email> -Group customer -ClientId 2`.
+
+Chạy thử trên máy: `$env:FINGRAPH_LOCAL_MODE = "platform"` (hoặc `staff`, `customer`), `python -m uvicorn apps.web.main:app --port 8600`.
+
+### Tạm dừng sau demo, bật lịch sourcing core banking 19:00 VN (12-20, 07:30–07:40Z), ĐÃ chạy
+
+| Việc | Lệnh | Kết quả |
+|---|---|---|
+| Tắt luồng thẻ | SSM trên `i-0360865a1f204d29f`: `sudo /opt/fingraph/bin/streaming.sh stop` | Cờ TẮT, `cards-stream` và `kafka-sink.timer` inactive, MV ClickHouse 0, lag 0 |
+| Dừng Neptune (~0,12 USD/giờ) | `aws neptune stop-db-cluster --db-cluster-identifier fingraph-dev-graph` | stopping. AWS tự bật lại sau 7 ngày |
+| Dừng máy portal | `aws ec2 stop-instances --instance-ids i-0b9643d4fb6b0fcaf` | stopping. Link CloudFront trả lỗi cho tới khi bật lại |
+| **Giữ** máy Kafka chạy | | Postgres `corebank` (container `fingraph-corebank-db`, 13.212.6.240:5432) nằm trên máy này: sourcing cần nó |
+| Bật lịch 8 bảng `corebank_*` lúc 19:00 VN | `aws dynamodb update-item --table-name fingraph-dev-src-job-config --key '{"job_name":{"S":"corebank_<bang>"}}' --update-expression "SET schedule_enabled=:t, schedule_expression=:e"` với `:t=true`, `:e=cron(0 12 * * ? *)` | Stream → `schedule-sync` tạo 8 lịch `src-corebank_*` trong group `fingraph-dev-jobs`, ENABLED, UTC. Silver tự chạy theo |
+
+Lưu ý:
+- Sửa thẳng bảng cấu hình, **chưa** sửa YAML (`sourcing_etl/sources/corebank/*.yml` vẫn `enabled: false`, cron 18:00 UTC). Lần phát hành cấu hình ETL kế tiếp sẽ đưa về tắt. Muốn giữ thì sửa YAML: `enabled: true`, `expression: "cron(0 12 * * ? *)"`.
+- Tắt lại: cùng lệnh với `:t=false`, schedule-sync xoá lịch.
+- 19:00 VN (12:00Z) lịch chạy đúng: 8 `src-corebank_*` và 8 `slv-corebank_*` SUCCEEDED.
+- 15:05Z bật lại demo (portal image `21401a6`, `FINGRAPH_AI_DAILY_LIMIT=15`, streaming BẬT, Neptune starting) bằng đúng các lệnh dưới.
+- Bật lại demo: `aws ec2 start-instances --instance-ids i-0b9643d4fb6b0fcaf`, `aws neptune start-db-cluster --db-cluster-identifier fingraph-dev-graph`, `sudo /opt/fingraph/bin/streaming.sh start`.
 
 ### Cảnh báo email + backup (PR #50), dựng lại máy Kafka, chuẩn bị demo (12-20, 05:20–05:40Z), ĐÃ chạy
 
