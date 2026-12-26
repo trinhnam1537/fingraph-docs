@@ -1252,6 +1252,58 @@ Kiểm 12-26 03:56Z: `mv_consumer_lag` Scheduled, lần đầu ghi 3 partition `
 
 **MCP.** Xem mục 8 (12-26: chuyển sang AWS MCP Server).
 
+### Luồng streaming Kafka → Iceberg staging → DynamoDB (12-26), ĐÃ merge + apply, máy Kafka ĐÃ thay
+
+| Việc | Repo / PR | Trạng thái |
+|---|---|---|
+| `streaming/iceberg_sink.py`, `streaming/dynamo_upsert.py`, panel "Luồng staging" ở Giám sát › Streaming | ETL #71 | merge, Deploy dev xanh |
+| Sửa "Invalid Date" trang chi tiết cảnh báo; chỉ đếm giao dịch mới ở `stream-dynamo`; "phút trước" không âm | ETL #72 | xem PR |
+| Database `stg_stream`, 2 bảng DynamoDB, IAM `stream-stage`, grant LF, unit systemd, `streaming.sh` | infra #60 | merge `c9dd236`, ĐÃ apply có chọn lọc |
+
+Thiết kế: [../etl/STREAMING-ICEBERG.md](../etl/STREAMING-ICEBERG.md).
+
+**Apply ba bước** (repo infra, `terraform/envs/dev`, profile `fingraph-mcp`):
+
+```bash
+# 1. database, grant glue role, bảng DynamoDB, IAM (6 thêm)
+terraform apply \
+  -target='module.catalog.aws_glue_catalog_database.this["stg_stream"]' \
+  -target='module.catalog.aws_lakeformation_permissions.glue_role_db["stg_stream"]' \
+  -target='module.catalog.aws_lakeformation_permissions.glue_role_tables["stg_stream"]' \
+  -target='module.kafka.aws_dynamodb_table.stream' \
+  -target='module.kafka.aws_iam_role_policy.stream_stage'
+# 2. grant LF cho role máy Kafka và DE (5 thêm). ARN role máy Kafka dựng tay trong envs/dev/main.tf
+#    để target governance không kéo cả module kafka
+terraform apply \
+  -target='module.governance.aws_lakeformation_permissions.stream_db' \
+  -target='module.governance.aws_lakeformation_permissions.stream_tables' \
+  -target='module.governance.aws_lakeformation_permissions.stream_location' \
+  -target='module.governance.aws_lakeformation_permissions.de_db["stg_stream"]' \
+  -target='module.governance.aws_lakeformation_permissions.de_tables["stg_stream"]'
+# 3. thay máy (user_data đổi + user_data_replace_on_change = true): 2 thêm, 2 huỷ. Ổ /data giữ nguyên
+terraform apply \
+  -target='module.kafka.aws_instance.kafka[0]' \
+  -target='module.kafka.aws_volume_attachment.data[0]'
+```
+
+**Máy Kafka bị thay:** `i-000c142633bfd247c` → `i-0f1064eac4a064a7e` (10.0.0.134). App tìm máy theo tag nên không cần
+sửa gì. Sau cloud-init: mọi unit đã cài, đang tắt; còn trống 2.414 / 3.835 MB RAM.
+
+**Bật / tắt** (hoặc nút ở Workspace › Streaming, cần step-up):
+
+```bash
+aws ssm send-command --instance-ids <id máy Kafka> --document-name AWS-RunShellScript \
+  --parameters 'commands=["/opt/fingraph/bin/streaming.sh start"]'   # stop | status
+```
+
+**Kiểm 12-26** (bật lúc 05:28Z):
+- `stream-iceberg` đọc từ đầu topic và theo kịp (lag 3). Lần đầu `stream-dynamo`: 45.713 giao dịch, 33.828 thẻ,
+  114 giây; các lần sau khoảng 5 giây, trễ staging → DynamoDB 11–139 giây. Sink dùng khoảng 480 MB RAM.
+- Athena: 45.771 dòng = 45.771 `trans_num` khác nhau; mỗi partition số dòng = max − min + 1.
+- SIGKILL `stream-iceberg` lúc 05:37:25Z: systemd khởi động lại, đọc tiếp từ offset trong snapshot
+  `{0: 293809, 1: 299649, 2: 281564}`. Sau đó mỗi partition n = số offset khác nhau = khoảng offset
+  (15.403 / 15.155 / 15.374): không mất, không trùng.
+
 ### Tăng tốc API rủi ro, SQL bất đồng bộ, hotfix entry, database `sandbox` (12-26), ĐÃ merge + apply
 
 | Việc | Repo / PR | Trạng thái |
@@ -1290,8 +1342,8 @@ aws lakeformation get-data-lake-settings --query 'DataLakeSettings.ReadOnlyAdmin
 ```
 
 Kiểm: trang `/du-lieu/bang/silver_cards/card_authorization` hiện 7 cột (dob, first_name, last_name, lat, lon, street,
-zip) bị che với "Nhân viên (analyst)". Chưa chạy thử ghi thật (CTAS / INSERT / DELETE / DROP trong `sandbox`): cần bạn
-cho phép.
+zip) bị che với "Nhân viên (analyst)". Đã chạy thử ghi thật 12-26: CTAS / INSERT / DELETE có WHERE / DROP trong `sandbox` chạy được; DELETE không WHERE
+và DROP bảng silver bị chặn (400).
 
 ### Workspace nền tảng trong app + Grafana / Redpanda Console qua app (12-24), ĐÃ apply + merge 12-25 (mục trên)
 
