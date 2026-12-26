@@ -3093,6 +3093,23 @@ Diff trước/sau của bước này là một minh chứng tốt cho chương b
 
 ## 8. MCP server AWS cho Claude Code (11-15)
 
+> **12-26: đã chuyển sang AWS MCP Server.** `awslabs.aws-api-mcp-server` ngừng phát triển
+> ([hướng dẫn chuyển](https://github.com/awslabs/mcp/blob/main/src/aws-api-mcp-server/MIGRATION.md)).
+> `.mcp.json` (infra PR #58) giờ có server `aws-mcp`: `uvx mcp-proxy-for-aws@2.0.3` chuyển tiếp tới máy chủ do AWS quản lý
+> `https://aws-mcp.us-east-1.api.aws/mcp`, ký SigV4 bằng `--profile fingraph-mcp`, vùng mặc định
+> `--metadata AWS_REGION=ap-southeast-1`, `--disable-telemetry`. Credential vẫn lấy như dưới (`assume-all.ps1` ghi profile
+> `fingraph-mcp`).
+>
+> - Không còn `call_aws` / `suggest_aws_commands`. Gọi API bằng `aws___run_script` (Python + boto3 trong sandbox của AWS,
+>   không có mạng, kết quả kèm danh sách API đã gọi). Thêm `aws___search_documentation`, `aws___read_documentation`,
+>   `aws___retrieve_skill`, `aws___list_regions`, `aws___get_regional_availability`, `aws___get_presigned_url`, `aws___get_tasks`.
+> - `REQUIRE_MUTATION_CONSENT` không còn: mỗi lời gọi tool vẫn qua lời nhắc quyền của Claude Code. Muốn chỉ đọc thì thêm
+>   `--read-only` (tắt luôn `run_script`) hoặc trỏ `--profile fg-de-mcp`.
+> - Mỗi máy: `.claude/settings.local.json` (không commit) đổi `enabledMcpjsonServers` từ `aws-api` sang `aws-mcp`, rồi khởi
+>   động lại Claude Code (hoặc `/mcp` → Reconnect).
+> - Kiểm (12-26, qua stdio): initialize OK; `run_script` gọi `sts.get_caller_identity()` ra `assumed-role/TerraformAdmin/...`.
+> - Phần dưới là cấu hình cũ, giữ để tra.
+
 **Để làm gì.** Cho Claude Code gọi thẳng AWS API (S3, Glue, Athena, EC2, CloudWatch Logs...)
 và tra tài liệu AWS, thay vì phải gõ `aws ...` qua terminal. Hai server đều của
 `awslabs/mcp`, chạy bằng `uvx` (không cài vào venv dự án).
