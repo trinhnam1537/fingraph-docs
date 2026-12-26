@@ -51,8 +51,8 @@ Nội dung trong phiếu & Thực hiện & Trình bày \\
 1. Tìm hiểu kiến trúc dữ liệu, nguồn dữ liệu, bài toán đầu cuối & So sánh kho, hồ dữ liệu và lakehouse; 12 nhóm nguồn; tác nhân và use case & \cref{ch:khao-sat} \\
 2. Tìm hiểu công nghệ: AWS, Iceberg, Kafka, Spark, RDF & Lakehouse, Iceberg, dịch vụ AWS, Kafka, ClickHouse, RDF/OWL/SHACL, agent LLM, Terraform & \cref{ch:ly-thuyet} \\
 3. Phân tích thiết kế: yêu cầu, kiến trúc lambda, medallion, fact/dim, quan sát hệ thống, mạng và phân quyền & Yêu cầu chức năng và phi chức năng; kiến trúc tổng thể; tầng silver, gold; giám sát và cảnh báo; persona và Lake Formation & \cref{ch:khao-sat}, \cref{sec:kien-truc,sec:ha-tang,sec:gold} \\
-4. Xây dựng: Terraform, IAM, mạng, CI/CD; luồng lô và luồng streaming; tầng ontology; Data API và CSDL tra cứu nhanh; giám sát vận hành, dashboard tuân thủ, màn hình điều tra cảnh báo & Đã triển khai trên AWS; Reco API trên Lambda và DynamoDB; trang tổng quan tuân thủ và hồ sơ cảnh báo & \cref{sec:ha-tang,sec:sourcing,sec:silver,sec:onto,sec:rui-ro,sec:ung-dung} \\
-5. Thử nghiệm, đánh giá: kiểm thử; độ trễ, thông lượng, thời gian truy vấn; chi phí; so sánh công nghệ; chất lượng phát hiện rủi ro & Có; riêng độ trễ Kafka--ClickHouse và kết quả phát hiện rửa tiền chưa đo & \cref{sec:kiem-thu,sec:hieu-nang,sec:dg-rui-ro} \\
+4. Xây dựng: Terraform, IAM, mạng, CI/CD; luồng lô và luồng streaming; tầng ontology; Data API và CSDL tra cứu nhanh; giám sát vận hành, dashboard tuân thủ, màn hình điều tra cảnh báo & Đã triển khai trên AWS; Reco API trên Lambda và DynamoDB; luồng staging Kafka--Iceberg--DynamoDB; trang Giám sát bảy tab; trang tổng quan tuân thủ và hồ sơ cảnh báo & \cref{sec:ha-tang,sec:sourcing,sec:silver,sec:onto,sec:rui-ro,sec:ung-dung} \\
+5. Thử nghiệm, đánh giá: kiểm thử; độ trễ, thông lượng, thời gian truy vấn; chi phí; so sánh công nghệ; chất lượng phát hiện rủi ro & Có; riêng độ trễ Kafka--ClickHouse chưa đo & \cref{sec:kiem-thu,sec:hieu-nang,sec:dg-rui-ro} \\
 \bottomrule
 \end{tabularx}
 \end{table}

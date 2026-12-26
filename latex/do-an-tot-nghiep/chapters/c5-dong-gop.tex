@@ -100,7 +100,8 @@ Quyền được đặt ở \emph{tầng lưu trữ} và đi theo danh tính ch�
         mọi engine (Athena, Glue) đều thấy cùng một tập dữ liệu đã lọc;
   \item agent nhân viên chạy dưới persona analyst; agent khách hàng chạy dưới persona của chính khách đó. Dù prompt bị
         thao túng, truy vấn sinh ra vẫn chỉ đọc được những gì persona được phép;
-  \item máy cổng web chỉ assume được persona analyst, và cột PII không bao giờ vào kho nóng realtime.
+  \item ứng dụng web không giữ khoá dài hạn: nhân viên đi qua persona analyst, nhóm nền tảng đi qua role kỹ sư dữ liệu
+        kèm session policy theo từng việc; cột PII không bao giờ vào kho nóng realtime.
 \end{itemize}
 
 \subsection{Kết quả}
@@ -114,6 +115,9 @@ Quyền được đặt ở \emph{tầng lưu trữ} và đi theo danh tính ch�
   \item Kiểm thử thủ công ngày 10/12 phát hiện cổng web cũ hiện lời chào cho 398 trên 3.571 khách thuộc nhóm đối chứng.
         Lỗi nằm ở tầng ứng dụng, không phải ở phân quyền dữ liệu; nó đã được sửa và đưa thành một nhóm kiểm riêng
         (\cref{sec:kiem-thu}).
+  \item Lần rà soát ứng dụng ngày 26/12 gọi thật các API dưới từng nhóm: cùng bảng \ma{silver\_corebank.client}, nhóm
+        nền tảng thấy 24 cột, nhóm \ma{staff} thấy 19 cột vì cột PII bị che ngay ở Lake Formation, không phải ở mã ứng
+        dụng.
 \end{itemize}
 
 \section{Đồ thị tri thức lưu trong lakehouse}\label{sec:dg-kg}
@@ -302,10 +306,59 @@ lận. Tuy nhiên, đây là bằng chứng mức \textbf{E5}: simulator sinh gi
 0,97/1,00 chỉ chứng minh logic luật và khung backtest đúng, \emph{không} phải chất lượng luật trên gian lận thật. Đóng góp
 có giá trị dùng lại là khung đo: nhãn đến trễ, baseline đúng thời điểm, hai cấp đo.
 
-\textbf{Rửa tiền.} Job \ma{gold.aml\_detect} đã được cài đặt và test bằng Spark, nhưng chưa chạy trên dữ liệu thật của
-lake tại thời điểm viết, nên chưa có số liệu precision và recall theo kiểu hình.
-\todo{Chạy gold.aml\_detect trên silver\_aml rồi điền precision, recall theo 4 kiểu hình và số cảnh báo; nếu không kịp,
-giữ đoạn trên như một giới hạn.}
+\textbf{Rửa tiền.} Job \ma{gold.aml\_detect} chạy thật lần đầu ngày 23/12 với tham số mặc định (cửa sổ 3 ngày, ngưỡng
+rải 5 đối tác, ngưỡng trung gian 3, loại hub trên 50 đối tác), trên 23.931.663 giao dịch từ 03/01 đến 16/01/2023, trong đó
+28.703 giao dịch thuộc 2.756 vụ rửa tiền có nhãn. Job sinh 196.493 cảnh báo đã gộp theo khoảng ngày: \ma{FAN\_OUT} 114.757,
+\ma{FAN\_IN} 66.121, \ma{CYCLE} 15.343 và \ma{SCATTER\_GATHER} 272. \Cref{tab:kq-aml} cho kết quả ở mức giao dịch, còn
+\cref{tab:kq-aml-vu} cho tỉ lệ \emph{vụ} được phát hiện theo kiểu hình.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Luật rửa tiền ở mức giao dịch (IBM AML HI-Medium, 03--16/01/2023)}\label{tab:kq-aml}
+\begin{tabularx}{\linewidth}{@{}X r r@{}}
+\toprule
+Luật & Precision & Recall \\
+\midrule
+\ma{FAN\_OUT} & 0,001 & 0,32 \\
+\ma{FAN\_IN} & 0,009 & 0,25 \\
+\ma{CYCLE} & 0,094 & 0,082 \\
+\ma{SCATTER\_GATHER} (mọi mức) & 0,47 & 0,02 \\
+\ma{SCATTER\_GATHER} (mức cao) & 0,86 & 0,0004 \\
+Bất kỳ luật nào & 0,002 & 0,58 \\
+Từ 2 luật trở lên & 0,018 & 0,071 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Tỉ lệ vụ rửa tiền có ít nhất một giao dịch nằm trong cảnh báo, theo kiểu hình của IBM}\label{tab:kq-aml-vu}
+\begin{tabularx}{\linewidth}{@{}X r r@{}}
+\toprule
+Kiểu hình & Số vụ & Bất kỳ luật nào \\
+\midrule
+SCATTER-GATHER (tán rồi gom) & 328 & 88,7\% \\
+GATHER-SCATTER (gom rồi tán) & 314 & 88,5\% \\
+FAN-IN & 349 & 82,8\% \\
+FAN-OUT & 333 & 81,4\% \\
+STACK (chồng lớp) & 317 & 78,5\% \\
+BIPARTITE (hai phía) & 348 & 71,8\% \\
+CYCLE & 367 & 68,1\% \\
+RANDOM & 320 & 63,1\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Kết quả có hai mặt. Ở mức vụ, luật theo kiểu hình bắt được 63--89\% số vụ: điều tra viên thường tìm thấy ít nhất một giao
+dịch của vụ trong danh sách cảnh báo. Ở mức giao dịch, luật báo nhầm rất nhiều, nhất là \ma{FAN\_OUT} và \ma{FAN\_IN},
+vì tài khoản hợp lệ (doanh nghiệp trả lương, thu tiền) cũng có hình rải ra hay gom vào. \ma{CYCLE} có precision 0,094, gấp
+khoảng 80 lần tỉ lệ nền 0,12\%. \ma{SCATTER\_GATHER} ở mức cao rất chính xác (0,86) nhưng hiếm. Vì vậy danh sách cảnh báo
+dùng để \emph{xếp thứ tự điều tra}, không dùng để chặn giao dịch, và màn hình tổng quan tuân thủ hiển thị đúng hai mặt này
+(\cref{fig:app-tuan-thu}). Ba kiểu hình không có luật riêng (STACK, BIPARTITE, RANDOM) vẫn được bắt một phần qua các luật
+khác; kiểu RANDOM thấp nhất, cho thấy giới hạn của cách tiếp cận theo luật. Bước tiếp theo là nâng ngưỡng rải, giảm ngưỡng
+hub, hoặc chỉ giữ cảnh báo \ma{FAN\_*} khi trùng luật khác, và lưu tham số cùng con số mỗi lần đổi. Đây là bằng chứng trên
+dữ liệu \emph{tổng hợp} của IBM, cùng mức với các kết quả đồ thị (E7): con số đo được cơ chế phát hiện và khung đánh giá,
+chưa phải chất lượng trên giao dịch thật.
 
 \textbf{Cấm vận.} Lần nghiệm thu ngày 06/12 có 19 cặp ứng viên trong hàng đợi, độ tin cậy 0,61--0,8, và không có cạnh nào
 được tạo tự động. Kết quả này cho thấy cơ chế hai ngưỡng hoạt động; nó không đo được độ chính xác của việc khớp vì không có
@@ -374,7 +427,7 @@ Lakehouse cấu hình hoá, chạy lại không trùng & 12 nhóm nguồn, 49 en
 Phân quyền nhiều tầng & 17/17 mục kiểm; 0 dòng lộ qua agent khách hàng & Chạy thật trên AWS \\
 Đồ thị trong lakehouse & 3,4 triệu nút, 8,5 triệu cạnh; 11/11 mục nghiệm thu; 17/20 câu hỏi năng lực & E7 \\
 Agent có căn cứ & 90\% so với 68\% (+22 điểm, CI $[+8;+38]$, $p = 0{,}015$); từ chối đúng 92\% so với 50\% & E6, một lượt \\
-Phát hiện rủi ro & Khung backtest đúng thời điểm; luật thẻ 0,97/1,00; AML chưa có số đo & E5 \\
+Phát hiện rủi ro & Khung backtest đúng thời điểm; luật thẻ 0,97/1,00; luật AML bắt 63--89\% số vụ theo kiểu hình nhưng precision mức giao dịch thấp & E5, E7 \\
 Ontology cho hệ gợi ý & SHACL khớp 100\%; 37\% lý do từ đồ thị; thuần đồ thị hơn phổ biến 20 điểm Hit@1 & E3, E4, E8 \\
 \bottomrule
 \end{tabularx}

@@ -25,7 +25,8 @@ Database & Bảng (writer) \\
 \end{table}
 
 Tổng cộng 35 bảng trong 10 database. Các bảng gold chính ở \cref{tab:gold}; đồ thị tri thức nằm trong database
-\ma{track\_a\_onto} (\cref{sec:onto}).
+\ma{track\_a\_onto} (\cref{sec:onto}). Luồng staging (\cref{sec:rui-ro}) ghi bảng Iceberg \ma{stg\_stream.card\_events} (giữ 7 ngày)
+và hai bảng DynamoDB \ma{fingraph-dev-stream-txn-state}, \ma{fingraph-dev-stream-card-profile} (TTL 30 ngày).
 
 \section*{B.2. Topic Kafka}
 
@@ -52,9 +53,9 @@ Topic & Cấu hình \\
 \toprule
 Endpoint & Mục đích, xác thực \\
 \midrule
-Cổng web (CloudFront) & App nhân viên; Cognito có MFA, nhóm \ma{staff} hoặc \ma{data-platform} \\
-Cổng nội bộ \ma{127.0.0.1:8502} & Streamlit: SQL, danh mục dữ liệu, vận hành; chỉ qua SSM \\
-Grafana \ma{:3000}, Redpanda Console \ma{:8080} & Dashboard realtime và lake; chỉ qua SSM \\
+Ứng dụng web (CloudFront) & Nghiệp vụ, Dữ liệu, Workspace, Giám sát, Báo cáo; Cognito có MFA, nhóm \ma{staff} hoặc \ma{data-platform} \\
+\ma{/grafana/}, \ma{/kafka-console/} & Grafana và Redpanda Console qua ứng dụng; chỉ nhóm \ma{data-platform} \\
+Grafana \ma{:3000}, Redpanda Console \ma{:8080} & Như trên, qua SSM port forward \\
 \ma{GET /v1/recommendations/\allowbreak\{client\_id\}} & Reco API: gợi ý kèm lý do; ký SigV4 \\
 \ma{GET /v1/why-not/\allowbreak\{client\_id\}/\allowbreak\{product\}} & Reco API: vì sao không chào \\
 \ma{GET /v1/catalog} & Reco API: danh mục sản phẩm và luật từ ontology \\

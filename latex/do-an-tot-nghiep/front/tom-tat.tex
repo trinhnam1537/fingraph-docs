@@ -15,12 +15,12 @@ sinh trùng dữ liệu. Phần thứ hai là ontology và đồ thị tri thứ
 hiệu lực trên từng cạnh và bao đóng tính sẵn; Amazon Neptune chỉ bật theo phiên khi cần duyệt đồ thị. Phần thứ ba là AI
 agent dùng công cụ trên đồ thị và tầng chỉ số, mọi câu trả lời phải trích định danh nguồn. Trên nền đó, đồ án dựng luồng
 giao dịch thẻ realtime (Redpanda, ClickHouse, Grafana), luật phát hiện gian lận có backtest đúng thời điểm, luật rửa tiền
-theo kiểu hình đồ thị, hàng đợi duyệt cấm vận, và một ứng dụng cho nhân viên.
+theo kiểu hình đồ thị, hàng đợi duyệt cấm vận, và một ứng dụng web dùng chung cho nhân viên nghiệp vụ và nhóm vận hành nền tảng.
 
 Đồ thị đạt 3,4 triệu nút và 8,5 triệu cạnh, qua 11/11 mục nghiệm thu và trả lời được 17/20 câu hỏi năng lực. Phân quyền đạt
 17/17 mục kiểm, agent cho khách hàng không lộ dòng dữ liệu nào của khách khác. Trên 50 câu hỏi chung, agent có căn cứ đúng
 90\% so với 68\% của agent text-to-SQL đối chứng (McNemar $p = 0{,}015$). Hạn chế chính: phần lớn dữ liệu là dữ liệu mô phỏng
-hoặc tổng hợp, kết quả agent mới có một lượt chạy trên bộ câu do tác giả viết, và luật rửa tiền chưa có số đo. Các kết quả
+hoặc tổng hợp, kết quả agent mới có một lượt chạy trên bộ câu do tác giả viết, và luật rửa tiền bắt được 63--89\% số vụ nhưng báo nhầm nhiều ở mức giao dịch. Các kết quả
 vì vậy chứng minh tính đúng của cơ chế, chưa phải chất lượng trên dữ liệu ngân hàng thật.
 
 \vspace{1cm}

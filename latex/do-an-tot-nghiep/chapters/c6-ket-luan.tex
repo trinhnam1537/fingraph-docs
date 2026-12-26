@@ -25,8 +25,10 @@ biệt lớn nhất ở các câu cần từ chối (92\% so với 50\%). Agent 
 \textbf{Phát hiện rủi ro.} Ba luồng dùng lại cả ba trục: gian lận thẻ chạy trong vài giây trên Redpanda và ClickHouse;
 rửa tiền được phát hiện theo bốn kiểu hình đồ thị; sàng lọc cấm vận đưa cặp nghi ngờ vào hàng đợi cho người duyệt. Đóng
 góp có giá trị dùng lại nhất là khung đánh giá đúng thời điểm khi nhãn đến trễ, với baseline không bao giờ chứa dữ liệu
-tương lai. Người dùng nghiệp vụ tiếp cận các kết quả này qua cổng web (gồm trang tổng quan tuân thủ và hồ sơ cảnh báo),
-dashboard Grafana, MCP và Reco API.
+tương lai. Luật rửa tiền bắt được 63--89\% số vụ theo kiểu hình, nhưng báo nhầm nhiều ở mức giao dịch, nên được dùng để
+xếp thứ tự điều tra. Người dùng nghiệp vụ tiếp cận các kết quả này qua ứng dụng web (gồm trang tổng quan tuân thủ và hồ
+sơ cảnh báo), dashboard Grafana, MCP và Reco API; nhóm nền tảng vận hành lakehouse ngay trên ứng dụng đó, với mọi thao tác
+ghi đều phải xác thực lại và gắn tên người.
 
 \subsection*{Hạn chế}
 
@@ -38,10 +40,11 @@ Các hạn chế dưới đây được nêu theo mức ảnh hưởng tới k�
   \item \textbf{Đánh giá agent mới có một lượt}, bộ câu do tác giả viết, và agent đối chứng khác ở bốn điểm cùng lúc. Mức
         cải thiện 22 điểm là của cả cấu hình, chưa tách được phần riêng của ontology. Kiểu chấm ``tập chính xác'' chỉ đo
         độ phủ, nên câu trả lời thừa phần tử vẫn được tính là đạt.
-  \item \textbf{Chưa có số đo cho rửa tiền theo kiểu hình}, vì job phát hiện chưa chạy trên dữ liệu của lake. Độ chính xác
-        của việc khớp tên cấm vận cũng chưa đo được, vì không có nhãn đúng cho các cặp.
-  \item \textbf{Chưa đo độ trễ đầu cuối của luồng thẻ} từ lúc Kafka nhận tin; bảng chi phí mới tính tới 17/11, chưa gồm
-        các thành phần thêm sau đó.
+  \item \textbf{Luật rửa tiền báo nhầm nhiều ở mức giao dịch.} Luật bắt được 63--89\% số vụ theo kiểu hình, nhưng precision
+        của luật bất kỳ chỉ 0,002, và mới có một lần chạy với tham số mặc định. Độ chính xác của việc khớp tên cấm vận
+        chưa đo được, vì không có nhãn đúng cho các cặp.
+  \item \textbf{Chưa đo độ trễ đầu cuối của luồng thẻ} từ lúc Kafka nhận tin, dù dashboard đã có hàng độ trễ; bảng chi
+        phí chi tiết theo dịch vụ mới tính tới 17/11, còn tháng 12 chỉ có tổng và dự báo (77,97~USD, 97\% ngân sách).
   \item \textbf{Một số phần chưa chạy trên AWS}: các entry JDBC của hệ thống cho vay còn tắt, và bảng so sánh cấu hình Glue
         chưa phải thí nghiệm có kiểm soát.
   \item \textbf{Ontology còn ở mức nhẹ} (RDFS, SKOS, SHACL và một phần OWL); suy diễn là bao đóng tính bằng Spark, không
@@ -52,8 +55,9 @@ Các hạn chế dưới đây được nêu theo mức ảnh hưởng tới k�
 
 Các hướng dưới đây xếp theo thứ tự nên làm, bắt đầu từ việc lấp các chỗ thiếu số đo:
 \begin{enumerate}
-  \item \textbf{Hoàn thiện số đo.} Chạy \ma{gold.aml\_detect} và đo precision, recall theo từng kiểu hình trên nhãn của
-        IBM AML; đo độ trễ Kafka--ClickHouse bằng cột thời điểm Kafka; cập nhật chi phí từ CUR theo từng tài nguyên.
+  \item \textbf{Hoàn thiện số đo.} Tinh chỉnh tham số luật rửa tiền (ngưỡng rải, ngưỡng hub, chỉ giữ \ma{FAN\_*} khi trùng
+        luật khác) và lưu số đo theo từng bộ tham số; đo độ trễ Kafka--ClickHouse bằng cột thời điểm Kafka; cập nhật chi
+        phí từ CUR theo từng tài nguyên.
   \item \textbf{Đánh giá agent chặt hơn.} Chạy lặp 3--5 lượt để có khoảng tin cậy qua lượt; thêm một thí nghiệm tách biến,
         chỉ khác nhau ở phần tri thức ontology, để đo riêng đóng góp của ontology; mở rộng bộ câu với câu do người dùng
         nghiệp vụ viết; thêm precision cho kiểu chấm tập.

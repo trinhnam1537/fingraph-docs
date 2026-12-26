@@ -161,8 +161,8 @@ rõ kết quả đó cho phép kết luận gì và không cho phép kết luậ
 
 \subsection{Tác nhân}
 
-Hệ thống có sáu tác nhân là người và một tác nhân là hệ thống ngoài (\cref{tab:tac-nhan}). Danh sách được rút từ những
-việc mà người dùng nghiệp vụ cần làm hằng ngày; tác nhân ``khách hàng'' chỉ thấy dữ liệu của chính mình.
+Hệ thống có năm tác nhân là người và một tác nhân là hệ thống ngoài (\cref{tab:tac-nhan}). Danh sách được rút từ những
+việc mà người dùng nghiệp vụ và nhóm vận hành nền tảng cần làm hằng ngày.
 
 \begin{table}[htbp]
 \centering\small
@@ -171,12 +171,11 @@ việc mà người dùng nghiệp vụ cần làm hằng ngày; tác nhân ``kh
 \toprule
 Tác nhân & Mô tả và nhu cầu \\
 \midrule
-Kỹ sư dữ liệu & Thêm và vận hành nguồn, theo dõi pipeline, chi phí, nghiệm thu đồ thị; duyệt phiên bản mô hình (nhóm \ma{data-platform}) \\
+Kỹ sư dữ liệu (nhóm nền tảng) & Thêm và vận hành nguồn; chạy, dừng, tạm dừng job; sửa cấu hình, backfill, bật tắt streaming; theo dõi pipeline, độ tươi dữ liệu và chi phí; nghiệm thu đồ thị; duyệt phiên bản mô hình (nhóm \ma{data-platform}) \\
 Chuyên viên phân tích & Hỏi đáp tự do trên dữ liệu, truy vấn SQL có kiểm soát; không được thấy cột PII \\
 RM (quan hệ khách hàng) & Biết nên chào sản phẩm gì cho khách, vì sao, và vì sao không chào sản phẩm khác; ghi kết quả cuộc gọi \\
 Chuyên viên AML & Xem cảnh báo rửa tiền, điều tra dòng tiền và chủ sở hữu, xem ứng viên trùng tên cấm vận \\
 Chuyên viên chống gian lận & Thấy giao dịch thẻ đáng ngờ trong vài giây, xem chất lượng luật \\
-Khách hàng & Xem tài khoản và ưu đãi của chính mình, hỏi về dữ liệu của mình \\
 Kênh số (hệ thống ngoài) & App ngân hàng, tổng đài, email: lấy gợi ý theo khách, gửi lại sự kiện phản hồi \\
 \bottomrule
 \end{tabularx}
@@ -184,7 +183,7 @@ Kênh số (hệ thống ngoài) & App ngân hàng, tổng đài, email: lấy g
 
 \subsection{Biểu đồ use case tổng quát}
 
-\Cref{fig:uc-tong-quat} là biểu đồ use case tổng quát. Kỹ sư dữ liệu làm việc với bốn use case nền tảng; các tác nhân
+\Cref{fig:uc-tong-quat} là biểu đồ use case tổng quát. Kỹ sư dữ liệu làm việc với năm use case nền tảng; các tác nhân
 nghiệp vụ dùng các use case phía trên nền tảng đó.
 
 \begin{figure}[htbp]
@@ -203,30 +202,28 @@ nghiệp vụ dùng các use case phía trên nền tảng đó.
                      2/Kiểm phân quyền dữ liệu,
                      3/Dựng và nghiệm thu đồ thị tri thức,
                      4/Duyệt phiên bản mô hình,
-                     5/Hỏi đáp dữ liệu với trợ lý AI,
-                     6/Tư vấn sản phẩm cho khách,
-                     7/Theo dõi gian lận thẻ realtime,
-                     8/Điều tra cảnh báo rửa tiền,
-                     9/Duyệt ứng viên trùng tên cấm vận,
-                     10/Xem tổng quan tuân thủ,
-                     11/Xem dữ liệu và ưu đãi của mình,
+                     5/Vận hành job và giám sát nền tảng,
+                     6/Hỏi đáp dữ liệu với trợ lý AI,
+                     7/Tư vấn sản phẩm cho khách,
+                     8/Theo dõi gian lận thẻ realtime,
+                     9/Điều tra cảnh báo rửa tiền,
+                     10/Duyệt ứng viên trùng tên cấm vận,
+                     11/Xem tổng quan tuân thủ,
                      12/Lấy gợi ý và gửi sự kiện qua API}
     \node[uc] (u\i) at (0,-\i*0.98) {\t};
   \node[draw, thick, rounded corners, fit=(u1)(u12), inner xsep=6mm, inner ysep=5mm,
         label={[font=\footnotesize\bfseries]above:Nền tảng FinGraph}] (ht) {};
-  \nguoi{(-6.3,-2.45)}  \node[act] at (-6.3,-3.2) {Kỹ sư dữ liệu};
-  \nguoi{(-6.3,-4.9)}   \node[act] at (-6.3,-5.65) {Chuyên viên phân tích};
-  \nguoi{(-6.3,-7.0)}   \node[act] at (-6.3,-7.75) {RM};
-  \nguoi{(6.3,-6.4)}    \node[act] at (6.3,-7.15) {Chuyên viên chống gian lận};
-  \nguoi{(6.3,-8.8)}    \node[act] at (6.3,-9.55) {Chuyên viên AML};
-  \nguoi{(6.3,-10.78)}  \node[act] at (6.3,-11.5) {Khách hàng};
+  \nguoi{(-6.3,-2.94)}  \node[act] at (-6.3,-3.69) {Kỹ sư dữ liệu};
+  \nguoi{(-6.3,-5.88)}  \node[act] at (-6.3,-6.63) {Chuyên viên phân tích};
+  \nguoi{(-6.3,-8.0)}   \node[act] at (-6.3,-8.75) {RM};
+  \nguoi{(6.3,-7.4)}    \node[act] at (6.3,-8.15) {Chuyên viên chống gian lận};
+  \nguoi{(6.3,-9.8)}    \node[act] at (6.3,-10.55) {Chuyên viên AML};
   \node[draw, act, text width=2.0cm, minimum height=0.8cm] (a7) at (6.3,-12.9) {«hệ thống»\\Kênh số};
-  \foreach \u in {1,2,3,4} \draw[lk] (-5.95,-2.27) -- (u\u.west);
-  \draw[lk] (-5.95,-4.72) -- (u5.west);
-  \foreach \u in {5,6} \draw[lk] (-5.95,-6.82) -- (u\u.west);
-  \draw[lk] (5.95,-6.22) -- (u7.east);
-  \foreach \u in {5,8,9,10} \draw[lk] (5.95,-8.62) -- (u\u.east);
-  \draw[lk] (5.95,-10.6) -- (u11.east);
+  \foreach \u in {1,2,3,4,5} \draw[lk] (-5.95,-2.76) -- (u\u.west);
+  \draw[lk] (-5.95,-5.70) -- (u6.west);
+  \foreach \u in {6,7} \draw[lk] (-5.95,-7.82) -- (u\u.west);
+  \draw[lk] (5.95,-7.22) -- (u8.east);
+  \foreach \u in {6,9,10,11} \draw[lk] (5.95,-9.62) -- (u\u.east);
   \draw[lk] (a7.west) -- (u12.east);
 \end{tikzpicture}
 \caption{Biểu đồ use case tổng quát}\label{fig:uc-tong-quat}
@@ -243,10 +240,10 @@ nghiệp vụ dùng các use case phía trên nền tảng đó.
 \toprule
 Phân hệ & Use case chi tiết & Thiết kế \\
 \midrule
-Nền tảng dữ liệu & Khai báo entry nguồn; chạy theo lịch hoặc chạy tay; chạy lại từ checkpoint; theo dõi lượt chạy; khai báo entry silver; bảo trì bảng; xem chi phí & \cref{sec:ha-tang,sec:sourcing,sec:silver,sec:gold} \\
+Nền tảng dữ liệu & Khai báo entry nguồn; chạy theo lịch hoặc chạy tay; chạy lại từ checkpoint; theo dõi lượt chạy; khai báo entry silver; bảo trì bảng; xem chi phí; vận hành job, hotfix entry, backfill và SQL ghi có chặn trên Workspace & \cref{sec:ha-tang,sec:sourcing,sec:silver,sec:gold,sec:ung-dung} \\
 Quản trị và phân quyền & Cấp persona; che cột PII; lọc dòng theo khách; giới hạn lượng quét; kiểm phân quyền & \cref{sec:ha-tang} \\
 Tầng ngữ nghĩa & Sửa TBox; dựng đồ thị; suy diễn; kiểm luật bằng SHACL; nghiệm thu; nạp Neptune theo phiên & \cref{sec:onto} \\
-Trợ lý AI & Hỏi đáp có trích dẫn; giải thích liên hệ giữa hai thực thể; hỏi qua MCP; khách tự hỏi & \cref{sec:agent} \\
+Trợ lý AI & Hỏi đáp có trích dẫn; giải thích liên hệ giữa hai thực thể; hỏi qua MCP & \cref{sec:agent} \\
 Phát hiện rủi ro & Cảnh báo thẻ realtime; backtest luật thẻ; phát hiện rửa tiền theo kiểu hình; điều tra cảnh báo; sàng lọc cấm vận; tổng quan tuân thủ & \cref{sec:rui-ro,sec:ung-dung} \\
 \bottomrule
 \end{tabularx}
@@ -254,7 +251,7 @@ Phát hiện rủi ro & Cảnh báo thẻ realtime; backtest luật thẻ; phát
 
 \subsection{Đặc tả các use case quan trọng}
 
-Phần này đặc tả sáu use case, mỗi phân hệ ít nhất một use case. Số hiệu UC theo thứ tự trên \cref{fig:uc-tong-quat}.
+Phần này đặc tả bảy use case, mỗi phân hệ ít nhất một use case. Số hiệu UC theo thứ tự trên \cref{fig:uc-tong-quat}.
 
 \begin{dactauc}{Đặc tả use case UC1: Nạp nguồn dữ liệu bằng cấu hình}{tab:uc1}
 Tên use case & Nạp nguồn dữ liệu bằng cấu hình \\
@@ -298,7 +295,22 @@ Luồng sự kiện chính & 1. Kỹ sư chạy chuỗi \ma{load\_schema}, \ma{b
 Luồng phát sinh & 3a. Một bất biến không đạt: kỹ sư tìm nguyên nhân trong mapping hoặc dữ liệu nguồn, sửa rồi dựng lại. \\
 \end{dactauc}
 
-\begin{dactauc}{Đặc tả use case UC5: Hỏi đáp dữ liệu với trợ lý AI}{tab:uc5}
+\begin{dactauc}{Đặc tả use case UC5: Vận hành job và giám sát nền tảng}{tab:uc-van-hanh}
+Tên use case & Vận hành job và giám sát nền tảng \\
+Tác nhân chính & Kỹ sư dữ liệu (nhóm \ma{data-platform}) \\
+Tác nhân phụ & Glue, Step Functions, Lambda trigger, DynamoDB \ma{job\_log}, watchdog \\
+Tiền điều kiện & Đã đăng nhập Cognito bằng mật khẩu và TOTP; thao tác ghi cần lần đăng nhập trong 15 phút gần nhất \\
+Hậu điều kiện & Job chạy lại xong; thao tác được ghi vào log kiểm toán và CloudTrail kèm tên người \\
+Luồng sự kiện chính & 1. Kỹ sư mở trang Giám sát, thấy một sự cố đang mở (ví dụ silver tồn manifest chưa xử lý).\newline
+2. Kỹ sư mở trang job: các lần chạy, log Glue, cấu hình YAML đã đồng bộ, xu hướng chất lượng.\newline
+3. Kỹ sư bấm ``Chạy lại'' và xác nhận trong hộp thoại ghi rõ việc và đối tượng.\newline
+4. Hệ thống assume role kỹ sư dữ liệu kèm session policy chỉ đủ cho thao tác này, kích Lambda trigger.\newline
+5. Trang tự làm mới đến khi lần chạy kết thúc; watchdog đóng sự cố. \\
+Luồng phát sinh & 3a. Lần đăng nhập đã quá 15 phút: hệ thống trả lỗi \ma{stepup} và mời đăng nhập lại, sau đó quay về đúng trang.\newline
+4a. Lần chạy lỗi: nhóm lỗi theo chữ ký hiện ở tab Lần chạy; kỹ sư có thể backfill các manifest còn tồn. \\
+\end{dactauc}
+
+\begin{dactauc}{Đặc tả use case UC6: Hỏi đáp dữ liệu với trợ lý AI}{tab:uc5}
 Tên use case & Hỏi đáp dữ liệu với trợ lý AI \\
 Tác nhân chính & Chuyên viên phân tích, RM, chuyên viên AML \\
 Tác nhân phụ & Mô hình ngôn ngữ trên Bedrock, Athena, Neptune \\
@@ -314,20 +326,20 @@ Luồng phát sinh & 1a. Hết hạn mức: hệ thống báo mở lại vào ng
 5a. Có trích dẫn không khớp: câu trả lời bị đánh dấu không qua kiểm căn cứ. \\
 \end{dactauc}
 
-\begin{dactauc}{Đặc tả use case UC7: Theo dõi gian lận thẻ realtime}{tab:uc7}
+\begin{dactauc}{Đặc tả use case UC8: Theo dõi gian lận thẻ realtime}{tab:uc7}
 Tên use case & Theo dõi gian lận thẻ realtime \\
 Tác nhân chính & Chuyên viên chống gian lận \\
 Tác nhân phụ & Redpanda, ClickHouse, Grafana \\
 Tiền điều kiện & Luồng giao dịch thẻ đang bật; baseline của từng thẻ đã được nạp từ gold \\
 Hậu điều kiện & Chuyên viên thấy cảnh báo kèm lý do và mức độ \\
-Luồng sự kiện chính & 1. Chuyên viên mở dashboard Grafana qua SSM port forward.\newline
+Luồng sự kiện chính & 1. Chuyên viên mở dashboard Grafana (qua ứng dụng với nhóm \ma{data-platform}, hoặc qua SSM port forward).\newline
 2. Dashboard làm mới mỗi 5 giây: số giao dịch, cảnh báo theo luật, thẻ nguy cơ cao.\newline
 3. Chuyên viên xem luồng cảnh báo trực tiếp: luật, thẻ đã che số, số tiền, lý do, độ trễ phát hiện.\newline
 4. Chuyên viên xem hiệu quả từng luật để đánh giá ngưỡng. \\
 Luồng phát sinh & 2a. Ô ``Tin cuối từ Kafka'' tăng dần: luồng đã dừng, chuyên viên báo kỹ sư dữ liệu. \\
 \end{dactauc}
 
-\begin{dactauc}{Đặc tả use case UC8: Điều tra cảnh báo rửa tiền}{tab:uc8}
+\begin{dactauc}{Đặc tả use case UC9: Điều tra cảnh báo rửa tiền}{tab:uc8}
 Tên use case & Điều tra cảnh báo rửa tiền \\
 Tác nhân chính & Chuyên viên AML \\
 Tác nhân phụ & Athena, trợ lý AI, Neptune \\
@@ -364,8 +376,9 @@ F7 (P) & Phát hiện gian lận thẻ theo thời gian thực & \cref{sec:rui-r
 F8 (P) & Phát hiện rửa tiền và sàng lọc cấm vận & \cref{sec:rui-ro} \\
 F9 (P) & Dashboard tuân thủ và màn hình điều tra cảnh báo & \cref{sec:ung-dung} \\
 F10 & Phục vụ gợi ý sản phẩm cho kênh số qua API & \cref{sec:ung-dung} \\
-F11 (P) & Đo độ trễ, thông lượng, thời gian truy vấn và so sánh công nghệ & \cref{sec:hieu-nang} \\
-F12 (P) & Đánh giá chất lượng phát hiện rủi ro & \cref{sec:dg-rui-ro} \\
+F11 & Vận hành nền tảng ngay trên ứng dụng: chạy, dừng, tạm dừng job; sửa cấu hình; backfill; bật tắt streaming; giám sát và chi phí & \cref{sec:ung-dung} \\
+F12 (P) & Đo độ trễ, thông lượng, thời gian truy vấn và so sánh công nghệ & \cref{sec:hieu-nang} \\
+F13 (P) & Đánh giá chất lượng phát hiện rủi ro & \cref{sec:dg-rui-ro} \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -385,7 +398,7 @@ Tái lập & Toàn bộ hạ tầng khai báo bằng Terraform; mã phát hành 
 Mở rộng & Thêm nguồn bằng một tệp YAML, không sửa mã; tăng quy mô bằng đổi cấu hình worker \\
 Độ trễ & Cảnh báo thẻ trong vài giây; tra gợi ý cho kênh số dưới 1 giây; truy vấn phân tích trong vài giây \\
 Chi phí & Toàn bộ môi trường dưới 80~USD/tháng; dịch vụ đắt (Neptune) chỉ bật theo phiên \\
-Vận hành & Phát hành và lùi phiên bản bằng một con trỏ; log tập trung trên CloudWatch; báo động khi máy chủ lỗi \\
+Vận hành & Phát hành và lùi phiên bản bằng một con trỏ; log tập trung trên CloudWatch; báo động khi job hoặc máy chủ lỗi; thao tác ghi phải xác thực lại trong 15 phút gần nhất và gắn tên người \\
 \bottomrule
 \end{tabularx}
 \end{table}

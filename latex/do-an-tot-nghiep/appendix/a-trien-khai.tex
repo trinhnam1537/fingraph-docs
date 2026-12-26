@@ -42,11 +42,10 @@ lại bước này.
 \toprule
 Thành phần & Lệnh & Ghi chú \\
 \midrule
-Luồng thẻ & \ma{streaming.sh start|stop|status} trên máy nguồn (qua SSM) & Bật trước demo ít nhất 30 phút để dashboard có số liệu \\
+Luồng thẻ & \ma{streaming.sh start|stop|status} trên máy nguồn (qua SSM), hoặc nút Bật / Tắt ở Workspace & Bật trước demo ít nhất 30 phút để dashboard có số liệu \\
 Máy cổng web & \ma{portal.ps1 start|stop|status} & Container sẵn sàng sau khoảng 1 phút \\
-Giao diện trên link & \ma{portal.ps1 ui web|streamlit} & Đổi sau khoảng 2 phút \\
 Neptune & \ma{neptune-session.ps1 start|stop|load} & Khởi động 5--10 phút; AWS tự bật lại sau 7 ngày dừng \\
-Grafana, Redpanda Console & SSM port forward cổng 3000 và 8080 & Không mở cổng ra Internet \\
+Grafana, Redpanda Console & Qua ứng dụng (\ma{/grafana/}, \ma{/kafka-console/}) hoặc SSM port forward & Không mở cổng ra Internet \\
 Vòng huấn luyện lại & \ma{mlops.ps1 schedule on|off} & Tắt trước demo để số liệu không đổi \\
 \bottomrule
 \end{tabularx}

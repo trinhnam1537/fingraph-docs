@@ -63,7 +63,7 @@ Hệ thống gồm năm khối, xếp theo chiều dữ liệu chảy (\cref{fig
   \node[khoi, text width=24mm] (athena) at (11.1,2.4) {Athena (workgroup\\theo persona)};
   \node[khoi, text width=24mm, below=2mm of athena] (nep) {Neptune\\(bật theo phiên)};
   \node[khoi, text width=24mm, below=2mm of nep] (ch) {ClickHouse + Grafana\\(realtime)};
-  \node[khoi, text width=24mm, below=2mm of ch] (app) {Portal, app nhân viên,\\Reco API, AI agent};
+  \node[khoi, text width=24mm, below=2mm of ch] (app) {Ứng dụng web,\\Reco API, AI agent};
   \begin{scope}[on background layer]
     \node[nhom, fit=(athena)(app), label={[tieude]above:PHỤC VỤ}] (gPv) {};
   \end{scope}
@@ -240,7 +240,7 @@ Module & Tạo ra \\
 \ma{kafka} & Máy nguồn EC2 (Redpanda, Postgres, ClickHouse, Grafana), ổ EBS rời, script khởi động \\
 \ma{neptune} & Cụm Neptune bật theo phiên, Lambda \ma{neptune-ops} \\
 \ma{recsys\_api}, \ma{recsys\_train} & Reco API (Lambda, DynamoDB), vòng huấn luyện trên Fargate \\
-\ma{portal} & Máy EC2 cho portal và app nhân viên, truy cập qua SSM \\
+\ma{portal} & Máy EC2 cho ứng dụng web sau CloudFront, truy cập quản trị qua SSM \\
 \ma{ops} & SNS cảnh báo, AWS Budgets, rule báo Glue thất bại, alarm máy nguồn \\
 \bottomrule
 \end{tabularx}
@@ -289,6 +289,9 @@ Ngân sách tháng & AWS Budgets, chi phí thực tế và dự báo & Thực t�
 Job Glue thất bại & Sự kiện EventBridge ``Glue Job State Change'' & Trạng thái \ma{FAILED}, \ma{TIMEOUT} hoặc \ma{ERROR} \\
 Máy nguồn Kafka & CloudWatch \ma{StatusCheckFailed} & Lỗi 3 phút liên tiếp; mất số liệu cũng tính là lỗi \\
 Máy cổng web & CloudWatch \ma{StatusCheckFailed} & Lỗi 2 chu kỳ 5 phút; máy tắt theo phiên thì không báo \\
+Step Functions thất bại & Sự kiện EventBridge của các state machine \ma{fingraph-dev-*} & \ma{FAILED}, \ma{TIMED\_OUT}, \ma{ABORTED} \\
+Sự kiện kích job bị rơi & \ma{on\_failure} của Lambda trigger & Hết lượt retry; thư chứa nguyên sự kiện để kích lại \\
+Watchdog dữ liệu & Lambda đọc \ma{job\_log}, kể cả \ma{kafka-sink} trên EC2 và lần chạy tay & Mỗi 15 phút: lỗi, kẹt, dữ liệu cũ, lô rỗng liên tiếp \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -301,10 +304,11 @@ trên điện thoại.
 
 \textbf{Chỉ số vận hành.} Job \ma{ops.collect} gom số liệu vận hành mỗi ngày vào database \ma{ops} trên Iceberg: lượt chạy
 job (thời gian, số worker, DPU-giờ, chi phí ước tính, số bản ghi), mức dùng CPU và bộ nhớ của Spark, chi phí theo ngày từ
-CUR, và sức khoẻ bảng (số dòng, số tệp, số tệp xoá, số snapshot). Trang ``Vận hành hệ thống'' của cổng web, chỉ hiện cho
-nhóm \ma{data-platform}, đọc các bảng này. Với luồng thẻ, dashboard Grafana ``Lake --- giao dịch thẻ theo micro-batch''
+CUR, và sức khoẻ bảng (số dòng, số tệp, số tệp xoá, số snapshot). Trang Giám sát của ứng dụng, chỉ hiện cho nhóm
+\ma{data-platform}, đọc các bảng này (\cref{ssec:workspace}). Watchdog gom mọi phát hiện của một lượt vào \emph{một} email,
+nhắc lại sau 24 giờ nếu chưa hết, và gửi thư ``đã hồi phục'' khi sự cố qua đi; sự cố đang mở cũng hiện trên tab Tổng quan
+của trang Giám sát. Với luồng thẻ, dashboard Grafana ``Lake --- giao dịch thẻ theo micro-batch''
 đối soát theo giờ số giao dịch Kafka nhận được với số dòng đã vào silver, nên phát hiện được lô chưa vào lake.
-\todo{Xác nhận ops.collect đã chạy trên AWS và trang Vận hành hệ thống có dữ liệu; chèn ảnh chụp nếu có.}
 
 % =====================================================================
 \section{Tầng nạp dữ liệu (sourcing)}\label{sec:sourcing}
@@ -575,13 +579,14 @@ Bảng & Vai trò & Hạt (grain), nội dung \\
 \ma{<nguồn>\_product\_event} & Fact sự kiện & Khách $\times$ sản phẩm: tháng đầu tiên sở hữu, suy từ khoản vay, thẻ, giao dịch đầu tiên \\
 \ma{card\_fraud\_eval} & Fact sự kiện & Giao dịch thẻ $\times$ luật: luật nào bắn, nhãn gian lận, dùng cho backtest \\
 \ma{reco\_topk}, \ma{reco\_reason} & Fact sự kiện & Gợi ý và lý do theo lần chấm điểm \\
+\ma{aml\_alert}, \ma{aml\_alert\_txn} & Fact sự kiện & Cảnh báo rửa tiền $\times$ khoảng ngày, và giao dịch của từng cảnh báo \\
 \ma{card\_spend\_baseline} & Dimension & Thẻ: p90 chi tiêu, tỉ lệ giao dịch ban đêm trong 90 ngày \\
 \ma{card\_category\_baseline} & Dimension & Nhóm merchant: ngưỡng dự phòng cho thẻ mới \\
 \ma{silver\_*.client}, \ma{district}, \ma{account} (SCD2) & Dimension (từ silver) & Khách, địa bàn, tài khoản, có lịch sử thay đổi \\
 \bottomrule
 \end{tabularx}
 \end{table}
-\todo{Đối chiếu tên bảng gold với Glue Catalog (15 bảng) và bổ sung bảng AML (\ma{aml\_detect}) khi nhánh được merge.}
+\todo{Đối chiếu tên bảng gold với Glue Catalog (database \ma{track\_a\_gold} có 21 bảng ngày 26/12).}
 
 Bất biến quan trọng nhất của gold là \textbf{đúng thời điểm} (point-in-time): mọi cột của tháng $m$ chỉ dùng giao dịch
 có ngày không muộn hơn cuối tháng $m$. Tầng pre-train dựa trên bất biến đó để chống rò rỉ tương lai:
@@ -1057,7 +1062,7 @@ Agent có ba cách dùng:
   được từng lời gọi tool khi trình diễn. Với MCP, vòng lặp do ứng dụng host chạy, nên grounding không bắt buộc được. Bù
   lại, server cung cấp tool \ma{check\_citations} để host tự kiểm. Vì lý do này, mọi số liệu đánh giá đều lấy từ CLI chứ
   không lấy từ MCP.
-  \item \textbf{Trợ lý trong portal và ứng dụng nhân viên} (\cref{sec:ung-dung}).
+  \item \textbf{Trợ lý trong ứng dụng web} (\cref{sec:ung-dung}).
 \end{itemize}
 Phần mã tất định (tool, kiểm tham số, grounding, bộ chấm) có test chạy không cần AWS hay mô hình. Hai lớp trừu tượng
 \ma{Backend.run\_sql} và \ma{GraphBackend.run\_cypher} cho phép thay Athena và Neptune bằng bản giả trong test.
@@ -1089,11 +1094,13 @@ Cấm vận & OpenSanctions, khách nội bộ & Mỗi lần dựng đồ thị 
 \textbf{Luồng dữ liệu.} Bộ mô phỏng phát giao dịch thẻ vào topic \ma{card.authorizations} của Redpanda với nhịp 2 giao
 dịch mỗi giây. Topic có 3 phân vùng và giữ 7 ngày. Chủ thẻ gồm 919 thẻ của core banking cộng khoảng 98 nghìn chủ thẻ sinh
 ngẫu nhiên, để đạt nhịp đó mà mỗi thẻ vẫn chỉ có 0,5--3 giao dịch mỗi ngày. Kafka là điểm rẽ nhánh
-(\cref{fig:realtime}): hai nhóm consumer đọc cùng topic, mỗi nhóm giữ offset riêng.
+(\cref{fig:realtime}): ba nhóm consumer đọc cùng topic, mỗi nhóm giữ offset riêng.
 \begin{itemize}
   \item \ma{kafka-sink} ghi xuống \ma{landing/} mỗi 5 phút, rồi đi tiếp lên silver và gold như mọi nguồn khác.
   \item ClickHouse đọc liên tục bằng bảng \ma{ENGINE = Kafka} cộng materialized view. ClickHouse không phải một job cần
   lập lịch: nó tự consume khi container chạy.
+  \item Luồng staging (thêm ngày 26/12) ghi vào bảng Iceberg \ma{stg\_stream.card\_events}, rồi từ đó cập nhật hai bảng
+  DynamoDB để tra cứu tức thời. Luồng này được trình bày ở đoạn ``Luồng staging'' bên dưới.
 \end{itemize}
 Redpanda bắt buộc xác thực SASL/SCRAM. ClickHouse đăng nhập bằng tài khoản riêng, chỉ được dùng nhóm consumer có tiền tố
 \ma{fingraph-rt-}. Bảng Kafka của ClickHouse không khai các cột PII (họ tên, địa chỉ, ngày sinh), nên PII không bao giờ
@@ -1117,8 +1124,12 @@ vào kho nóng.
   \draw[mui] (ch) -- (gf);
   \draw[mui] (lk) -- (bl);
   \draw[mui, dashed] (bl.north west) -- node[right, font=\tiny, pos=0.5, xshift=1mm]{Parquet, mỗi giờ} (ch.south east);
+  \node[khoi, text width=26mm] (stg) at (6.9,-2.5) {\ma{stg\_stream.}\\\ma{card\_events} (60 giây)};
+  \node[khoi, text width=20mm] (dd) at (10.6,-2.5) {DynamoDB: trạng thái\\giao dịch, hồ sơ thẻ};
+  \draw[mui] (rp.south) |- node[below, font=\tiny, pos=0.75]{\ma{stream-iceberg}} (stg.west);
+  \draw[mui] (stg) -- node[above, font=\tiny]{mỗi phút} (dd);
 \end{tikzpicture}
-\caption{Luồng gian lận thẻ: một topic, hai đường đọc}\label{fig:realtime}
+\caption{Luồng gian lận thẻ: một topic, ba đường đọc}\label{fig:realtime}
 \end{figure}
 
 \textbf{Baseline từ gold.} Job \ma{gold.card\_baseline} tính trên 90 ngày giao dịch của silver. Với từng thẻ, nó tính các
@@ -1153,6 +1164,26 @@ materialized view đọc Kafka (offset vẫn giữ trong Redpanda), áp bảng, 
 Kafka. Dashboard Grafana ``Gian lận thẻ realtime'' làm mới mỗi 5 giây. Nó gồm luồng cảnh báo trực tiếp, thẻ nguy cơ cao,
 bản đồ merchant có cảnh báo và hiệu quả từng luật. Dashboard được khai trong git, nên sửa trên giao diện sẽ không được
 lưu.
+
+\textbf{Luồng staging Kafka $\to$ Iceberg $\to$ DynamoDB.} Lô 5 phút của \ma{kafka-sink} đủ cho phân tích, nhưng chưa
+đủ để tra trạng thái một giao dịch hay hồ sơ hành vi một thẻ ngay sau khi giao dịch xảy ra. Luồng staging gồm hai tiến
+trình chạy trên chính máy Kafka:
+\begin{itemize}
+  \item \ma{stream-iceberg} gom lô 60~giây hoặc 5.000 bản ghi, mỗi lô thành một snapshot của bảng
+  \ma{stg\_stream.card\_events} (chỉ append, giữ 7 ngày, không có cột PII);
+  \item \ma{stream-dynamo}, mỗi phút đọc tăng dần từ staging rồi ghi bảng \ma{stream-txn-state} (trạng thái từng giao
+  dịch) và \ma{stream-card-profile} (số giao dịch và tổng tiền trong 1 giờ, 24 giờ của từng thẻ).
+\end{itemize}
+Phía lake đạt \emph{exactly-once} nhờ thứ tự ghi. Offset Kafka kế tiếp của từng phân vùng được lưu \emph{trong} thuộc
+tính của snapshot Iceberg. Tiến trình commit Iceberg trước, commit offset Kafka sau. Khi khởi động, nó đọc offset từ
+snapshot mới nhất chứ không từ Kafka. Vì vậy chết giữa hai bước không gây trùng hay mất. Ngày 26/12, tiến trình bị giết
+bằng SIGKILL giữa chừng và để systemd khởi động lại. Sau đó, ở cả ba phân vùng, số dòng bằng số offset khác nhau và bằng
+$\max - \min + 1$ (15.403, 15.155 và 15.374), tức không mất và không trùng. Phía DynamoDB ghi idempotent:
+\ma{stream-txn-state} ghi đè cả item; \ma{stream-card-profile} dùng \ma{UpdateItem} với \ma{SET} (không \ma{ADD}), kèm
+điều kiện chỉ ghi khi mốc thời gian mới hơn mốc đang có, nên lần chạy cũ đến muộn không đè lần mới. Luồng này không dùng
+Glue Streaming vì Glue Streaming chạy tối thiểu 2 DPU liên tục, khoảng 630~USD mỗi tháng, gấp nhiều lần ngân sách. Ngoài
+ra, Glue chạy ngoài VPC không tới được IP riêng của broker. Hạn chế hiện tại: \ma{stream-txn-state} mới có trạng thái
+\ma{AUTHORIZED}, chargeback đến trễ chưa được nối vào.
 
 \textbf{Đánh giá ngược trên lake.} Nhãn gian lận (\ma{chargeback}) đến sau 20 ngày, còn ClickHouse chỉ giữ 14 ngày.
 Vì vậy chất lượng luật được đo bằng cách chạy lại đúng ba luật trên lịch sử silver (job \ma{gold.card\_fraud\_eval}),
@@ -1202,7 +1233,9 @@ Job ghi bốn bảng gold:
   nhất một giao dịch của vụ nằm trong cảnh báo.
 \end{itemize}
 Logic đã được kiểm bằng test Spark trên đồ thị nhỏ: mỗi kiểu hình có một ca dương, và có các ca âm như quá cửa sổ, tài
-khoản hub, tự chuyển cho mình.
+khoản hub, tự chuyển cho mình. Lần chạy thật đầu tiên (23/12) dùng 4 worker G.2X, hết 383~giây, với tham số mặc định
+($W = 3$ ngày, ngưỡng rải 5, ngưỡng trung gian 3, ngưỡng hub 50), trên 23.931.663 giao dịch từ 03/01 đến 16/01/2023. Kết
+quả được đánh giá ở \cref{sec:dg-rui-ro}.
 
 \subsection{Sàng lọc cấm vận}
 
@@ -1220,38 +1253,46 @@ hoặc qua tool \ma{sanctions\_review} của agent, và mọi kết quả đều
 ngày 06/12 có 19 ứng viên, độ tin cậy từ 0,61 đến 0,8, và không có cạnh nào được tạo tự động.
 
 \section{Ứng dụng}\label{sec:ung-dung}
-% Nguồn: etl/SAN-PHAM-CUOI.md §2, §5, §6; etl/KIEM-THU-APP.md; ha-tang/SETUP-LOG.md (12-07, 12-10, 12-11/12)
+% Nguồn: etl/PHAN-TICH-THIET-KE-WEB.md (26/12); etl/WORKSPACE-APP.md; etl/STREAMING-ICEBERG.md;
+% ha-tang/SETUP-LOG.md (12-20, 12-26); repo ETL apps/web (main 597fa5c, PR #54--#74); ảnh chụp etl/hinh/web (26/12)
 
-Người dùng nghiệp vụ không làm việc với Athena hay Neptune trực tiếp. Họ dùng bốn điểm vào, tóm tắt ở
-\cref{tab:diem-vao}. Mục này mô tả cách triển khai cổng web và các màn hình mà phiếu giao nhiệm vụ yêu cầu.
+Người dùng không làm việc trực tiếp với Athena, Glue hay Neptune. Từ ngày 20/12, cả nhân viên nghiệp vụ lẫn nhóm nền
+tảng dữ liệu dùng chung một ứng dụng web, gọi là ứng dụng FinGraph. \Cref{tab:diem-vao} tóm tắt các điểm vào. Mục này mô
+tả kiến trúc và cách triển khai ứng dụng, cách phân quyền, các màn hình nghiệp vụ mà phiếu giao nhiệm vụ yêu cầu, và
+phần Workspace để vận hành lakehouse ngay trên ứng dụng.
 
 \begin{table}[htbp]
 \centering\small
 \caption{Điểm vào của người dùng}\label{tab:diem-vao}
-\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{4.2cm}X@{}}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{4.4cm}X@{}}
 \toprule
 Điểm vào & Người dùng & Truy cập \\
 \midrule
-Cổng web nhân viên & RM, marketing, chuyên viên AML, phân tích, nhóm dữ liệu & HTTPS qua CloudFront, đăng nhập Cognito có MFA \\
-Grafana realtime & Chuyên viên chống gian lận & SSM port forward, cổng 3000 chỉ nghe trên máy \\
+Ứng dụng FinGraph & Nhân viên nghiệp vụ (nhóm \ma{staff}): RM, marketing, tuân thủ; nhóm nền tảng (\ma{data-platform}) & HTTPS qua CloudFront, đăng nhập Cognito bằng mật khẩu và TOTP \\
+Grafana, Redpanda Console & Nhóm nền tảng, chuyên viên chống gian lận & Qua ứng dụng ở \ma{/grafana/}, \ma{/kafka-console/}; hoặc SSM port forward \\
 MCP server & Chuyên viên phân tích dùng Claude Desktop hoặc Claude Code & Profile AWS của persona analyst \\
 Reco API & Kênh số (app ngân hàng, tổng đài, email) & Function URL, ký SigV4 bằng role IAM được cấp \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\subsection{Triển khai cổng web}
+\subsection{Kiến trúc và triển khai}
 
-Cổng web chạy trên một máy EC2 t4g.small on-demand riêng (AL2023, arm64), tách khỏi máy nguồn Kafka. Lý do tách là máy
-Kafka phải giữ credential của nhiều persona, và ai mở được SSM trên máy đó là chọn được persona bất kỳ. Máy cổng web
-có các đặc điểm sau:
+Ứng dụng gồm một máy chủ FastAPI và giao diện React~19. Giao diện dùng React Query để cache và tự làm mới, và mỗi trang
+được tải lười khi mở lần đầu, nên mã JavaScript tải ban đầu giảm từ 548 xuống 318~kB. Bản Streamlit cũ, trước đây giữ
+các trang kỹ thuật (SQL, danh mục dữ liệu, vận hành) ở một cổng nội bộ, đã bị gỡ ngày 20/12. Mọi trang đó chuyển vào ứng
+dụng mới, nên chỉ còn một giao diện, một bộ kiểm quyền và một bộ test.
+
+Ứng dụng chạy trên một máy EC2 t4g.small on-demand riêng (AL2023, arm64), tách khỏi máy nguồn Kafka. Lý do tách là máy
+Kafka giữ credential của nhiều persona: ai mở được SSM trên máy đó là chọn được persona bất kỳ. Máy ứng dụng có các đặc
+điểm sau:
 \begin{itemize}
-  \item security group \emph{không có} ingress, chỉ egress cổng 443. Người dùng vào qua CloudFront với VPC origin;
+  \item security group \emph{không có} ingress, chỉ egress. Người dùng vào qua CloudFront với VPC origin. Máy Kafka chỉ mở
+        cổng Grafana (3000) và Redpanda Console (8080) cho security group của máy ứng dụng;
   \item IMDSv2 bắt buộc, EBS mã hoá;
-  \item role của máy chỉ assume được role \ma{fingraph-dev-analyst}, nên cổng web thấy dữ liệu đúng như persona analyst:
-        cột PII bị che bởi Lake Formation (\cref{sec:ha-tang});
-  \item quyền duyệt mô hình gợi ý đi qua một role riêng \ma{fingraph-dev-portal-model-approver}, chỉ được khởi chạy
-        vòng duyệt của Step Functions, không ghi S3.
+  \item máy không giữ khoá AWS dài hạn. Instance role assume sang role persona theo nhóm của người dùng: analyst cho
+        nhóm \ma{staff}, data-engineer cho nhóm \ma{data-platform}. Mỗi lần assume luôn kèm một session policy chỉ đủ
+        cho việc đang làm (\cref{tab:phien-aws}).
 \end{itemize}
 
 \textbf{Phát hành.} Job CI \ma{portal-image} của repo ETL dựng image Docker arm64, kiểm import trong image rồi đẩy lên ECR
@@ -1260,52 +1301,211 @@ Khi SHA đổi, máy kéo image mới và thay container; khi chưa có image th
 SHA cũ. Đây cùng là con trỏ mà Glue dùng để chọn mã nguồn (\cref{sec:sourcing}), nên một lần phát hành đổi đồng thời
 cả pipeline và giao diện.
 
-\textbf{Hai giao diện trên một image.} Image chứa hai ứng dụng. App nhân viên viết bằng React và FastAPI (Uvicorn), là
-giao diện chính trên link. Ứng dụng Streamlit cũ chạy ở \ma{127.0.0.1:8502}, chỉ vào được bằng SSM port forward, giữ các
-trang kỹ thuật như truy vấn SQL, danh mục dữ liệu và vận hành. Con trỏ SSM \ma{/fingraph/dev/portal/ui} (\ma{web} hoặc
-\ma{streamlit}) quyết định link phục vụ giao diện nào, nên chuyển đổi hay quay lại mất khoảng 2 phút mà không cần
-\ma{terraform apply}. Link chuyển sang app React ngày 12/12 (bản \ma{2cb40b1}).
+\textbf{Nguyên tắc thiết kế.} Ứng dụng tuân theo sáu nguyên tắc:
+\begin{enumerate}
+  \item không giữ khoá AWS dài hạn: mọi lời gọi đi bằng instance role, assume sang role persona kèm session policy;
+  \item quyền dữ liệu nằm ở tầng lake: Lake Formation che cột, ứng dụng không tự lọc cột cá nhân;
+  \item thao tác ghi phải có người chịu trách nhiệm: xác thực lại, hộp xác nhận, log kiểm toán, tên người trong
+        CloudTrail;
+  \item một nguồn hỏng không làm hỏng cả trang: khối nào lỗi thì trả khối rỗng và ghi log;
+  \item nhánh \ma{main} là nguồn sự thật của cấu hình: mọi thao tác tay (sửa nóng, tạm dừng) luôn hiện nhãn cho tới khi
+        được đưa về \ma{main};
+  \item không request nào chờ quá 60~giây, vì CloudFront cắt request ở mốc đó. Việc dài (SQL, backfill, lệnh SSM) trả mã
+        việc ngay, giao diện hỏi trạng thái sau.
+\end{enumerate}
 
-\textbf{Bảo mật phía web.} Khi chưa đăng nhập, mọi \ma{/api/*} trả 401. Đăng nhập Cognito có MFA; tài khoản phải thuộc
-nhóm \ma{staff} hoặc \ma{data-platform}, nếu không ứng dụng báo chưa được cấp quyền. Chỉ nhóm \ma{data-platform} thấy nút
-duyệt và quay về phiên bản mô hình. Phản hồi có header CSP với \ma{frame-ancestors 'none'}, HSTS và
-\ma{cache-control: no-store}; cookie phiên có tiền tố \ma{\_\_Host-}, cờ \ma{Secure}, \ma{HttpOnly} và
-\ma{SameSite=Lax}. Thao tác nghiệp vụ (ghi phản hồi của khách, mở hồ sơ cảnh báo) được ghi một dòng \ma{[audit]} vào
-CloudWatch Logs \ma{/fingraph/dev/portal}.
+\subsection{Phân quyền và bảo mật}
 
-\subsection{Các màn hình chính}
+Đăng nhập dùng OIDC của Cognito với PKCE. Phiên nằm trong cookie ký có tiền tố \ma{\_\_Host-}, cờ \ma{Secure},
+\ma{HttpOnly} và \ma{SameSite=Lax}, sống 12 giờ. Cứ 5 phút, máy chủ hỏi lại Cognito xem người dùng còn hoạt động và còn
+đúng nhóm không, nên khoá tài khoản hay đổi nhóm có hiệu lực ngay. Quyền theo nhóm như sau:
+\begin{itemize}
+  \item \textbf{\ma{staff}}: các trang nghiệp vụ, trợ lý AI và trang Dữ liệu ở chế độ đọc, dưới persona analyst (cột PII bị
+        che ở tầng lake);
+  \item \textbf{\ma{data-platform}}: mọi quyền của \ma{staff}, cộng Workspace, Giám sát, Báo cáo, SQL ghi và duyệt mô
+        hình, dưới role data-engineer cắt theo việc.
+\end{itemize}
+
+\textbf{Xác thực lại trước thao tác ghi.} Mọi thao tác làm thay đổi hệ thống (chạy, dừng, tạm dừng job, sửa cấu hình,
+backfill, SQL ghi, bật tắt streaming, duyệt mô hình) chỉ được làm trong 15 phút sau một lần đăng nhập bằng mật khẩu và
+TOTP. Quá hạn, API trả 403 \ma{stepup}; giao diện mời đăng nhập lại với \ma{prompt=login} rồi đưa người dùng về đúng trang
+cũ. Trước khi gửi, giao diện luôn hiện hộp xác nhận ghi rõ việc và đối tượng.
 
 \begin{table}[htbp]
 \centering\small
-\caption{Các nhóm màn hình của app nhân viên}\label{tab:man-hinh}
-\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}X@{}}
+\caption{Phiên AWS theo việc của nhóm nền tảng}\label{tab:phien-aws}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}X>{\raggedright\arraybackslash}p{2.2cm}@{}}
 \toprule
-Nhóm & Nội dung \\
+Phiên & Session policy cho phép & Thời hạn \\
 \midrule
-Tư vấn khách & Tìm khách theo tên không dấu, số tài khoản hoặc mã khách; hồ sơ 360 (số dư, dòng tiền, sản phẩm đang giữ, đồ thị quan hệ tải khi bấm); gợi ý kèm lý do, ``vì sao không chào sản phẩm khác'' và câu mở lời; ghi phản hồi của khách, giữ lại khi mất mạng và tự gửi lại \\
-Trợ lý AI & Agent nhân viên của \cref{sec:agent}: chữ hiện dần, hiện các bước tra dữ liệu, trích dẫn bấm được; hạn mức số câu mỗi ngày \\
-Chiến dịch & Chọn sản phẩm và số khách, ước tính kết quả và ROI theo chi phí liên hệ, tải CSV \\
-Rủi ro & Tổng quan tuân thủ, cảnh báo rửa tiền và hồ sơ điều tra, trùng tên cấm vận theo ngưỡng tin cậy, chất lượng luật gian lận thẻ theo ngày \\
-Vòng đời mô hình & Các vòng huấn luyện lại, phiên bản, báo cáo đánh giá và độ lệch; duyệt hoặc quay về phiên bản (chỉ nhóm \ma{data-platform}) \\
-Kênh số (demo) & Mô phỏng app ngân hàng cho vài khách mẫu: ưu đãi và lý do viết cho khách, không lộ xác suất hay câu mở lời của RM \\
+Xem & Glue, Step Functions đọc; đọc bảng job trên DynamoDB; log Glue; đọc kết quả lệnh SSM & 50 phút \\
+Thao tác & Thêm Lambda trigger, Glue start/stop, \ma{UpdateItem} chỉ trên các cột tạm dừng, SSM \ma{SendCommand} tới máy Kafka & 15 phút, gắn tên \\
+Sửa cấu hình & \ma{UpdateItem} bảng \ma{job\_config}, chỉ cột cấu hình và dấu sửa nóng & 15 phút, gắn tên \\
+SQL ghi & Workgroup Athena của kỹ sư dữ liệu; Glue tạo, sửa, xoá bảng; S3 lake ghi, xoá & 15 phút, gắn tên \\
+Backfill & Đọc manifest; khi chạy thêm Lambda trigger và ghi \ma{\_ops/backfill/} & 50 / 15 phút \\
+AWS Console & Chỉ xem, không có \ma{s3:GetObject} & 1 giờ, gắn tên \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
+Quyền thực tế của một phiên là phần giao giữa quyền của role và session policy (\cref{tab:phien-aws}). Vì vậy ứng dụng chỉ
+làm được đúng việc đang làm, dù role data-engineer rộng hơn. Phiên ``gắn tên'' đặt \ma{SourceIdentity} là tên người dùng,
+nên mỗi lời gọi AWS trong CloudTrail mang tên người thật; phiên con không xoá được giá trị này. Song song, mỗi thao tác ghi
+một dòng \ma{[audit]} vào CloudWatch Logs, và tab Nhật ký truy cập của trang Giám sát đọc lại các dòng này bằng Logs
+Insights: ai đăng nhập, ai chạy SQL, ai xuất danh sách, ai duyệt mô hình.
+
+Phía web có thêm các biện pháp sau:
+\begin{itemize}
+  \item mọi API cần header \ma{x-fingraph}, là header trình duyệt không tự gửi, để chống CSRF;
+  \item CSP \ma{default-src 'self'} kèm \ma{frame-ancestors 'none'}, HSTS và \ma{cache-control: no-store};
+  \item tham số chuyển hướng sau đăng nhập chỉ nhận đường dẫn nội bộ;
+  \item trên máy Kafka, ứng dụng chỉ gửi được các lệnh cố định (\ma{streaming.sh start|stop|status}), không nhận tham số;
+  \item Grafana chạy ở chế độ auth proxy và chỉ tin header danh tính khi request đến từ dải VPC; ứng dụng xoá mọi header
+        loại này do người dùng tự gửi trước khi gắn header của mình.
+\end{itemize}
+
+\subsection{Màn hình nghiệp vụ}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Các nhóm màn hình nghiệp vụ}\label{tab:man-hinh}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}X@{}}
+\toprule
+Nhóm & Nội dung \\
+\midrule
+Tư vấn khách & Tìm khách theo tên không dấu, số tài khoản hoặc mã khách; hồ sơ 360 (số dư, dòng tiền, sản phẩm đang giữ, đồ thị quan hệ tải khi bấm); gợi ý kèm lý do, ``vì sao không chào sản phẩm khác'' và câu mở lời; ghi phản hồi của khách \\
+Trợ lý AI & Agent nhân viên của \cref{sec:agent}: chữ hiện dần, hiện các bước tra dữ liệu, trích dẫn bấm được; hạn mức số câu mỗi ngày đếm nguyên tử trên DynamoDB \\
+Chiến dịch & Chọn sản phẩm và số khách, xếp theo giá trị kỳ vọng, ước tính ROI theo chi phí liên hệ, tải CSV \\
+Rủi ro & Tổng quan tuân thủ, cảnh báo rửa tiền và hồ sơ điều tra, trùng tên cấm vận theo ngưỡng tin cậy, chất lượng luật gian lận thẻ theo ngày \\
+Dữ liệu & Cây danh mục theo quyền của vai trò, SQL editor, trang chi tiết bảng (\cref{ssec:workspace}) \\
+Vòng đời mô hình & Các vòng huấn luyện lại, phiên bản, báo cáo đánh giá và độ lệch; duyệt hoặc quay về phiên bản (chỉ nhóm \ma{data-platform}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\Cref{fig:app-goi-y} là màn hình tư vấn một khách. Màn hình hiện sản phẩm nên chào cùng khả năng nhận, các lý do lấy từ
+dữ liệu của khách, câu mở lời cho RM, và cột ``vì sao không chào sản phẩm khác''. Ba nút phản hồi ghi sự kiện về lake, khép
+vòng phản hồi của hệ gợi ý (\cref{sec:dg-goi-y}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/app/02-khach-goi-y.png}
+\caption{Màn hình tư vấn khách: gợi ý kèm lý do, câu mở lời và ``vì sao không chào sản phẩm khác''}\label{fig:app-goi-y}
+\end{figure}
+
 Phiếu giao nhiệm vụ yêu cầu một dashboard tuân thủ và một màn hình điều tra cảnh báo. Hai màn hình này nằm trong nhóm
 Rủi ro và đọc kết quả của \ma{gold.aml\_detect} (\cref{sec:rui-ro}):
 \begin{itemize}
-  \item \textbf{Tổng quan tuân thủ} (\ma{/tuan-thu}): bốn ô số liệu, bảng chất lượng của bốn luật rửa tiền và bảng tỉ lệ
-        vụ được phát hiện theo kiểu hình. Khi job chưa chạy, trang báo ``Chưa có cảnh báo'' thay vì lỗi;
-  \item \textbf{Danh sách cảnh báo} (\ma{/canh-bao}): lọc theo kiểu hình (ví dụ ``Tiền quay vòng'') và mức độ; mỗi dòng có
+  \item \textbf{Tổng quan tuân thủ} (\ma{/tuan-thu}, \cref{fig:app-tuan-thu}): bốn ô số liệu (số vụ rửa tiền đã biết,
+        tỉ lệ giao dịch rửa tiền nằm trong cảnh báo, số đối tượng cấm vận, số cặp trùng tên chờ duyệt), bảng chất lượng
+        từng luật rửa tiền, bảng tỉ lệ vụ được phát hiện theo kiểu hình, cùng hai ô tóm tắt cấm vận và gian lận thẻ;
+  \item \textbf{Danh sách cảnh báo} (\ma{/canh-bao}, \cref{fig:app-canh-bao}): lọc theo kiểu hình và mức độ; mỗi dòng có
         nút ``Mở hồ sơ'';
-  \item \textbf{Hồ sơ cảnh báo} (\ma{/canh-bao/<id>}): sơ đồ dòng tiền với tài khoản bị cảnh báo được tô màu, bảng chủ tài
-        khoản và bảng giao dịch có cột nhãn. Mỗi lần mở hồ sơ ghi một sự kiện \ma{aml\_alert\_view} vào log kiểm toán. Mã
-        hồ sơ sai định dạng bị chặn ngay ở API, trước khi có truy vấn nào.
+  \item \textbf{Hồ sơ cảnh báo} (\ma{/canh-bao/<id>}): sơ đồ dòng tiền với tài khoản bị cảnh báo được tô màu (hồ sơ quá
+        lớn thì chỉ hiện bảng), bảng chủ tài khoản và bảng giao dịch có cột nhãn. Mỗi lần mở hồ sơ ghi một sự kiện
+        \ma{aml\_alert\_view} vào log kiểm toán. Mã hồ sơ sai định dạng bị chặn ngay ở API, trước khi có truy vấn nào.
 \end{itemize}
-Với gian lận thẻ, màn hình theo dõi theo thời gian thực là dashboard Grafana đã mô tả ở \cref{sec:rui-ro}; app nhân viên
-chỉ hiện chất lượng luật tính từ lake.
-\todo{Chèn ảnh chụp: trang Tổng quan tuân thủ, hồ sơ một cảnh báo AML, dashboard Grafana realtime, trang gợi ý cho khách.}
+Các ô của nhóm Rủi ro chạy song song nhiều truy vấn Athena, cache 1 giờ, trả bản cũ (tối đa 1 ngày) trong khi làm mới ở nền,
+và được nạp sẵn khi ứng dụng khởi động. Đo ngày 26/12, các ô đã cache trả về trong 10--30~ms. Với gian lận thẻ, màn hình
+theo dõi theo thời gian thực là dashboard Grafana đã mô tả ở \cref{sec:rui-ro}; ứng dụng chỉ hiện chất lượng luật tính từ
+lake.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth,height=0.86\textheight,keepaspectratio]{figures/app/06-tuan-thu.png}
+\caption{Tổng quan tuân thủ: chất lượng luật rửa tiền và tỉ lệ vụ được phát hiện theo kiểu hình}\label{fig:app-tuan-thu}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/app/07-canh-bao.png}
+\caption{Danh sách cảnh báo rửa tiền, lọc theo kiểu hình và mức độ}\label{fig:app-canh-bao}
+\end{figure}
+
+\subsection{Workspace và giám sát cho nhóm nền tảng}\label{ssec:workspace}
+
+Trước ngày 24/12, vận hành lakehouse cần CLI có MFA, SSM port forward hoặc AWS Console riêng. Workspace đưa các việc này vào
+ứng dụng, chỉ cho nhóm \ma{data-platform}.
+
+\textbf{Job và luồng chạy.} Trang \ma{/jobs} liệt kê mọi job của lakehouse ở một chỗ: entry nguồn, entry silver và các
+transform gold, pre-train, ontology (\cref{fig:app-jobs}). Mỗi dòng có lịch, năm lần chạy gần nhất, kết quả, thời gian và
+số dòng ghi. Trang của một job hiện các lần chạy kèm cột chất lượng, log Glue của từng lần (tự làm mới khi đang chạy),
+cấu hình YAML đã đồng bộ, xu hướng chất lượng và dòng dữ liệu đầu cuối. Các nút thao tác là Chạy ngay, Chạy thử, Kiểm cấu
+hình, Tạm dừng lịch, Tiếp tục lịch và Dừng lần chạy. Lần chạy kích từ ứng dụng ghi tên người kích vào bản ghi điều phối.
+Tạm dừng lịch làm hai việc: gỡ lịch EventBridge, và khiến Lambda trigger bỏ qua các lượt kích tự động còn sót. Bước đồng
+bộ cấu hình của CI không ghi các cột tạm dừng, nên trạng thái này giữ nguyên qua các lần phát hành.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/app/13-jobs.png}
+\caption{Workspace, trang Job và luồng chạy: mọi job của lakehouse ở một chỗ}\label{fig:app-jobs}
+\end{figure}
+
+\textbf{Sửa nóng cấu hình và backfill.} Khi cần chữa cháy, kỹ sư sửa entry YAML ngay trên ứng dụng. Bản sửa được ghi thẳng
+vào bảng \ma{job\_config} bằng \ma{UpdateItem} có điều kiện theo mã băm cấu hình đang xem. Nếu người khác vừa sửa, lệnh
+ghi bị từ chối (409) thay vì ghi đè. Nhánh \ma{main} vẫn là nguồn sự thật: lần phát hành sau ghi đè mọi bản sửa nóng và in
+cảnh báo vào log CI, nên bản sửa phải được đưa về repo bằng pull request. Backfill phát lại các manifest landing chưa vào
+silver trong một khoảng tối đa 31 ngày, cũ trước mới sau, và dừng ngay khi một bước lỗi. Trước và sau mỗi đợt, ứng dụng ghi
+mốc snapshot Iceberg vào \ma{\_ops/backfill/}, nên đợt backfill quay lui được.
+
+\textbf{SQL trên trang Dữ liệu.} Trang Dữ liệu gồm cây danh mục theo quyền của vai trò, SQL editor nhiều tab có lịch sử
+và câu đã lưu, và trang chi tiết từng bảng (cột, cột bị che với vai trò nào, snapshot, dòng dữ liệu)
+(\cref{fig:app-du-lieu}). Truy vấn chạy bất đồng bộ: máy chủ gọi Athena, trả ngay một mã truy vấn, và giao diện hỏi trạng
+thái với nhịp giãn dần từ 0,15 đến 1~giây. Nhờ vậy câu chạy lâu không bị CloudFront cắt ở 60~giây. Kết quả có kèm dung lượng
+quét và chi phí, tải CSV được tới 100 nghìn dòng; rời trang thì câu đang chạy bị huỷ, và chỉ người khởi chạy mới xem được
+kết quả. Nhóm nền tảng có thêm chế độ Ghi. Các câu ghi được kiểm ở máy chủ, không chỉ ở giao diện:
+\begin{itemize}
+  \item mỗi lần chỉ một câu;
+  \item cấm \ma{DROP DATABASE}, \ma{GRANT}, \ma{REVOKE};
+  \item chỉ được \ma{DROP TABLE} trong database \ma{sandbox};
+  \item \ma{DELETE} hoặc \ma{UPDATE} không có \ma{WHERE} phải gõ lại tên bảng để xác nhận.
+\end{itemize}
+Lớp kiểm này nằm chồng lên session policy và Lake Formation, nên một lỗi ở lớp này chưa đủ để phá dữ liệu. Ngày 26/12, các
+câu ghi và các câu bị chặn đã được thử trên \ma{sandbox}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/app/11-du-lieu-sql.png}
+\caption{Trang Dữ liệu: danh mục theo quyền vai trò và SQL editor có chế độ Đọc / Ghi}\label{fig:app-du-lieu}
+\end{figure}
+
+\textbf{Streaming và truy cập AWS.} Trang Streaming hiện tình trạng máy Kafka, hai tiến trình của luồng staging
+(\cref{sec:rui-ro}) và nút Bật / Tắt, vốn gửi lệnh cố định qua SSM. Grafana và Redpanda Console mở ngay trong ứng dụng.
+Ứng dụng tìm máy Kafka theo tag, nên khi máy spot bị thay vẫn tìm đúng. Trang Truy cập AWS cho biết người dùng đang dùng
+role nào, các session policy, thời gian còn được thao tác, và tạo link AWS Console chỉ xem.
+
+\textbf{Giám sát.} Trang Giám sát có bảy tab, mỗi tab trả lời một câu hỏi vận hành (\cref{tab:giam-sat-tab}). Truy vấn của
+một tab chạy song song, kết quả cả tab được cache và làm mới ở nền khi có người xem. \Cref{fig:app-giam-sat} là tab Tổng
+quan ngày 26/12. Trên đó có một sự cố đang mở do watchdog phát hiện (silver còn tồn manifest chưa xử lý), kèm nút Chạy lại.
+Dải trạng thái theo tầng đi từ nguồn tới vận hành. Ô chi phí tháng 12 ghi 62,88~USD tại thời điểm chụp.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Bảy tab của trang Giám sát}\label{tab:giam-sat-tab}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{4.6cm}X@{}}
+\toprule
+Tab & Câu hỏi & Nguồn \\
+\midrule
+Tổng quan & Hệ thống có ổn không, cái gì cần xử lý ngay? & \ma{job\_log}, trạng thái watchdog, \ma{ops.cost\_daily} \\
+Lần chạy & Job nào lỗi, vì sao, chạy lại thế nào? & \ma{job\_log}: 12 lần gần nhất, p50/p95, nhóm lỗi theo chữ ký \\
+Độ tươi dữ liệu & Bảng nào quá ngưỡng tươi, có tồn đọng? & \ma{ops.table\_health}: file nhỏ, delete file, nhiều snapshot, giảm dòng \\
+Streaming & Luồng thẻ có chạy đều không? & \ma{job\_log}, EC2, luồng staging \\
+Chi phí & Tiền đi đâu, cái gì nên tắt? & \ma{ops.cost\_daily} (CUR 2.0), \ma{ops.job\_run}, CPU máy Kafka đo qua SSM \\
+Hiệu năng Spark & Job nào chậm dần, cấp máy thừa hay thiếu? & \ma{ops.spark\_usage}: p50 7 ngày so với 30 ngày, gợi ý số worker \\
+Nhật ký truy cập & Ai đã làm gì? & Các dòng \ma{[audit]} trên CloudWatch Logs \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/app/20-gs-tong-quan.png}
+\caption{Trang Giám sát, tab Tổng quan (26/12): sự cố đang mở, trạng thái theo tầng, chi phí tháng}\label{fig:app-giam-sat}
+\end{figure}
+
+\textbf{Báo cáo.} Trang Báo cáo gom ở một chỗ các báo cáo vốn nằm rải rác trong image và trên S3: báo cáo mô hình gợi ý
+(offline, độ lệch, công bằng, giải thích), hồ sơ từng vòng gợi ý hằng tuần, benchmark Glue, chi phí từ Cost Explorer và
+nhật ký backfill. Ứng dụng chỉ đọc các tệp có trong danh sách cho phép, tối đa 1~MB mỗi tệp.
 
 \subsection{Reco API cho kênh số}
 
@@ -1324,7 +1524,8 @@ Sự kiện hiển thị, nhấp, chấp nhận và từ chối đi qua S3 rồi
 chứng nhận danh sách rỗng, để giữ thiết kế đo mức tăng. Phần ontology của hệ gợi ý được trình bày ở \cref{sec:dg-goi-y}.
 
 \section{Kiểm thử}\label{sec:kiem-thu}
-% Nguồn: repo ETL commit 2cb40b1, pytest --collect-only (19/12); .github/workflows/ci.yml; etl/KIEM-THU-APP.md;
+% Nguồn: repo ETL commit 597fa5c, pytest --collect-only theo bộ (26/12); .github/workflows/ci.yml; etl/KIEM-THU-APP.md;
+% etl/APP-RA-SOAT-DE-V2-12-26.md; etl/PHAN-TICH-THIET-KE-WEB.md §14;
 % ha-tang/SETUP-LOG.md (lockdown 05/12); etl/onto-acceptance.md
 
 Hệ thống được kiểm ở bốn mức, từ rẻ đến đắt:
@@ -1338,54 +1539,65 @@ Hệ thống được kiểm ở bốn mức, từ rẻ đến đắt:
 \subsection{Test tự động}
 
 Workflow \ma{ci} chạy pytest trên hai phiên bản Python: 3.9 (bản Python của Glue Python Shell) và 3.12. Phần giao diện
-React chạy \ma{npm audit} (chặn lỗ hổng mức cao trong thư viện được đóng gói), \ma{npm test} và \ma{npm run build}, bước
-build kiểm luôn kiểu TypeScript. Test Spark chạy với Spark cục bộ, không cần AWS. \Cref{tab:test} đếm test theo bộ tại
-commit \ma{2cb40b1} của nhánh \ma{main}.
+React chạy \ma{npm audit} (chặn lỗ hổng mức cao trong thư viện được đóng gói), \ma{vitest} và \ma{npm run build}, bước
+build kiểm luôn kiểu TypeScript; CI dựng thử cả image của ứng dụng. Test Spark chạy với Spark cục bộ, không cần AWS.
+\Cref{tab:test} đếm test theo bộ tại commit \ma{597fa5c} của nhánh \ma{main} (26/12).
 
 \begin{table}[htbp]
 \centering\small
-\caption{Số test tự động theo bộ (pytest, commit \ma{2cb40b1})}\label{tab:test}
+\caption{Số test tự động theo bộ (pytest, commit \ma{597fa5c}, 26/12)}\label{tab:test}
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.9cm}r X@{}}
 \toprule
 Bộ & Số test & Phạm vi chính \\
 \midrule
 \ma{sourcing} & 297 & Sáu reader, cấu hình, profile, trạng thái và checkpoint, writer, khung Spark \\
-\ma{orchestrator} & 78 & Lambda trigger, lịch theo profile, giới hạn song song \\
+\ma{web} & 193 & API của ứng dụng: quyền theo route, SQL bất đồng bộ và SQL ghi, Workspace, sửa nóng entry, backfill, dòng dữ liệu, giám sát, chi phí, báo cáo, rủi ro, cache \\
+\ma{orchestrator} & 87 & Lambda trigger, lịch theo profile, giới hạn song song, tạm dừng lịch \\
 \ma{recsys} & 63 & Pipeline gợi ý, giải thích, luật ưu đãi, vòng huấn luyện lại \\
 \ma{silver} & 57 & Kiểu và DDL, manifest, đầu vào của runner, writer Spark (SCD2, SCD4a, simple) \\
 \ma{agent} & 56 & Tool, kiểm căn cứ, tầng chỉ số, bộ chấm đánh giá \\
 \ma{ontology} & 49 & TBox, mapping, nạp schema, dựng đồ thị, kiểm SHACL \\
-\ma{portal} & 39 + 18 & Phân quyền persona, dữ liệu, gợi ý; 18 test trang cần Streamlit \\
-\ma{transforms} & 27 & Bảng gold, đánh giá luật thẻ, bảo trì Iceberg, thu thập số liệu vận hành \\
-\ma{web} & 27 & API FastAPI của app nhân viên (cần FastAPI) \\
-\ma{deploy} & 21 & Đóng gói và đẩy mã lên S3, con trỏ phát hành \\
+\ma{portal} & 39 & Đăng nhập, nhóm, cookie, phân quyền persona \\
+\ma{transforms} & 33 & Bảng gold, đánh giá luật thẻ, phát hiện rửa tiền, bảo trì Iceberg, số liệu vận hành \\
+\ma{deploy} & 21 & Đóng gói và đẩy mã lên S3, con trỏ phát hành, đồng bộ cấu hình \\
+\ma{streaming} & 10 & Luồng staging: offset trong snapshot, upsert idempotent (đếm theo hàm) \\
 \ma{simulators} & 4 & Bộ mô phỏng mua sản phẩm \\
 \midrule
-Tổng & 736 & \\
+Tổng & 909 & \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-Con số 736 gồm 691 test thu được trong môi trường chỉ có thư viện pipeline, cộng 45 hàm test của hai module cần Streamlit
-và FastAPI (đếm theo hàm, chưa tính tham số hoá). Hai module này chỉ chạy ở job Python 3.12, nơi CI cài thêm thư viện của ứng dụng. Test của \ma{gold.aml\_detect}
-nằm ở nhánh tính năng riêng, chưa tính vào bảng.
+Bộ \ma{web} cần FastAPI và chỉ chạy ở job Python 3.12; bộ \ma{streaming} cần pyiceberg. Khi kiểm lại ngày 26/12, 193
+test của bộ \ma{web} đều qua. RESULTMAIN
 
-\subsection{Kiểm thử thủ công sau triển khai}
+\subsection{Kiểm thử trên hệ thống thật}
 
 Test tự động không phủ được Cognito, CloudFront, dữ liệu thật trên Athena và giao diện trên trình duyệt. Sau mỗi lần
-triển khai, checklist \ma{KIEM-THU-APP.md} được chạy theo tám nhóm: đăng nhập và phân quyền, khách nhóm đối chứng không
-bao giờ được chào, tư vấn khách và phản hồi, trang kênh số, trợ lý AI, chiến dịch và rủi ro, vòng đời mô hình, cổng nội
-bộ. Mỗi dòng ghi bước làm, kết quả mong đợi và kết quả thật. Nếu một dòng hỏng mà không sửa ngay được, link được trả về
-giao diện cũ bằng con trỏ SSM.
+triển khai, checklist \ma{KIEM-THU-APP.md} được chạy theo các nhóm: đăng nhập và phân quyền, khách nhóm đối chứng không
+bao giờ được chào, tư vấn khách và phản hồi, trợ lý AI, chiến dịch và rủi ro, vòng đời mô hình. Mỗi dòng ghi bước làm, kết
+quả mong đợi và kết quả thật. Nếu một dòng hỏng mà không sửa ngay được, con trỏ phát hành được đặt về bản trước.
 
 Ví dụ về lỗi chỉ lộ ra ở mức này: lần kiểm ngày 10/12 phát hiện cổng web cũ hiện lời chào cho 398 trên 3.571 khách thuộc
 nhóm đối chứng. Lỗi được sửa trong bản \ma{8ae7f37} cùng ngày, và nhóm thứ hai của checklist dành riêng cho trường hợp này.
+
+Ngày 26/12, sau khi Workspace và các trang nền tảng được thêm, ứng dụng được rà soát lại trên dữ liệu AWS thật:
+\begin{itemize}
+  \item đối chiếu 80 lời gọi API trong mã giao diện với các route của máy chủ: không lời gọi nào trỏ sai route;
+  \item gọi 38 API đọc dưới từng nhóm. Với nhóm nền tảng, danh mục có 18 database và bảng
+        \ma{silver\_corebank.client} đủ 24 cột. Với nhóm \ma{staff}, danh mục còn 14 database, bảng đó còn 19 cột vì cột
+        PII bị che, còn các API Giám sát, Workspace và Báo cáo trả 403. Lời gọi ghi thiếu header chống CSRF trả 403;
+  \item chạy luồng SQL như giao diện làm (gửi câu, hỏi trạng thái, sang trang, huỷ, tải CSV), cả các câu bị chặn; các câu
+        ghi được thử trên \ma{sandbox};
+  \item sửa nóng entry \ma{src.cnb\_czk\_rates} rồi đồng bộ lại từ \ma{main}; bật luồng staging, đối chiếu Athena với
+        DynamoDB, và thử SIGKILL (\cref{sec:rui-ro}); mở 41 báo cáo trên trang Báo cáo.
+\end{itemize}
 
 \subsection{Nghiệm thu trên AWS}
 
 \begin{itemize}
   \item \textbf{Phân quyền:} script \ma{lf-check} kiểm từng persona chỉ thấy đúng cột và dòng được phép (cột PII bị che,
-        dòng bị lọc theo khách). Lần khoá quyền ngày 18/11 đạt 9/9 mục; ngày 05/12, sau khi thêm persona khách hàng,
+        dòng bị lọc theo persona). Lần khoá quyền ngày 18/11 đạt 9/9 mục; ngày 05/12, sau khi thêm persona thứ ba,
         đạt 17/17 mục;
   \item \textbf{Đồ thị:} script nghiệm thu đối soát số nút, số cạnh, uid và luật suy diễn với bảng nguồn (O1--O10). Lần
         nghiệm thu ngày 06/12 đạt 11/11 mục (\cref{sec:onto});
@@ -1510,8 +1722,11 @@ Tổng & 43,10 & \\
 Máy chạy liên tục chiếm phần lớn chi phí, còn phần serverless (Glue, Athena, S3) chỉ tốn theo lượng dùng. Hai quyết định
 ở \cref{sec:ha-tang} giữ chi phí thấp: không dùng NAT gateway (khoảng 32~USD/tháng), và bật Neptune theo phiên thay vì
 chạy thường trực. Từ 18/11, báo cáo CUR 2.0 ghi chi phí theo từng tài nguyên, và tag phân bổ chi phí đã được kích hoạt.
-Các thành phần thêm sau ngày 17/11 (máy cổng web, CloudFront, vòng huấn luyện lại trên Fargate) chưa có trong bảng.
-\todo{Cập nhật bảng chi phí tới tháng 12 từ Cost Explorer hoặc CUR, gồm máy cổng web t4g.small và Fargate.}
+Các thành phần thêm sau ngày 17/11 (máy ứng dụng, CloudFront, vòng huấn luyện lại trên Fargate, luồng staging) làm chi
+phí tháng 12 tăng rõ: theo trang Giám sát ngày 26/12, chi phí tháng 12 đã là 62,88~USD và dự báo cả tháng là 77,97~USD,
+tức 97\% ngân sách. Ngân sách vẫn giữ được, nhưng không còn dư nhiều; tab Chi phí chia tiền theo nhóm nguồn và theo từng
+job streaming để biết nên tắt gì trước.
+\todo{Nếu có thời gian: bảng chi phí tháng 12 theo nhóm dịch vụ từ Cost Explorer, cùng dạng \cref{tab:chi-phi}.}
 
 \subsection{So sánh công nghệ theo đường phục vụ}
 
