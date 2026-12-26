@@ -1341,6 +1341,11 @@ aws ssm send-command --instance-ids <id máy Kafka> --document-name AWS-RunShell
 **Đã tắt lại** sau khi kiểm và chụp ảnh (12-26 khoảng 06:10Z, `streaming.sh stop`), giữ đúng trạng thái tắt như trước. Offset
 của `stream-iceberg` nằm trong snapshot Iceberg, nên bật lại thì đọc tiếp, không mất.
 
+**Bật lại 12-26 11:35:47Z** theo yêu cầu, để đo số liệu và chi phí các job streaming. Lệnh: `sudo /opt/fingraph/bin/streaming.sh start` qua SSM trên máy Kafka
+`i-0f1064eac4a064a7e`, hoặc nút Bật ở Workspace › Streaming. Kiểm sau 2 phút: 4 unit active, ClickHouse ingest bật, 172 bản ghi trong 5 phút,
+p95 độ trễ producer → ClickHouse 2,6 giây, lag `fingraph-rt-clickhouse` 8, `fingraph-src-stream-iceberg` 135, RAM trống khoảng 1,5 GB.
+Tắt khi không demo: `streaming.sh stop` (hoặc nút Tắt). Máy Kafka vẫn tính tiền khi luồng tắt; muốn tiết kiệm hơn thì tắt cả máy.
+
 ### Tăng tốc API rủi ro, SQL bất đồng bộ, hotfix entry, database `sandbox` (12-26), ĐÃ merge + apply
 
 | Việc | Repo / PR | Trạng thái |
