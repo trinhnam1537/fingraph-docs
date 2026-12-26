@@ -13,7 +13,7 @@ Mở tài liệu này ra là biết ngay: đang ở đâu, làm gì tiếp, và 
 | Role Terraform dùng | `TerraformAdmin` (AdministratorAccess) |
 | Repo GitHub | `trinhnam1537/lakehouse_ontology_project` |
 | IP public hiện tại | `118.70.42.56` — **IP động; đã đổi 1 lần hôm 09-26** |
-| Cập nhật lần cuối | 2026-12-20 (cảnh báo email + backup PR #50 apply có chọn lọc, dựng lại máy Kafka, sửa venv sink, bật demo); 2026-12-13 (tắt lịch gợi ý tuần, deploy lại app trước demo); 2026-12-12 (tắt lịch gợi ý tuần tới sau demo, khôi phục mục app nhân viên mới); 12-10 (portal nhân viên bản `8ae7f37`); 12-07 (Reco API hardening + fallback, bảo trì Iceberg chạy thật 4 tầng và lịch hằng tuần, LF khách reco_fallback, gỡ tfstate bootstrap khỏi git) |
+| Cập nhật lần cuối | 2026-12-20 (17:30Z một app 3 chế độ PR #52/#54, dừng streaming/Neptune/portal); 2026-12-20 (07:40Z tắt streaming, Neptune, portal sau demo; bật lịch 8 bảng core banking 19:00 VN); 2026-12-20 (cảnh báo email + backup PR #50 apply có chọn lọc, dựng lại máy Kafka, sửa venv sink, bật demo); 2026-12-13 (tắt lịch gợi ý tuần, deploy lại app trước demo); 2026-12-12 (tắt lịch gợi ý tuần tới sau demo, khôi phục mục app nhân viên mới); 12-10 (portal nhân viên bản `8ae7f37`); 12-07 (Reco API hardening + fallback, bảo trì Iceberg chạy thật 4 tầng và lịch hằng tuần, LF khách reco_fallback, gỡ tfstate bootstrap khỏi git) |
 
 ---
 
@@ -1066,6 +1066,36 @@ Không vào được Grafana tối 12-13 vì lệnh port forward ở mục 11-09
 **Hạn:** chạy lại `neptune-session.ps1 stop` trước 18-12; bật streaming trước 20-12 (retention topic 7 ngày).
 **Khởi động lại:** [RUNBOOK-KHOI-DONG.md](RUNBOOK-KHOI-DONG.md).
 
+### Một app duy nhất, 3 chế độ; tạm dừng streaming và phần tốn tiền (12-20, 16:15–17:30Z)
+
+| Việc | Lệnh / nơi | Kết quả |
+|---|---|---|
+| Tắt luồng thẻ | SSM `i-0360865a1f204d29f`: `sudo /opt/fingraph/bin/streaming.sh stop` | TẮT. Máy Kafka vẫn bật (Postgres core banking cho lịch 19:00) |
+| Dừng Neptune, máy portal | `aws neptune stop-db-cluster ...`, `aws ec2 stop-instances --instance-ids i-0b9643d4fb6b0fcaf` | stopping / stopped |
+| Bỏ Streamlit, gộp về app React | PR ETL #54 `feat/one-app-3-modes` | 3 chế độ theo nhóm Cognito; trang Dữ liệu (catalog + SQL), Giám sát (bảng xếp hạng job, streaming, chi phí, bảng) |
+| Hạ tầng cho 3 chế độ | PR hạ tầng #52 `feat/app-3-modes` (đặt trên PR #47) | Nhóm `customer`, `custom:client_id`, portal assume DE (chỉ đọc) + role khách, ops_viewer đọc DynamoDB job, `ai_daily_limit = 15` |
+
+**Chưa apply, chưa merge.** Thứ tự: merge #52 (apply tự động: thay máy portal + VPC origin, plan local `5 add / 26 change / 3 destroy`, không dựng lại user pool, lịch gợi ý tuần giữ DISABLED) → merge #54 (CI build image) → `.\scripts\portal-user.ps1 add -Email <email> -Group customer -ClientId 2`.
+
+Chạy thử trên máy: `$env:FINGRAPH_LOCAL_MODE = "platform"` (hoặc `staff`, `customer`), `python -m uvicorn apps.web.main:app --port 8600`.
+
+### Tạm dừng sau demo, bật lịch sourcing core banking 19:00 VN (12-20, 07:30–07:40Z), ĐÃ chạy
+
+| Việc | Lệnh | Kết quả |
+|---|---|---|
+| Tắt luồng thẻ | SSM trên `i-0360865a1f204d29f`: `sudo /opt/fingraph/bin/streaming.sh stop` | Cờ TẮT, `cards-stream` và `kafka-sink.timer` inactive, MV ClickHouse 0, lag 0 |
+| Dừng Neptune (~0,12 USD/giờ) | `aws neptune stop-db-cluster --db-cluster-identifier fingraph-dev-graph` | stopping. AWS tự bật lại sau 7 ngày |
+| Dừng máy portal | `aws ec2 stop-instances --instance-ids i-0b9643d4fb6b0fcaf` | stopping. Link CloudFront trả lỗi cho tới khi bật lại |
+| **Giữ** máy Kafka chạy | | Postgres `corebank` (container `fingraph-corebank-db`, 13.212.6.240:5432) nằm trên máy này: sourcing cần nó |
+| Bật lịch 8 bảng `corebank_*` lúc 19:00 VN | `aws dynamodb update-item --table-name fingraph-dev-src-job-config --key '{"job_name":{"S":"corebank_<bang>"}}' --update-expression "SET schedule_enabled=:t, schedule_expression=:e"` với `:t=true`, `:e=cron(0 12 * * ? *)` | Stream → `schedule-sync` tạo 8 lịch `src-corebank_*` trong group `fingraph-dev-jobs`, ENABLED, UTC. Silver tự chạy theo |
+
+Lưu ý:
+- Sửa thẳng bảng cấu hình, **chưa** sửa YAML (`sourcing_etl/sources/corebank/*.yml` vẫn `enabled: false`, cron 18:00 UTC). Lần phát hành cấu hình ETL kế tiếp sẽ đưa về tắt. Muốn giữ thì sửa YAML: `enabled: true`, `expression: "cron(0 12 * * ? *)"`.
+- Tắt lại: cùng lệnh với `:t=false`, schedule-sync xoá lịch.
+- 19:00 VN (12:00Z) lịch chạy đúng: 8 `src-corebank_*` và 8 `slv-corebank_*` SUCCEEDED.
+- 15:05Z bật lại demo (portal image `21401a6`, `FINGRAPH_AI_DAILY_LIMIT=15`, streaming BẬT, Neptune starting) bằng đúng các lệnh dưới.
+- Bật lại demo: `aws ec2 start-instances --instance-ids i-0b9643d4fb6b0fcaf`, `aws neptune start-db-cluster --db-cluster-identifier fingraph-dev-graph`, `sudo /opt/fingraph/bin/streaming.sh start`.
+
 ### Cảnh báo email + backup (PR #50), dựng lại máy Kafka, chuẩn bị demo (12-20, 05:20–05:40Z), ĐÃ chạy
 
 Ba việc làm cùng lúc: PR hạ tầng #50 (watchdog dữ liệu, cảnh báo Step Functions, on_failure của trigger, versioning S3,
@@ -1120,6 +1150,290 @@ Kết quả lần 1: 29 resource xong, lỗi ở `aws_lambda_function.watchdog`:
 1. Merge PR #51.
 2. Đặt `recsys_weekly_enabled` theo ý muốn rồi apply đầy đủ (kiểm kỹ diff portal/Reco API).
 3. Tắt Neptune, streaming và portal.
+
+### Tạm dừng Neptune + streaming để giảm chi phí (12-24)
+
+Kiểm trạng thái lúc 12-24 (profile `fingraph-mcp`):
+
+| Thành phần | Thấy gì | Làm gì |
+|---|---|---|
+| Neptune `fingraph-dev-graph` | `available`: AWS đã tự bật lại sau 7 ngày dừng (lần dừng 13-12), tính tiền ~0,14 USD/giờ | `stop-db-cluster`, chờ đến `stopped` (~6 phút). Cụm và instance `fingraph-dev-graph-1` đều `stopped` |
+| Máy Kafka `fingraph-dev-kafka` | **Không còn máy.** CloudTrail có `BidEvictedEvent` lúc 2026-12-23 12:51 (+07): AWS thu hồi spot one-time, máy bị terminate | Không làm gì. Ổ dữ liệu `vol-0614bbf05b095af9e` (50 GB) còn nguyên, trạng thái `available` |
+| Streaming (producer, kafka-sink, ClickHouse ingest) | Tắt theo máy Kafka. Không có Glue job nào RUNNING, không có EventBridge Schedule nào ENABLED | Không cần lệnh `streaming.sh stop` |
+| Portal `fingraph-dev-portal` | `running` (dựng lại bởi `gha-apply` 12-22) | Giữ nguyên, người dùng chỉ yêu cầu dừng Neptune và streaming |
+
+```powershell
+aws neptune stop-db-cluster --profile fingraph-mcp --region ap-southeast-1 --db-cluster-identifier fingraph-dev-graph
+aws neptune describe-db-clusters --profile fingraph-mcp --db-cluster-identifier fingraph-dev-graph --query "DBClusters[0].Status" --output text   # đạt: stopped
+# Tìm lý do máy Kafka biến mất
+aws cloudtrail lookup-events --profile fingraph-mcp --lookup-attributes AttributeKey=EventName,AttributeValue=BidEvictedEvent --start-time 2026-12-19T00:00:00Z
+```
+
+**Hệ quả khi máy Kafka mất:** Postgres core banking (nguồn ETL hằng ngày), ClickHouse và Grafana cũng tắt theo, nên job
+nguồn đọc Postgres sẽ lỗi cho tới khi dựng lại máy. Dựng lại = `terraform apply` có chọn lọc `module.kafka` (máy mới gắn
+lại ổ cũ, như lần 12-20). **Hạn:** Neptune sẽ tự bật lại khoảng **31-12**, phải chạy lại lệnh stop trước ngày đó.
+
+### Bật lại app + máy Kafka + lịch gợi ý tuần, giữ tắt streaming và Neptune (12-25), ĐÃ chạy
+
+Quyết định của chủ hệ thống: dựng lại máy Kafka theo bản trên `main`; lịch batch `corebank_*` giữ tắt (chạy tay khi cần);
+bật lại lịch gợi ý tuần; streaming và Neptune giữ tắt.
+
+| Việc | Lệnh | Kết quả |
+|---|---|---|
+| App | `portal.ps1 status` + mở link CloudFront | `i-0c1d15ab78e4452ea` running, link 200 (máy chạy sẵn từ 12-22) |
+| Máy Kafka | Apply có chọn lọc từ worktree `wt-infra-kafka` (main `2cd8f97`, `core.autocrlf=false`), lệnh dưới | `2 added, 5 changed, 0 destroyed`. Máy mới `i-0dabcf0ce8d621fac` (10.0.0.83), gắn lại `vol-0614bbf05b095af9e`. Glue `src-spark` / `src-shell` nhận broker mới; quyền SSM của role data-engineer và task gợi ý trỏ máy mới; alarm `kafka-status-check` theo máy mới |
+| Streaming | Cờ `/data/streaming/ENABLED` còn từ 12-22 nên máy tự `streaming.sh start` khi khởi động. Chờ `cloud-init status --wait` rồi `streaming.sh stop` | Cờ `TAT`, producer + sink `disabled / inactive`, ingest MV 0, lag 0. 5 container chạy: redpanda, corebank-db, clickhouse, grafana, console |
+| Lịch gợi ý tuần | `.\scripts\mlops.ps1 schedule on -Profile fingraph-mcp` | `ENABLED`, `cron(0 22 ? * SUN *)` Asia/Ho_Chi_Minh. PR hạ tầng #56 đặt `recsys_weekly_enabled = true` cho khớp (chưa merge) |
+| Neptune | không đụng | `stopped` |
+
+```powershell
+# Worktree từ main, xuống dòng LF như CI (checkout CRLF trên Windows làm 8 file aws_s3_object.realtime bị coi là đổi)
+git worktree add ..\wt-infra-kafka origin/main --detach
+cd ..\wt-infra-kafka; git config core.autocrlf false; git rm -q -r --cached terraform/modules/kafka; git reset -q --hard HEAD
+cd terraform\envs\dev; $env:AWS_PROFILE='fingraph-mcp'; terraform init
+terraform plan -out kafka.tfplan -target="module.kafka.aws_instance.kafka[0]" -target="module.kafka.aws_volume_attachment.data[0]" `
+  -target="module.ops.aws_cloudwatch_metric_alarm.kafka_status[0]" -target='module.sourcing.aws_glue_job.profile[\"src-shell\"]' `
+  -target="module.sourcing.aws_glue_job.spark[0]" -target='module.governance.aws_iam_role_policy.persona[\"data_engineer\"]' `
+  -target="module.recsys_train.aws_iam_role_policy.task"      # đạt: 2 to add, 5 to change, 0 to destroy
+terraform apply kafka.tfplan
+```
+
+**Plan đầy đủ của dev (chỉ xem, không apply) còn lệch:** `portal.aws_ssm_parameter.auth`, `portal.aws_cloudfront_function.oidc`,
+`recsys_api.aws_lambda_function.api`, `neptune[0].aws_lambda_function.ops`, `ops.aws_lambda_function.watchdog`
+(`source_code_hash`). Giống bảng 12-20: không apply chung khi chưa kiểm từng cái.
+**Máy Kafka mất lần 2 trong tuần (12-22 thay máy bởi CI, 12-23 bị thu hồi spot):** lần sau mất máy, cờ streaming trên EBS
+quyết định máy mới có tự bật streaming hay không; tắt streaming bằng `streaming.sh stop` để xoá cờ.
+
+### Phát hành Workspace + Grafana / Console qua app (12-25, 15:40–16:03Z), ĐÃ chạy
+
+Người dùng cho phép tự merge và chạy action không cần duyệt (12-25).
+
+| Bước | Lệnh / việc | Kết quả |
+|---|---|---|
+| Sửa CI PR ETL #61 | `apps/web/requirements.txt`: `httpx2>=2` → `httpx>=0.27,<1` (ghi nhầm package; module `httpx` chỉ có sẵn trên máy dev) | pytest 3.12 + chạy thử Portal image xanh; venv sạch 84 test web qua |
+| PR ETL #62 (sửa tab Giám sát xếp dọc) | người dùng merge 15:30Z | Deploy dev xanh |
+| Apply hạ tầng PR #55 | Worktree `wt-infra-kafka` checkout `origin/feat/platform-ops` với `core.autocrlf=false`, plan có chọn lọc (lệnh dưới) | `4 added, 11 changed, 2 destroyed`. Máy Kafka mới `i-000c142633bfd247c`; streaming `TAT`; 5 container chạy; `PROXY_ALLOW_CIDR=10.0.0.0/16`; Grafana `/grafana/api/health` 200 |
+| Merge hạ tầng #55, #56 | `gh pr merge --merge` | Chỉ chạy Terraform Plan (Apply là `workflow_dispatch`) |
+| Merge ETL #61 | `gh pr merge 61 --merge` | Run `51810428319` xanh cả 7 job, release `f3c567c` |
+| Container portal **không tự thay** | Sau deploy, container vẫn image `9ce261d`, `/api/ws/jobs` 404. Ép thay như 12-13 qua SSM: `rm -f /opt/portal/current; systemctl start portal-deploy.service` | Image `f3c567c`; trên máy `/api/ws/jobs` 401, `/grafana/api/health` 401 (đòi đăng nhập: đúng) |
+
+```powershell
+terraform plan -out p55.tfplan -target='module.governance.aws_iam_role.persona' -target='module.portal.aws_iam_role_policy.portal' `
+  -target='module.portal.aws_security_group.portal' -target='module.portal.aws_vpc_security_group_ingress_rule.kafka_from_portal' `
+  -target='module.kafka.aws_instance.kafka[0]' -target='module.kafka.aws_volume_attachment.data[0]' `
+  -target='module.ops.aws_cloudwatch_metric_alarm.kafka_status[0]' -target='module.sourcing.aws_glue_job.profile[\"src-shell\"]' `
+  -target='module.sourcing.aws_glue_job.spark[0]' -target='module.governance.aws_iam_role_policy.persona[\"data_engineer\"]' `
+  -target='module.recsys_train.aws_iam_role_policy.task'
+terraform apply p55.tfplan
+```
+
+**Còn phải kiểm bằng tay (cần đăng nhập + MFA):** W1–W10 trong [WORKSPACE-APP.md](../etl/WORKSPACE-APP.md).
+**Chưa rõ:** vì sao `portal-deploy` không tự thay container sau deploy (lần 2, sau 12-13). Xem job "Deploy dev" có gọi
+`portal-deploy.service` qua SSM hay chỉ đổi con trỏ release.
+
+### Phát hành Giám sát v2 (12-25, khoảng 16:40–17:05Z), ĐÃ chạy
+
+Chỉ đổi app, không đổi hạ tầng. Trang `/giam-sat` có 7 tab (xem [WORKSPACE-APP.md](../etl/WORKSPACE-APP.md) mục 7), thay tab "Bảng xếp hạng job".
+
+| Bước | Lệnh / việc | Kết quả |
+|---|---|---|
+| PR ETL #63 `feat/monitor-v2` | `gh pr merge 63 --merge` sau khi CI xanh (pytest 3.9 / 3.12, Web UI, Portal image chạy thử) | Run `51815176188` xanh cả 7 job, release `01ee797` |
+| Container portal | Lần này **tự thay** (không cần ép như lần trước): `docker ps` qua SSM thấy image `fingraph-dev-portal:01ee797…`, healthy | Qua CloudFront: `/api/monitor/overview` 401 (đòi đăng nhập, đúng), `/api/monitor/jobs` 404 (endpoint cũ đã bỏ), `/giam-sat/lan-chay` 200 |
+| `config_sync` | Bước deploy ghi thêm cột `config_path` vào `*-job-config` | Có `config_path` trên item (vd. `sourcing_etl/sources/lending/lending_credit_card_balance.yml`); menu ⋯ "YAML trên GitHub" có link |
+
+Cách chạy lại (nếu container không tự thay):
+
+```powershell
+aws ssm send-command --profile fingraph-mcp --region ap-southeast-1 --instance-ids <máy portal> --document-name AWS-RunShellScript `
+  --parameters 'commands=["rm -f /opt/portal/current","systemctl start portal-deploy.service"]'
+```
+
+**Quyền:** session policy đọc của Workspace (`read_policy`) được đọc thêm bảng `fingraph-dev-ops-alert-state` (sự cố watchdog). Role DE đã có quyền đọc DynamoDB `fingraph-dev-*`, nên không cần Terraform.
+**Còn phải kiểm bằng tay (cần đăng nhập + MFA):** M1–M6 trong WORKSPACE-APP.md mục 7.
+
+### Grafana độ trễ luồng + consumer lag; chi phí theo nhóm nguồn (12-26), ĐÃ apply / merge
+
+**Độ trễ luồng (infra PR #59, gồm #48 đã đóng).** Chỉ đổi SQL và dashboard đẩy qua S3, không đổi user_data (máy Kafka có
+`user_data_replace_on_change = true`: đổi user_data là thay máy).
+
+- `rt.card_events.kafka_ts` = `_timestamp_ms` của Kafka engine (CreateTime producer). `event_ts` là đồng hồ mô phỏng nên
+  không đo được trễ. MV ingest mới có cột này được tạo lúc `streaming.sh start` lần tới (streaming đang tắt; `stop` xoá MV).
+- `60_lag.sql`: bảng `rt.consumer_lag` (TTL 14 ngày) + refreshable MV `rt.mv_consumer_lag` mỗi phút đọc
+  `http://redpanda:9644/public_metrics` bằng `url()`: lag = `redpanda_kafka_max_offset − redpanda_kafka_consumer_group_committed_offset`.
+  Chỉ group commit offset vào Redpanda mới có số (`fingraph-rt-clickhouse`); kafka-sink giữ mốc trong DynamoDB.
+- Dashboard `card-fraud-realtime`, hàng **Độ trễ luồng**: trễ Kafka → ClickHouse p50/p95, trễ phát hiện đầu cuối p95 theo
+  rule, consumer lag theo group, lag hiện tại (vàng ≥ 1.000, đỏ ≥ 10.000), tuổi lần đo cuối (đỏ > 3 phút).
+
+```bash
+cd terraform/envs/dev   # repo infra, profile fingraph-mcp
+terraform apply -target='module.kafka.aws_s3_object.realtime'     # 1 thêm (60_lag.sql), 3 sửa
+# trên máy (SSM):
+sudo systemctl start fingraph-realtime-sync
+docker compose exec -T clickhouse clickhouse-client -q "SELECT view, status, last_success_time FROM system.view_refreshes"
+docker compose exec -T clickhouse clickhouse-client -q "SELECT * FROM rt.consumer_lag ORDER BY ts DESC LIMIT 3"
+```
+
+Kiểm 12-26 03:56Z: `mv_consumer_lag` Scheduled, lần đầu ghi 3 partition `card.authorizations`, lag 0 (khớp `rpk group describe`).
+
+**Chi phí theo nhóm nguồn (ETL PR #68).** Tab Giám sát › Chi phí: bảng + biểu đồ theo nhóm (thư mục
+`sourcing_etl/sources/<nhóm>/`, silver theo nguồn của dataset nó đọc). Khối Streaming mỗi job một ô: tiền máy Kafka/ngày
+(CUR) chia theo % CPU; nút **Đo CPU** (step-up) gửi lệnh SSM cố định đọc `cpu.stat` của các cgroup trong 30 giây. Đo 12-26
+(streaming tắt): ClickHouse 3 %, Redpanda 0,5 %, nhàn rỗi 95 %, tức khoảng 0,56 trên 0,59 USD/ngày là tiền máy chạy không.
+
+**MCP.** Xem mục 8 (12-26: chuyển sang AWS MCP Server).
+
+### Luồng streaming Kafka → Iceberg staging → DynamoDB (12-26), ĐÃ merge + apply, máy Kafka ĐÃ thay
+
+| Việc | Repo / PR | Trạng thái |
+|---|---|---|
+| `streaming/iceberg_sink.py`, `streaming/dynamo_upsert.py`, panel "Luồng staging" ở Giám sát › Streaming | ETL #71 | merge, Deploy dev xanh |
+| Sửa "Invalid Date" trang chi tiết cảnh báo; chỉ đếm giao dịch mới ở `stream-dynamo`; "phút trước" không âm | ETL #72 | xem PR |
+| Database `stg_stream`, 2 bảng DynamoDB, IAM `stream-stage`, grant LF, unit systemd, `streaming.sh` | infra #60 | merge `c9dd236`, ĐÃ apply có chọn lọc |
+
+Thiết kế: [../etl/STREAMING-ICEBERG.md](../etl/STREAMING-ICEBERG.md).
+
+**Apply ba bước** (repo infra, `terraform/envs/dev`, profile `fingraph-mcp`):
+
+```bash
+# 1. database, grant glue role, bảng DynamoDB, IAM (6 thêm)
+terraform apply \
+  -target='module.catalog.aws_glue_catalog_database.this["stg_stream"]' \
+  -target='module.catalog.aws_lakeformation_permissions.glue_role_db["stg_stream"]' \
+  -target='module.catalog.aws_lakeformation_permissions.glue_role_tables["stg_stream"]' \
+  -target='module.kafka.aws_dynamodb_table.stream' \
+  -target='module.kafka.aws_iam_role_policy.stream_stage'
+# 2. grant LF cho role máy Kafka và DE (5 thêm). ARN role máy Kafka dựng tay trong envs/dev/main.tf
+#    để target governance không kéo cả module kafka
+terraform apply \
+  -target='module.governance.aws_lakeformation_permissions.stream_db' \
+  -target='module.governance.aws_lakeformation_permissions.stream_tables' \
+  -target='module.governance.aws_lakeformation_permissions.stream_location' \
+  -target='module.governance.aws_lakeformation_permissions.de_db["stg_stream"]' \
+  -target='module.governance.aws_lakeformation_permissions.de_tables["stg_stream"]'
+# 3. thay máy (user_data đổi + user_data_replace_on_change = true): 2 thêm, 2 huỷ. Ổ /data giữ nguyên
+terraform apply \
+  -target='module.kafka.aws_instance.kafka[0]' \
+  -target='module.kafka.aws_volume_attachment.data[0]'
+```
+
+**Máy Kafka bị thay:** `i-000c142633bfd247c` → `i-0f1064eac4a064a7e` (10.0.0.134). App tìm máy theo tag nên không cần
+sửa gì. Sau cloud-init: mọi unit đã cài, đang tắt; còn trống 2.414 / 3.835 MB RAM.
+
+**Bật / tắt** (hoặc nút ở Workspace › Streaming, cần step-up):
+
+```bash
+aws ssm send-command --instance-ids <id máy Kafka> --document-name AWS-RunShellScript \
+  --parameters 'commands=["/opt/fingraph/bin/streaming.sh start"]'   # stop | status
+```
+
+**Kiểm 12-26** (bật lúc 05:28Z):
+- `stream-iceberg` đọc từ đầu topic và theo kịp (lag 3). Lần đầu `stream-dynamo`: 45.713 giao dịch, 33.828 thẻ,
+  114 giây; các lần sau khoảng 5 giây, trễ staging → DynamoDB 11–139 giây. Sink dùng khoảng 480 MB RAM.
+- Athena: 45.771 dòng = 45.771 `trans_num` khác nhau; mỗi partition số dòng = max − min + 1.
+- SIGKILL `stream-iceberg` lúc 05:37:25Z: systemd khởi động lại, đọc tiếp từ offset trong snapshot
+  `{0: 293809, 1: 299649, 2: 281564}`. Sau đó mỗi partition n = số offset khác nhau = khoảng offset
+  (15.403 / 15.155 / 15.374): không mất, không trùng.
+
+**Đã tắt lại** sau khi kiểm và chụp ảnh (12-26 khoảng 06:10Z, `streaming.sh stop`), giữ đúng trạng thái tắt như trước. Offset
+của `stream-iceberg` nằm trong snapshot Iceberg, nên bật lại thì đọc tiếp, không mất.
+
+### Tăng tốc API rủi ro, SQL bất đồng bộ, hotfix entry, database `sandbox` (12-26), ĐÃ merge + apply
+
+| Việc | Repo / PR | Trạng thái |
+|---|---|---|
+| Ô rủi ro: truy vấn song song, cache trả bản cũ rồi làm mới nền (1 giờ / 1 ngày), nạp sẵn khi khởi động | ETL #64 | merge (gộp qua #65) |
+| SQL bất đồng bộ (hết 504 khi quá 60 giây), nút Huỷ, EXPLAIN / DESCRIBE / SHOW, giá trị đúng kiểu, MB quét + USD, CSV tới 100 nghìn dòng, cột Chất lượng cho lần chạy silver | ETL #65 | merge, CI main xanh |
+| Sửa entry YAML trên app (hotfix vào DynamoDB, step-up), Đồng bộ lại từ main; `config_sync` ghi đè hotfix và in CẢNH BÁO | ETL #66 | merge `baa47e8` |
+| SQL ghi có chặn cho data-platform, trang chi tiết bảng, editor nhiều tab | ETL #67 | merge `89176dd`, Deploy dev xanh |
+| Dòng dữ liệu đầu cuối, xu hướng chất lượng silver, backfill trên app (chế độ pending, step-up) | ETL #69 | merge, Deploy dev xanh |
+| Trung tâm báo cáo `/bao-cao` (báo cáo mô hình trong image + `_ops/recsys`, `_ops/benchmark`, `_ops/cost/ce`, `_ops/backfill`) | ETL #70 | merge `dcf0427`, Deploy dev xanh |
+| Glue database `sandbox` (`track-a/sandbox/`) + grant LF cho glue role và DE; role data engineer là **read-only admin** Lake Formation | infra #57 | merge, ĐÃ apply có chọn lọc |
+
+**Vì sao DE là read-only admin.** Người không phải admin LF gọi `ListPermissions` chỉ thấy grant của chính mình,
+nên trang chi tiết bảng không biết cột nào bị che với analyst. Read-only admin xem được mọi grant nhưng không cấp
+hay thu được. ARN dựng từ tên role (`arn:aws:iam::<account>:role/fingraph-dev-data-engineer`), không lấy output của
+module governance, vì governance `depends_on` catalog nên lấy output sẽ thành vòng phụ thuộc.
+
+**Không đặt lifecycle xoá file cho `sandbox`.** Xoá file dưới một bảng Iceberg mà metadata còn trỏ tới làm hỏng bảng.
+Dọn bằng `DROP TABLE` (app chỉ cho DROP TABLE trong `sandbox`).
+
+**Apply hai bước.** Plan chung một lần kéo theo 4 role persona với `assume_role_policy -> (known after apply)`:
+data source trust policy của governance bị hoãn vì module catalog còn thay đổi. Nội dung không đổi (code vẫn MFA +
+PortalEc2), nhưng tách hai bước thì bước 2 không còn đụng persona.
+
+```bash
+cd terraform/envs/dev   # repo infra, profile fingraph-mcp
+terraform apply \
+  -target='module.catalog.aws_glue_catalog_database.this["sandbox"]' \
+  -target='module.catalog.aws_lakeformation_permissions.glue_role_db["sandbox"]' \
+  -target='module.catalog.aws_lakeformation_permissions.glue_role_tables["sandbox"]' \
+  -target='module.catalog.aws_lakeformation_data_lake_settings.this[0]'      # 3 thêm, 1 sửa
+terraform apply \
+  -target='module.governance.aws_lakeformation_permissions.de_db["sandbox"]' \
+  -target='module.governance.aws_lakeformation_permissions.de_tables["sandbox"]'  # 2 thêm, không persona
+aws lakeformation get-data-lake-settings --query 'DataLakeSettings.ReadOnlyAdmins'   # -> role data engineer
+```
+
+Kiểm: trang `/du-lieu/bang/silver_cards/card_authorization` hiện 7 cột (dob, first_name, last_name, lat, lon, street,
+zip) bị che với "Nhân viên (analyst)". Đã chạy thử ghi thật 12-26: CTAS / INSERT / DELETE có WHERE / DROP trong `sandbox` chạy được; DELETE không WHERE
+và DROP bảng silver bị chặn (400).
+
+### Workspace nền tảng trong app + Grafana / Redpanda Console qua app (12-24), ĐÃ apply + merge 12-25 (mục trên)
+
+Mục đích: nhóm data-platform vận hành mọi thứ trong app FinGraph, không phải dùng CLI + MFA hay port forward SSM nữa: job, entry, streaming, Grafana, Redpanda Console, AWS Console.
+Thiết kế và cách dùng: [../etl/WORKSPACE-APP.md](../etl/WORKSPACE-APP.md).
+
+- Repo hạ tầng, nhánh `feat/platform-ops` (commit `c20bd60`):
+  - Compose máy Kafka: Grafana chạy ở `/grafana/` với auth proxy (`PROXY_ALLOW_CIDR` = dải VPC) và mở cổng 3000 trên máy.
+  - Security group: portal được đi ra 3000 và 8080 tới máy Kafka; máy Kafka chỉ nhận hai cổng đó từ portal.
+  - `sts:SetSourceIdentity`: thêm vào trust của persona và vào quyền của role portal.
+- Repo ETL, nhánh `feat/platform-ops`: code app, proxy, cột `paused` trong orchestrator.
+
+**`user_data` máy Kafka đổi, nên apply sẽ dựng lại máy.** Ổ EBS dữ liệu giữ nguyên, máy mất khoảng 5 phút, mã máy đổi (runbook tìm máy theo tag). Nếu đang demo thì chưa apply.
+
+Chạy lại, theo thứ tự (plan đầy đủ của dev còn thay đổi lệch như lần 12-20, nên apply có chọn lọc):
+
+```powershell
+cd terraform\envs\dev        # repo ha tang, sau khi merge feat/platform-ops (hoac checkout nhanh)
+$env:AWS_PROFILE = "fingraph"  # TerraformAdmin, MFA
+terraform plan -out ws.plan `
+  -target="module.governance.aws_iam_role.persona" `
+  -target="module.portal.aws_iam_role_policy.portal" `
+  -target="module.portal.aws_security_group.portal" `
+  -target="module.portal.aws_vpc_security_group_ingress_rule.kafka_from_portal" `
+  -target="module.kafka.aws_instance.kafka[0]"
+# Doc plan: may portal KHONG duoc replace (user_data portal khong doi); may Kafka replace; 2 rule SG moi
+terraform apply ws.plan
+```
+
+Sau đó:
+1. Merge PR ETL `feat/platform-ops`. CI deploy Lambda trigger / schedule-sync và image app.
+2. Kiểm W1–W10 ở WORKSPACE-APP mục 5.
+3. Từ đây Grafana qua SSM port forward ở `http://localhost:3000/grafana/` (không còn ở `/`).
+
+Hoàn tác: `git revert` hai commit trên rồi apply lại đúng các `-target` trên. Lần này máy Kafka cũng bị dựng lại.
+
+### Bật hệ thống cho demo, deploy AML (12-23, 04:40–05:20 giờ VN), ĐÃ chạy
+
+Theo yêu cầu "xử lý MR conflict rồi bật mọi thứ lên để demo". Không đổi Terraform.
+
+| Việc | Lệnh | Kết quả |
+|---|---|---|
+| Merge ETL #52 (phát hiện rửa tiền theo kiểu hình đồ thị, trang Cảnh báo / hồ sơ / Tổng quan tuân thủ) | `gh pr merge 52 --merge` | Main `12595e3`, CI + Deploy dev xanh; máy app tự kéo image `12595e3` (`/opt/portal/current`), healthz 200 |
+| ETL #50 conflict | Merge main vào `feat/perf-compliance`, bỏ `apps/portal/app.py`, `compliance_page.py`, test Streamlit (trang Tuân thủ đã có bản React ở #52) | Chỉ còn `scripts/perf_bench.py`, chưa merge |
+| Streaming thẻ | `streaming.sh start` qua SSM trên máy Kafka **mới** `i-0360865a1f204d29f` (spot bị thay sau 20-12) | `co: BAT` từ 21:44Z 12-22, producer + sink active, ingest MV 1, lag 1 |
+| Neptune | `aws neptune start-db-cluster --db-cluster-identifier fingraph-dev-graph` | `available` sau khoảng 25 phút. **Tắt sau demo** |
+| Bảng cảnh báo rửa tiền | `aws glue start-job-run --profile fg-de-mcp --job-name fingraph-dev-gold-spark --arguments '{"--TRANSFORM":"gold.aml_detect"}' --number-of-workers 4 --worker-type G.2X` | Lần chạy thật đầu tiên: SUCCEEDED, 383 giây; `aml_alert` khoảng 196 nghìn dòng; analyst đọc được. Số đo: `etl/AML-DETECT.md` mục 4 |
+| Kiểm phân quyền | `..\portal-venv\Scripts\python.exe scripts\lf-check.py` | 17/17 |
+| Lịch gợi ý tuần | không đụng | `DISABLED` |
+| Tài khoản khách cho demo | `.\scripts\portal-user.ps1 add -Email <email người dùng chọn> -Group customer -ClientId 2` (bản script trên **main**; nhánh cũ chưa có nhóm `customer`) | Nhóm `customer`, `custom:client_id = 2`, `FORCE_CHANGE_PASSWORD`: lần đầu đăng nhập đổi mật khẩu và gắn MFA. Giờ đủ 3 tài khoản cho 3 chế độ |
+| Máy Kafka bị thu hồi lúc **12:51 giờ VN** | CloudTrail `BidEvictedEvent`, không ai terminate | Spot `i-0360865a1f204d29f` mất, **chưa dựng lại**: streaming thẻ, Postgres core banking, ClickHouse, Grafana tạm không có. Ổ dữ liệu `vol-0614bbf05b095af9e` còn (`available`). Dựng lại: `terraform apply -target module.kafka.aws_instance.kafka -target module.kafka.aws_volume_attachment.data` (envs/dev, `fingraph-mcp`) như mục 12-20 |
+| Kiểm demo hệ gợi ý (20:30 giờ VN) | Athena (analyst) `reco_topk`; Reco API ký SigV4 `/v1/recommendations/{14624,2}` | Champion `v2-20261205-1600`, tháng 2023-11: khách 14624 → `loan` 0,133; khách 2 → `card_gold` 0,039, khớp kịch bản. App healthz 200, Neptune `available` |
+| Trang tạm **Gợi ý trên Santander** (ETL #60, merge 21:0x) | CI deploy `e5f0fd0`; ép máy app: SSM `systemctl start portal-deploy.service` trên `i-0c1d15ab78e4452ea` | `/santander` 200, `/api/santander` 401 khi chưa đăng nhập. Đọc báo cáo offline trong image + Athena `uc2_next_product_santander_stats`. **Gỡ sau demo:** revert PR #60 rồi deploy |
+
+Khi gửi lệnh SSM có kết quả chứa ký tự Unicode (`→`) thì `aws.exe` báo `'charmap' codec can't encode`: đặt `$env:PYTHONUTF8='1'` trước.
+
+**Chạy lại:** [RUNBOOK-KHOI-DONG.md](RUNBOOK-KHOI-DONG.md) mục 1–3 (đã cập nhật cho app 3 chế độ, docs PR #7). Tắt: mục 5.
 
 ### Đo độ trễ streaming bằng thời điểm Kafka (12-12), CHỜ apply sau demo
 
@@ -1366,6 +1680,41 @@ Sau PR ETL #33, #34 và PR hạ tầng #31.
 | Kiểm trạng thái | TerraformAdmin | 4 trigger `*-iceberg-maintenance` **ACTIVATED** (CN 19:00 UTC); LF filter `cust_client_2_reco_fallback` có |
 | Smoke test 5 endpoint (`api_client`) | analyst + khách 2 | **12/12 đạt**: health, catalog, recommendations (RM có holdout, khách không), fallback nguồn `kg`, why-not RM có ngưỡng; khách xem khách khác 403; `rec_uid` của khách khác 400; `fallback_uid` hợp lệ 202 |
 | `scripts/iceberg_maintenance.py` (lần 2, sau CI #34) | fg-de-mcp | 4 tầng SUCCEEDED, 65 bảng, **số dòng khớp tuyệt đối** (silver 84.177.483, onto 11.867.842…), 0 bước lỗi; Athena trước / sau không đổi (đã gom ở lần 1) |
+
+### App: lưu trạng thái người dùng cho production (12-21), ĐÃ apply hạ tầng 12-22
+
+Hai PR: ETL #56 `chore/prod-hardening` và hạ tầng #53 `chore/portal-app-state`.
+
+Trước đây trạng thái người dùng của app nằm ở đây:
+
+| Thông tin | Lưu ở đâu | Vấn đề |
+|---|---|---|
+| Danh tính, mật khẩu, MFA, nhóm, `custom:client_id` | Cognito user pool `fingraph-dev-portal-staff` | Ổn |
+| Phiên đăng nhập | Cookie ký `__Host-fingraph` (claims trong cookie, 12 giờ) | Khoá tài khoản hay đổi nhóm phải chờ hết phiên |
+| Bí mật OIDC, khoá cookie | SSM SecureString `/fingraph/dev/portal/auth`, gắn vào `/app/.streamlit/secrets.toml` | Ổn. Tên đường dẫn còn mang chữ streamlit, chỉ là tên |
+| Hạn mức trợ lý AI | Bộ nhớ container | Deploy lại hay thay máy thì đếm lại từ 0 |
+| Phản hồi gợi ý chưa gửi được | `localStorage` trình duyệt `fingraph-pending:<user>` | Ổn (gửi lại khi có mạng) |
+| Sự kiện phản hồi | Reco API → S3 `recsys/v2/events` | Ổn |
+| Nhật ký `[audit]` | stdout → CloudWatch `/fingraph/dev/portal`, giữ 90 ngày | Ổn |
+
+Thay đổi:
+- Bảng `fingraph-dev-portal-app-state` (on-demand, TTL `expires_at`). Hạn mức AI được đếm nguyên tử bằng `UpdateItem` có điều kiện, mỗi người mỗi ngày một dòng, tự xoá sau 3 ngày.
+- Mỗi 5 phút app hỏi lại Cognito (`AdminGetUser`, `AdminListGroupsForUser`). Tài khoản bị khoá ra 401 ngay, đổi nhóm có hiệu lực ngay.
+- Thêm header `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS.
+- Bỏ tham số Streamlit còn sót trong `portal-deploy.sh`: cổng 8502, `FINGRAPH_UI`, `FINGRAPH_INTERNAL_PORT`, `FINGRAPH_PERSONAS`, `STREAMLIT_BROWSER_SERVER_ADDRESS`.
+
+Chạy lại:
+1. Khôi phục state (mục 6, dòng 12-21).
+2. Merge #53. CI apply sẽ tạo bảng, sửa quyền, thay máy portal vì user_data đổi.
+3. Merge #56. CI build image, đổi con trỏ release.
+4. Kiểm: `aws dynamodb scan --table-name fingraph-dev-portal-app-state --profile fingraph-mcp` có dòng `quota#...` sau khi hỏi trợ lý. Khoá thử một tài khoản bằng `aws cognito-idp admin-disable-user`: sau tối đa 5 phút, trang ra "Tài khoản đã bị khoá".
+
+Mục còn lại (chưa làm):
+- Role đọc riêng `platform_reader` thay cho việc assume DE kèm session policy.
+- `SourceIdentity` = email khi assume, để CloudTrail ghi đúng người.
+- Lake Formation F2 (KE-HOACH-SAU-REVIEW).
+- WAF trên CloudFront.
+- Cognito advanced security.
 
 ### Reco API hardening, gợi ý dự phòng, bảo trì Iceberg (12-07)
 
@@ -2858,6 +3207,8 @@ Diff trước/sau của bước này là một minh chứng tốt cho chương b
 
 | Ngày | Triệu chứng | Nguyên nhân gốc | Khắc phục |
 |---|---|---|---|
+| 12-22 | Sau deploy `08dd9e1`, bấm Đăng nhập ra `{"detail":"Chưa lấy được dữ liệu..."}`; log: `MismatchingIssuerError` ở `/auth/login` | Image build lại kéo authlib 1.10.0 (requirements chỉ ghi `<2`). Bản này bắt issuer của metadata khớp tham số `issuer`, không có thì đòi URL metadata dựng từ issuer; URL của ta là bản sao `/.well-known/portal-oidc.json` trên CloudFront nên luôn lệch | ETL #59: `login.issuer()` truyền issuer Cognito (từ `FINGRAPH_USER_POOL_ID`), ghim `authlib<1.10`. Deploy `1195ab2`; kiểm: `curl -s -o /dev/null -w '%{http_code}' https://d2il2y4c8nvtmr.cloudfront.net/auth/login` ra 302 sang Cognito. Bài học: thư viện đăng nhập phải ghim cận trên chặt |
+| 12-21 | Apply local (`-target=module.governance -target=module.portal`, profile `fingraph-mcp`) dừng ở `waiting for CloudFront VPC Origin ... create`, rồi `ExpiredToken` → `Failed to persist state to backend`, `Error releasing the state lock` | Session TerraformAdmin chỉ sống 1 giờ; tạo VPC origin CloudFront mất ~15 phút cộng việc thay máy portal, nên token hết hạn giữa chừng. Terraform ghi state vào `envs/dev/errored.tfstate` (máy cá nhân), state trên S3 là bản **trước** apply | Đã sao lưu `errored.tfstate` vào thư mục tạm. Khôi phục: `. .\scripts\iam\assume-all.ps1 -NewMfa`; trong `terraform/envs/dev`: `terraform state push errored.tfstate`; nếu bị khoá `terraform force-unlock <ID>` (khoá S3 `use_lockfile`, file `.tflock` cạnh state); `terraform plan -target=module.portal` rồi apply lại để VPC origin + distribution chạy xong. **Không merge PR hạ tầng nào trước khi push state**, vì CI apply trên state cũ sẽ tạo trùng máy portal / VPC origin. Bài học: apply dài (CloudFront) thì assume ngay trước khi chạy. **12-22 đã khôi phục:** khoá là của chính lượt apply lỗi (`37c6adc9…`, máy THINKPAD) → `terraform force-unlock -force 37c6adc9-5bfe-6006-220d-8c3596cf85d7`; `terraform state push errored.tfstate` (cùng lineage, serial 124 > 122 trên S3; sau push S3 = 125). CI Plan main chạy lại xanh, rồi apply bằng CI (`gh workflow run terraform-apply.yml -f environment=dev -f confirm=APPLY`, không giới hạn 1 giờ như TerraformAdmin): 4 add / 16 change / 4 destroy, máy portal mới `i-0c1d15ab78e4452ea`, `/healthz` 200 trên link CloudFront. Trong lúc khoá còn treo, mọi CI Plan/Apply đều dừng ở `Error acquiring the state lock`, nên không có gì được apply lên state cũ |
 | 12-12 | 5 commit app của repo ETL lên thẳng `main`, không qua PR; CI deploy đổi con trỏ release sang `caedac1` | Một session Claude khác `checkout main` trong cùng thư mục repo ETL giữa lúc đang làm ở nhánh `feat/app-complete`; `git push` trơn đẩy `main` | Huỷ hai lượt CI; job Portal image bị huỷ trước khi đẩy nên máy giữ `f8ac87b` (script không tìm thấy image thì giữ bản đang chạy). Người dùng duyệt giữ lại: chạy lại CI `2cb40b1`, đạt, release `2cb40b1`. Từ nay làm trong `git worktree` riêng, push bằng `git push origin HEAD:refs/heads/<nhánh>`. **Rủi ro cần nhớ:** con trỏ release trỏ vào SHA chưa có image thì máy portal dựng lại sẽ không có portal |
 | 09-13 | `terraform` không chạy trong terminal VS Code dù đã cài | VS Code giữ biến môi trường từ lúc khởi động, terminal mới vẫn kế thừa env cũ | Thoát hẳn VS Code mở lại, hoặc `$env:Path += ";$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Hashicorp.Terraform_Microsoft.Winget.Source_8wekyb3d8bbwe"` |
 | 09-22 | `NoSuchEntity: role TerraformAdmin cannot be found` khi `attach-role-policy` | `create-role` trước đó đã fail vì trust policy còn `<ACCOUNT_ID>` chưa thay và trỏ tới `user/hainam-admin` — user thật tên `namth` | Sửa `docs/iam/*.json` theo account và user thật, chạy lại `create-role` |
@@ -2918,6 +3269,23 @@ Diff trước/sau của bước này là một minh chứng tốt cho chương b
 ---
 
 ## 8. MCP server AWS cho Claude Code (11-15)
+
+> **12-26: đã chuyển sang AWS MCP Server.** `awslabs.aws-api-mcp-server` ngừng phát triển
+> ([hướng dẫn chuyển](https://github.com/awslabs/mcp/blob/main/src/aws-api-mcp-server/MIGRATION.md)).
+> `.mcp.json` (infra PR #58) giờ có server `aws-mcp`: `uvx mcp-proxy-for-aws@2.0.3` chuyển tiếp tới máy chủ do AWS quản lý
+> `https://aws-mcp.us-east-1.api.aws/mcp`, ký SigV4 bằng `--profile fingraph-mcp`, vùng mặc định
+> `--metadata AWS_REGION=ap-southeast-1`, `--disable-telemetry`. Credential vẫn lấy như dưới (`assume-all.ps1` ghi profile
+> `fingraph-mcp`).
+>
+> - Không còn `call_aws` / `suggest_aws_commands`. Gọi API bằng `aws___run_script` (Python + boto3 trong sandbox của AWS,
+>   không có mạng, kết quả kèm danh sách API đã gọi). Thêm `aws___search_documentation`, `aws___read_documentation`,
+>   `aws___retrieve_skill`, `aws___list_regions`, `aws___get_regional_availability`, `aws___get_presigned_url`, `aws___get_tasks`.
+> - `REQUIRE_MUTATION_CONSENT` không còn: mỗi lời gọi tool vẫn qua lời nhắc quyền của Claude Code. Muốn chỉ đọc thì thêm
+>   `--read-only` (tắt luôn `run_script`) hoặc trỏ `--profile fg-de-mcp`.
+> - Mỗi máy: `.claude/settings.local.json` (không commit) đổi `enabledMcpjsonServers` từ `aws-api` sang `aws-mcp`, rồi khởi
+>   động lại Claude Code (hoặc `/mcp` → Reconnect).
+> - Kiểm (12-26, qua stdio): initialize OK; `run_script` gọi `sts.get_caller_identity()` ra `assumed-role/TerraformAdmin/...`.
+> - Phần dưới là cấu hình cũ, giữ để tra.
 
 **Để làm gì.** Cho Claude Code gọi thẳng AWS API (S3, Glue, Athena, EC2, CloudWatch Logs...)
 và tra tài liệu AWS, thay vì phải gõ `aws ...` qua terminal. Hai server đều của
