@@ -6,13 +6,13 @@ Phần này bổ sung cho [KICH-BAN-DEMO-LAKEHOUSE.md](KICH-BAN-DEMO-LAKEHOUSE.m
 
 | Phần | Phút | Nội dung |
 |---|---|---|
-| 0 | trước giờ | Kéo file CSV vào OneDrive, dọn thư mục, mở tab |
+| 0 | trước giờ | Kéo file CSV và Excel vào OneDrive, dọn thư mục, mở tab |
 | 1 | 2 | Bản đồ 12 nguồn |
 | 2 | 4 | Core banking: Postgres → … → gợi ý trên app |
 | 3 | 3 | Berka: CSDL công khai trên Internet, ảnh chụp toàn phần |
 | 4 | 4 | Thẻ: Kafka + nhãn đến trễ → baseline → rule realtime; bảo trì Iceberg streaming |
 | 5 | 3 | Rửa tiền: IBM AML + OpenSanctions → cảnh báo, trùng tên cấm vận |
-| 6 | 3 | **OneDrive: người dùng kéo thả file, chạy trực tiếp** |
+| 6 | 5 | **OneDrive: người dùng kéo thả file CSV và Excel, chạy trực tiếp** |
 | 7 | 2 | Các nguồn còn lại (nói nhanh) |
 
 Số dòng lấy từ `ops.table_health` ngày 26-12 (job `ops-spark` chụp mỗi sáng), trừ chỗ ghi ngày khác.
@@ -29,6 +29,11 @@ Ngày 10-12, hai file Santander được đặt vào thư mục này: `train_ver
 
 **Việc cần làm:** chuyển cả 2 file ra khỏi "banking source", hoặc vào một thư mục con (job không đọc thư mục con, `recursive: false`). Santander đã được nạp qua `landing/_inbox/santander/` (13,6 triệu dòng), nên không mất dữ liệu.
 
+Cũng chuyển file thử `KET_QUA_HSG12_2021-2022_NEW_…xlsx` (đặt vào ngày 27-12) ra thư mục con:
+- entry Excel `src.onedrive_uploads_xlsx` chưa có mốc, nên lần chạy đầu sẽ nạp **mọi** file `.xlsx` trong thư mục;
+- file đó không phải dữ liệu ngân hàng, và có thể có thông tin cá nhân, không nên hiện trên màn chiếu;
+- nếu vẫn để lại thì ở bước X4 log sẽ báo "2 file moi" thay vì 1.
+
 ### 0.2 File CSV để kéo thả
 
 File mẫu: [demo-files/chi_tieu_chi_nhanh_2027-01.csv](demo-files/chi_tieu_chi_nhanh_2027-01.csv), 14 dòng chỉ tiêu chi nhánh tháng 1-2027:
@@ -36,7 +41,13 @@ File mẫu: [demo-files/chi_tieu_chi_nhanh_2027-01.csv](demo-files/chi_tieu_chi_
 - `district_id` khớp 77 quận của Berka / core banking;
 - dữ liệu tự đặt, không có thông tin cá nhân.
 
-**Kéo file vào "banking source" ít nhất 5 phút trước khi bấm chạy** (mục 6). Job bỏ qua file vừa sửa dưới 5 phút (`min_age_seconds: 300`), để không nạp nửa file đang upload. Kéo lúc mở đầu buổi demo là vừa.
+File Excel mẫu: [demo-files/ket_qua_chi_nhanh_2027-01.xlsx](demo-files/ket_qua_chi_nhanh_2027-01.xlsx), kết quả thực hiện tháng 1-2027 của đúng 14 chi nhánh trên:
+- sheet `ket_qua` (sheet đầu, được nạp) có các cột `ma_chi_nhanh, district_id, thang, tk_mo_thuc_te, the_moi_thuc_te, giai_ngan_czk_thuc_te, ngay_chot, dat_chi_tieu, ghi_chu`;
+- sheet `ghi_chu` (sheet thứ hai) bị bỏ qua, dùng để minh hoạ "chỉ đọc sheet đầu";
+- ô có đủ kiểu: số, ngày (`31/01/2027`), đúng/sai, chữ, ô trống;
+- số liệu = chỉ tiêu nhân một hệ số cố định, nên đối chiếu được với file CSV.
+
+**Kéo cả 2 file vào "banking source" ít nhất 5 phút trước khi bấm chạy** (mục 6). Job bỏ qua file vừa sửa dưới 5 phút (`min_age_seconds: 300`), để không nạp nửa file đang upload. Kéo lúc mở đầu buổi demo là vừa.
 
 ### 0.3 Tab cần mở thêm
 
@@ -198,27 +209,53 @@ Luồng AML đầy đủ (từ cảnh báo tới hồ sơ): [KICH-BAN-DEMO.md](K
 
 ---
 
-## 6. OneDrive: người dùng kéo thả, chạy trực tiếp (3 phút)
+## 6. OneDrive: người dùng kéo thả CSV và Excel, chạy trực tiếp (5 phút)
 
-Bạn đã kéo `chi_tieu_chi_nhanh_2027-01.csv` vào "banking source" từ đầu buổi (mục 0.2).
+Bạn đã kéo `chi_tieu_chi_nhanh_2027-01.csv` và `ket_qua_chi_nhanh_2027-01.xlsx` vào "banking source" từ đầu buổi (mục 0.2).
+
+Cùng một thư mục nhưng có **hai entry**, mỗi entry lọc một loại file và giữ checkpoint riêng:
+
+| Entry | Lọc | Đọc | Ghi vào |
+|---|---|---|---|
+| `src.onedrive_uploads` | `*.csv` | CSV, UTF-8 | `landing/onedrive/uploads/` |
+| `src.onedrive_uploads_xlsx` | `*.xlsx` | sheet đầu, dòng 1 là tên cột (openpyxl, `data_only`: ô công thức lấy giá trị đã tính) | `landing/onedrive/uploads_xlsx/` |
 
 ```
-Người dùng kéo CSV vào OneDrive "banking source"
-  → src.onedrive_uploads (Graph API, refresh token xoay vòng trong Secrets Manager)
-     bỏ file < 5 phút tuổi, file > 200 MB, file khoá tạm ~$; chỉ lấy *.csv ở thư mục gốc
-  → landing/onedrive/uploads/ingest_date=…/  + manifest; mỗi dòng thêm _src_file, _src_row, _src_item_id, _src_modified
-  → mốc = "<lúc sửa>|banking source/<tên file>"
+Người dùng kéo CSV / Excel vào OneDrive "banking source"
+  → Lambda fingraph-dev-trigger → Step Functions job-runner → Glue Python shell (src-shell, 1/16 DPU)
+  → đổi refresh token (Secrets Manager) lấy access token Microsoft Graph, ghi lại token mới
+  → liệt kê /me/drive/items/<folder_id>/children (chỉ thư mục gốc)
+     lọc theo đuôi file; bỏ file < 5 phút tuổi, file khoá tạm ~$; file quá lớn thì dừng trước khi tải
+     (CSV > 200 MB, Excel > 64 MB)
+  → tải về file tạm (thử lại 3 lần) → đọc thành từng dòng, thêm _src_file, _src_row, _src_item_id, _src_modified
+  → landing/onedrive/<uploads | uploads_xlsx>/ingest_date=…/  + manifest
+  → mốc = "<lúc sửa>|banking source/<tên file>"  (ghi SAU khi dữ liệu đã nằm trên S3)
 ```
+
+**CSV (O1–O7):**
 
 | # | Làm | Kỳ vọng | Nói |
 |---|---|---|---|
-| O1 | Tab 10: OneDrive web, thư mục "banking source" | File CSV vừa kéo (cùng `cafef_articles.csv` đã nạp 30-10) | "Người nghiệp vụ không cần biết S3 hay Glue. Họ thả file vào thư mục quen thuộc" |
+| O1 | Tab 10: OneDrive web, thư mục "banking source" | 2 file vừa kéo (cùng `cafef_articles.csv` đã nạp 30-10) | "Người nghiệp vụ không cần biết S3 hay Glue. Họ thả file vào thư mục quen thuộc" |
 | O2 | Tab 11: `sourcing_etl/sources/onedrive/onedrive_uploads.yml` | `folder_id`, `name_pattern: "*.csv"`, `min_age_seconds: 300`, `secret_name` | "Trong file chỉ có tên secret. Refresh token nằm ở Secrets Manager và tự xoay mỗi lần chạy. Thư mục theo ID, nên đổi tên vẫn đọc đúng" |
 | O3 | NT: Workspace › Job, `src.onedrive_uploads` → tab Checkpoint | Mốc `2026-10-27T15:15:50Z\|banking source/cafef_articles.csv` | "Mốc là thời điểm sửa cộng đường dẫn. File mới hơn mốc thì nạp. Upload đè file cùng tên thì thời điểm sửa đổi, nên file được nạp lại" |
-| O4 | Nút **Chạy ngay** | Lần chạy RUNNING, xong khoảng 1–2 phút (Glue Python shell 1/16 DPU) | |
-| O5 | Tab **Lần chạy**, mở log CloudWatch | `1 file moi: banking source/chi_tieu_chi_nhanh_2027-01.csv (0.00 MB, …)`, SUCCESS, 14 dòng | "Log ghi rõ file nào, bao nhiêu dòng, ai bấm" |
+| O4 | Nút **Chạy ngay** | Lần chạy RUNNING, xong khoảng 1–2 phút | |
+| O5 | Tab **Lần chạy**, mở log CloudWatch | `1 file moi: banking source/chi_tieu_chi_nhanh_2027-01.csv (0.00 MB, …)`, SUCCESS, 14 dòng. File `.xlsx` không xuất hiện | "Log ghi rõ file nào, bao nhiêu dòng, ai bấm. Entry CSV không đụng tới file Excel" |
 | O6 | Tab Checkpoint lần nữa | Mốc mới trỏ tới file vừa nạp | "Bấm lại thì ra NO_DATA: không nạp trùng" |
 | O7 | Tab 6: S3 `landing/onedrive/uploads/ingest_date=2026-12-…/` | File `.ndjson.gz` mới; mở xem thấy 14 dòng kèm `_src_file`, `_src_row` | "Mọi dòng biết nó đến từ file nào, dòng thứ mấy: truy được ngược tới tận file người dùng thả" |
+
+**Excel (X1–X6):**
+
+| # | Làm | Kỳ vọng | Nói |
+|---|---|---|---|
+| X1 | Tab 10: mở `ket_qua_chi_nhanh_2027-01.xlsx` trên Excel web | 2 sheet `ket_qua`, `ghi_chu`; cột ngày dạng `31/01/2027`, cột đúng/sai | "Phòng kinh doanh làm báo cáo bằng Excel, không ai xuất sang CSV cho mình" |
+| X2 | Tab 11: `sourcing_etl/sources/onedrive/onedrive_uploads_xlsx.yml` | Cùng `folder_id`, khác `name_pattern: "*.xlsx"`, `file_format: xlsx`, `sheet: ""`, `header_row: 1`, `max_file_mb: 64` | "Thêm một loại file là thêm một file YAML, không viết code. Tách entry để CSV và Excel có mốc riêng: nạp lỗi bên này không làm lệch bên kia" |
+| X3 | NT: Workspace › Job, `src.onedrive_uploads_xlsx` → tab Checkpoint | Chưa có mốc | "Lần chạy đầu nạp mọi file Excel trong thư mục" |
+| X4 | Nút **Chạy ngay**, rồi tab **Lần chạy** › log | `1 file moi: banking source/ket_qua_chi_nhanh_2027-01.xlsx (0.01 MB, …)`, SUCCESS, 14 dòng | |
+| X5 | Tab 6: S3 `landing/onedrive/uploads_xlsx/ingest_date=2026-12-…/`, mở file `.ndjson.gz` | `"tk_mo_thuc_te": 448` (số), `"dat_chi_tieu": true`, `"ngay_chot": "2027-01-31T00:00:00"`, không có dòng nào của sheet `ghi_chu` | "Khác CSV: Excel giữ kiểu dữ liệu. Số vẫn là số, ngày thành ISO, đúng/sai thành boolean. Chỉ sheet đầu được đọc" |
+| X6 | Kể (không làm): file có dòng tiêu đề phía trên bảng, hoặc dữ liệu ở sheet khác | Sửa `header_row: 3` hoặc `sheet: "ket_qua"` trên app (Config & YAML › hotfix), chạy lại | "Excel thật thường có dòng tên báo cáo ở trên. Khai dòng tên cột là đọc đúng, không phải sửa file của người dùng" |
+
+**Đối chiếu nhanh (nếu còn thời gian):** chỉ tiêu (CSV) và thực hiện (Excel) cùng khoá `ma_chi_nhanh + thang`. Chi nhánh `CN023`: chỉ tiêu 80 tài khoản, thực hiện 59, `dat_chi_tieu = false`, ghi chú "duoi 85% chi tieu". Đây chính là chỗ một entry silver sẽ ghép hai nguồn.
 
 **Nói thêm (nếu bị hỏi vì sao chưa có silver):** lược đồ của file upload do người dùng quyết định, mỗi file một kiểu. Khi một loại file ổn định (ví dụ chỉ tiêu chi nhánh hằng tháng), ta viết một entry silver cho đúng mẫu tên đó, khai khoá `ma_chi_nhanh` + `thang`. Lúc đó dữ liệu vào được ontology và app. Bản ghi thô nằm sẵn ở landing.
 
@@ -232,6 +269,9 @@ Người dùng kéo CSV vào OneDrive "banking source"
 
 **Dự phòng:**
 - Nếu lần chạy báo `qua lon`: còn file lớn trong thư mục, chuyển nó ra rồi bấm lại.
+- Nếu entry Excel báo `khong co sheet`: tên ở `sheet` sai. Log in sẵn danh sách sheet đang có, nên chép đúng tên vào hoặc để rỗng.
+- Nếu entry Excel báo `cot trung ten`: dòng tên cột có hai cột trùng tên. Job dừng chứ không ghi đè cột (mất dữ liệu im lặng). Sửa tên cột trong file, hoặc đổi `header_row`.
+- Nếu log Excel báo "2 file moi": file thử `KET_QUA_HSG12…xlsx` vẫn còn trong thư mục (mục 0.1). Không sao, nói "lần đầu nạp hết file Excel đang có".
 - Nếu báo `NO_DATA`: file kéo chưa đủ 5 phút, chờ rồi bấm lại.
 - Nếu báo `onedrive_login.py`: refresh token hết hạn (không dùng quá 90 ngày). Đăng nhập lại bằng `python scripts/onedrive_login.py --secret fingraph/src/oauth/onedrive` từ máy có credential quản trị, **không làm trên màn chiếu**.
 
