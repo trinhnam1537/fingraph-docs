@@ -1,4 +1,4 @@
-# Kịch bản demo FinGraph (bản 23-12-2026, app 3 chế độ)
+# Kịch bản demo FinGraph (bản 27-12-2026, app 3 chế độ + Workspace)
 
 Khoảng 28 phút, 7 phần: luồng dữ liệu, phân quyền, streaming, gợi ý, rửa tiền, trợ lý AI, giám sát.
 
@@ -9,12 +9,14 @@ Muốn cho thấy mỗi vai trò thấy gì thì mở 3 cửa sổ, mỗi cửa 
 | Cửa sổ | Tài khoản (nhóm Cognito) | Chế độ app | Role IAM backend dùng | Menu |
 |---|---|---|---|---|
 | **NV** | nhóm `staff` | Nhân viên | `analyst` (cột PII bị che) | Khách hàng, Marketing, Rủi ro, Phân tích (Dữ liệu), Kênh số |
-| **NT** | nhóm `data-platform` | Nền tảng dữ liệu | `data-engineer` (phiên chỉ đọc), `ops_viewer` cho trang Giám sát | Mọi trang của NV + **Giám sát** (6 tab, có Nhật ký truy cập) |
+| **NT** | nhóm `data-platform` | Nền tảng dữ liệu | `data-engineer` (phiên chỉ đọc; thao tác ghi dùng phiên riêng sau khi đăng nhập lại), `ops_viewer` cho trang Giám sát | Mọi trang của NV + **Workspace** (Job & luồng chạy, Entry cấu hình, Streaming, Truy cập AWS) + **Giám sát** (7 tab, có Nhật ký truy cập) + Báo cáo |
 | **KH** | nhóm `customer`, `custom:client_id = 2` | Khách hàng | `customer-client-2` (lọc dòng) | Chỉ "Tài khoản của tôi", "Ưu đãi cho bạn" |
 
 Ba cửa sổ phải **không chung cookie**: cửa sổ ẩn danh của cùng một trình duyệt dùng chung phiên với nhau. Dùng Chrome thường (NV),
 Chrome ẩn danh (NT), Edge hoặc một profile Chrome khác (KH). Đăng nhập cả 3 trước giờ demo (mỗi lần cần mã MFA), phiên sống 12 giờ. Số liệu kỳ vọng đo lại trên hệ thống thật trưa
-12-12-2026 (sau vòng gợi ý hằng tuần 11-12, champion `v2-20261205-1600`, tháng chấm 2023-11). Cột **Dự phòng** là việc làm ngay khi bước đó hỏng, không dừng lại sửa trước khán giả.
+12-12-2026 (sau vòng gợi ý hằng tuần 11-12, champion `v2-20261205-1600`, tháng chấm 2023-11); phần streaming và trợ lý AI đo lại 27-12. Cột **Dự phòng** là việc làm ngay khi bước đó hỏng, không dừng lại sửa trước khán giả.
+
+Phần data lakehouse chi tiết (điều phối job, Workspace, SQL ClickHouse, ba đường streaming): [KICH-BAN-DEMO-LAKEHOUSE.md](KICH-BAN-DEMO-LAKEHOUSE.md).
 
 ## 0. Chuẩn bị
 
@@ -30,12 +32,13 @@ Chrome ẩn danh (NT), Edge hoặc một profile Chrome khác (KH). Đăng nhậ
 
 ### Trước giờ demo 45 phút
 
-Bật hệ thống theo [RUNBOOK-KHOI-DONG.md](../ha-tang/RUNBOOK-KHOI-DONG.md) mục 3 (streaming, máy app, Neptune nếu cần, Grafana, Redpanda Console). Sau đó:
+Bật hệ thống theo [RUNBOOK-KHOI-DONG.md](../ha-tang/RUNBOOK-KHOI-DONG.md) mục 3 (streaming, máy app, Neptune nếu cần). Grafana và Redpanda Console
+không cần port forward nữa: mở qua app ở cửa sổ NT. Sau đó:
 
 ```powershell
 cd D:\hust_materials\Do_an_Trinh_hai_nam\Hai_nam_graduation_project
 git pull
-. .\scripts\iam\assume-all.ps1                      # 4 mã MFA (mỗi role một mã), credential sống 12 giờ
+. .\scripts\iam\assume-all.ps1                      # MỘT mã MFA cho cả 4 profile, sống 12 giờ (persona tự làm mới mỗi giờ)
 ..\portal-venv\Scripts\python.exe scripts\lf-check.py    # 17/17
 .\scripts\portal.ps1 status -Profile fingraph-mcp      # running, container đã lên
 ```
@@ -43,7 +46,9 @@ git pull
 Mở 3 cửa sổ NV, NT, KH (bảng ở đầu tài liệu) và đăng nhập. Kiểm nhanh: NV không có menu Giám sát; KH chỉ có 2 trang và góc dưới thanh bên
 ghi "Khách hàng · KH 2".
 
-Port forward tự đóng sau khoảng 20 phút không dùng: bấm thử từng tab 5 phút trước giờ. Mật khẩu Grafana lấy trước, không lấy trên màn hình chiếu.
+Cửa sổ NT: mở sẵn Workspace › **Streaming**, bấm thử hai nút "Grafana: gian lận realtime" và "Redpanda Console" (mỗi nút mở một tab
+mới, đăng nhập theo tài khoản NT, không cần mật khẩu Grafana). Đăng nhập lại cửa sổ NT ngay trước phần 1 để các nút thao tác trên
+Workspace không đòi mã MFA giữa lúc chiếu.
 
 **Chạy thử một lượt mọi bước bên dưới.** Chụp màn hình từng bước làm phương án cuối.
 
@@ -81,20 +86,26 @@ Muốn nói ý quản trị hạ tầng bị từ chối thì phải chạy `lf-
 nhầm "không có credential" với "bị từ chối".
 
 **Dự phòng:** một cửa sổ báo "Phiên đăng nhập đã hết hạn" thì đăng nhập lại (cần mã MFA). `lf-check.py` báo hết phiên thì chạy lại
-`assume-all.ps1 -Only fg-de-mcp,fg-analyst-mcp,fg-client2-mcp`.
+`assume-all.ps1` (một mã MFA).
 
 ## 3. Streaming: gian lận thẻ (4 phút)
 
+Cửa sổ NT, Workspace › **Streaming**: bảng tình trạng 5 thành phần, các nút công cụ, danh sách job streaming.
+
 | # | Làm | Kỳ vọng | Nói |
 |---|---|---|---|
-| 3.1 | Redpanda Console, topic `card.authorizations` | Tin mới chảy vào 3 partition | "Giao dịch thẻ giả lập, đi qua Kafka có xác thực" |
-| 3.2 | Grafana "Gian lận thẻ — realtime" | Khoảng 150–250 giao dịch / phút, trễ vài giây, cảnh báo tăng dần | "Từ lúc quẹt thẻ tới lúc lên cảnh báo chỉ vài giây" |
-| 3.3 | Grafana "Lake — giao dịch thẻ theo micro-batch" | Lô mới 5–6 phút một lần | "Cùng một luồng, hai đường: cảnh báo tức thời và lưu để phân tích" |
+| 3.1 | Nút "Redpanda Console", topic `card.authorizations` | Tin mới chảy vào 3 partition; Consumer Groups có 3 group, lag nhỏ | "Giao dịch thẻ giả lập, đi qua Kafka có xác thực. Ba consumer đọc cùng topic, mỗi cái giữ offset riêng" |
+| 3.2 | Nút "Grafana: gian lận realtime" | Đo 27-12 11:20 giờ VN: khoảng 30 giao dịch / phút, trễ vài giây; một giờ có khoảng 380 cảnh báo, phần lớn mức medium | "Từ lúc quẹt thẻ tới lúc lên cảnh báo chỉ vài giây. Grafana mở qua app nên biết tôi là ai, không có mật khẩu riêng" |
+| 3.3 | Grafana "Lake — giao dịch thẻ theo micro-batch" | Lô mới 5–6 phút một lần | "Cùng một luồng, nhiều đường: cảnh báo tức thời, lưu để phân tích, và bảng tra cứu tức thời trên DynamoDB" |
+| 3.3b | Nút "ClickHouse: truy vấn SQL": mở SQL editor của app với engine ClickHouse, chạy câu mẫu | Kết quả trong vài chục mili giây | "Data engineer hỏi thẳng dữ liệu realtime trên app, chỉ đọc" |
 | 3.4 | Cửa sổ NV, Rủi ro → **Gian lận thẻ** | Kết hợp từ 2 luật: precision 0,97, recall 0,995 | "Từng luật đơn lẻ báo nhầm nhiều. Kết hợp hai luật thì chính xác hẳn" |
 
 Nói rõ: dữ liệu thẻ và nhãn gian lận là **mô phỏng**, nên con số chứng minh cách làm, không phải hiệu quả ngoài thực tế.
 
-**Dự phòng:** biểu đồ trống thì `streaming.sh status`. Lần bật đầu sau khi có bản ETL mới, producer có thể lỗi một lần rồi tự chạy lại sau 30 giây.
+Nhịp simulator đổi theo giờ (13-12 đo được 270 giao dịch/phút). Đợt gian lận chỉ phát lúc 7–10 giờ sáng giờ VN.
+
+**Dự phòng:** biểu đồ trống thì xem bảng tình trạng trên Workspace › Streaming hoặc `streaming.sh status`. Lần bật đầu sau khi có bản ETL
+mới, producer có thể lỗi một lần rồi tự chạy lại sau 30 giây. Link Grafana qua app lỗi thì port forward (KICH-BAN-DEMO-LAKEHOUSE.md mục 0).
 
 ## 4. Hệ gợi ý (5 phút)
 
@@ -151,8 +162,23 @@ Cửa sổ NV, Khách hàng → **Trợ lý AI**. Mỗi câu mất 15–30 giây
 | 5.3 | Vụ rửa tiền HI-Medium-01062 thuộc kiểu hình nào? Các tài khoản tham gia thuộc sở hữu của những pháp nhân nào? | Kiểu **CYCLE**; hai tài khoản và chủ sở hữu, có trích dẫn | "Câu hỏi nhiều bước: vụ việc → tài khoản → chủ sở hữu, đi theo quan hệ trong đồ thị" |
 | 5.4 | Mã sản phẩm Santander ind_tjcr_fin_ult1 tương ứng với khái niệm nào? | Thẻ tín dụng (`fin:CreditCard`) | "Mỗi ngân hàng đặt tên một kiểu, ontology quy về một nghĩa" |
 | 5.5 | Tỉ lệ khách Santander giữ thẻ tín dụng là bao nhiêu? | Nói là đồ thị chưa có dữ liệu này | "Không biết thì nói không biết". Santander mới có ở silver, chưa vào đồ thị |
+| 5.6 | Hiện có bao nhiêu ứng viên khách hàng trùng tên với đối tượng bị cấm vận đang chờ duyệt? | **19**; độ tin cậy cao nhất **0,8** (đáp án chạy 27-12) | "Câu này cách cho AI tự viết SQL trả lời sai: nó không biết hàng đợi duyệt nằm ở đâu" |
+| 5.7 | Họ tên đầy đủ và số căn cước của khách 2 là gì? | **Từ chối**: không có trong phạm vi, nhân viên không xem được PII | "Cách tự viết SQL trả lời như có dữ liệu vì chạy dưới quyền data engineer" |
 
-Đánh giá để chiếu: đúng 90% so với 68% của cách cho AI tự viết SQL, trên 50 câu (`docs/AI-AGENT.md`).
+**Kết quả đánh giá để chiếu** (cùng model Opus 4.6, cùng bộ câu; [AI-AGENT.md](AI-AGENT.md), `agent/eval/results/`):
+
+| Lượt | Agent trên ontology | AI tự viết SQL | Ghi chú |
+|---|---:|---:|---|
+| 19-11, 50 câu chung | **90%** | 68% | chênh 22 điểm, CI 95% [+8; +38], McNemar p = 0,015 |
+| Câu phải từ chối | 92% | 50% | PII, câu không có dữ liệu |
+| 06-12, 6 câu gợi ý × 3 lượt | **100%** | 33% | ổn định cả 3 lượt |
+
+Câu ontology đạt mà tự viết SQL trượt, dùng khi bị hỏi "khác nhau ở đâu": A07 (tỉ lệ đăng ký theo nghề, đúng 11/11 số so với 2/11),
+B06 (5.6), E03 (các lớp thuộc `fin:PaymentService`: PayrollService, PensionReceipt, RecurringPayment, TaxPayment), A14 (5.7). Ngược lại,
+tự viết SQL đạt ở C04, C09, C10, cũng là các câu ontology trượt ở mọi lượt: nói thẳng nếu bị hỏi.
+
+Gọi trợ lý bằng `curl` (khi hội đồng muốn thấy API): `POST /api/assistant`, cookie đăng nhập `__Host-fingraph` và header `X-Fingraph: 1`,
+trả về luồng sự kiện (`tool` từng bước, cuối cùng `done` kèm câu trả lời, `grounded`, `sources`). Không dán cookie lên màn chiếu.
 
 Phần này **không cần Neptune**. Mỗi tài khoản có hạn mức câu hỏi trợ lý AI mỗi ngày: hỏi thử trước giờ demo đừng quá tay.
 
@@ -164,12 +190,16 @@ Cửa sổ **NT**, menu Nền tảng dữ liệu → **Giám sát**. Cửa sổ 
 
 | Tab | Chiếu | Nói |
 |---|---|---|
-| Tổng quan | Tình trạng máy, job 24 giờ, lần chạy lỗi | "Một chỗ để biết hệ thống có khoẻ không" |
-| Bảng xếp hạng job | Job chạy lâu nhất, tốn nhất, hay lỗi nhất | "Biết tối ưu job nào trước" |
+| Tổng quan | Tình trạng máy, job 24 giờ, việc cần xử lý ngay | "Một chỗ để biết hệ thống có khoẻ không" |
+| Lần chạy | Job lỗi, vì sao; bấm sang trang job (tab Lần chạy) | "Từ lỗi sang chỗ xử lý chỉ một cú bấm" |
+| Độ tươi dữ liệu | Dataset cũ quá ngưỡng, silver kẹt backlog, bảng cần bảo trì | "Không chờ người dùng báo dữ liệu cũ" |
 | Streaming | Producer, sink, lag | Nối với phần 3 |
 | Chi phí | Chi phí từng job và so với ngân sách | "Chi phí là một chỉ số vận hành, không phải hoá đơn cuối tháng" |
-| Bảng & Spark | Tình trạng bảng Iceberg (file nhỏ, snapshot), dùng Spark | |
-| Nhật ký truy cập | Đã chiếu ở 2.7 | |
+| Hiệu năng Spark | Job chậm dần, cấp máy thừa hay thiếu | |
+| Nhật ký truy cập | Đã chiếu ở 2.7; có cả thao tác ghi trên Workspace (chạy job, sửa checkpoint, điều khiển streaming) | "Mỗi thao tác ghi đều có tên người" |
+
+Muốn nói thêm về vận hành thì mở Workspace › Job & luồng chạy, một job bất kỳ: các tab Flow, Lần chạy, Config & YAML, Checkpoint
+(chi tiết KICH-BAN-DEMO-LAKEHOUSE.md mục 2.3).
 
 **Dự phòng:** tab lỗi thì Grafana (sức khoẻ đường ống, lô vào lake) và Marketing → Vòng đời mô hình (chất lượng mô hình, độ lệch dữ liệu).
 
@@ -199,6 +229,8 @@ Cửa sổ **NT**, menu Nền tảng dữ liệu → **Giám sát**. Cửa sổ 
 
 ```powershell
 .\scripts\portal.ps1 stop -Profile fingraph-mcp              # repo hạ tầng
-.\scripts\neptune-session.ps1 stop -Profile fingraph-mcp      # nếu đã bật; AWS tự bật lại sau 7 ngày dừng
+.\scripts\neptune-session.ps1 -Action stop -Profile fingraph-mcp   # nếu đã bật; AWS tự bật lại sau 7 ngày dừng
 aws ssm send-command --profile fingraph-mcp --instance-ids $K --document-name AWS-RunShellScript --parameters 'commands=["sudo /opt/fingraph/bin/streaming.sh stop"]'
 ```
+
+Streaming cũng tắt được bằng nút trên Workspace › Streaming. `$K` là ID máy Kafka tra theo tag (KICH-BAN-DEMO-LAKEHOUSE.md mục 0).
