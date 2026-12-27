@@ -1282,6 +1282,55 @@ Kiểm 12-26 03:56Z: `mv_consumer_lag` Scheduled, lần đầu ghi 3 partition `
 
 **MCP.** Xem mục 8 (12-26: chuyển sang AWS MCP Server).
 
+### Một mã MFA cho cả 4 profile, nạp lại Neptune, mở giao diện ClickHouse (12-27), ĐÃ merge + apply
+
+**1. `assume-all.ps1` chỉ hỏi một mã MFA** (repo hạ tầng #62, #63; thay cách "mỗi role một mã" từ 12-12).
+- Mã MFA dùng một lần để assume thẳng TerraformAdmin 12 giờ (`fingraph-mcp` + biến môi trường cho Terraform).
+- `fg-de-mcp`, `fg-analyst-mcp`, `fg-client2-mcp` thành profile `role_arn` + `source_profile = fingraph-mcp` trong `~/.aws/config`,
+  không còn credential tĩnh. CLI / boto3 / MCP tự assume lại mỗi giờ (role chaining tối đa 1 giờ) cho tới khi TerraformAdmin hết hạn.
+- Lần chạy đầu, 3 persona bị `AccessDenied`: AWS **không** mang cờ MFA qua role chaining, nên `aws:MultiFactorAuthPresent = true` trong
+  trust của persona chặn. Sửa ở #63: trust persona thêm statement `AdminChain` cho riêng role TerraformAdmin (biến
+  `admin_chain_role_arns` của `modules/governance`). Không mở thêm quyền: TerraformAdmin có AdministratorAccess, sửa được chính trust
+  này, và chỉ lấy được khi có MFA.
+- Apply có chọn lọc: `-target=module.governance.aws_iam_role.persona`, 0 thêm / 4 đổi (analyst, customer_client_2, data_engineer,
+  ops_viewer) / 0 xoá. Sau apply cả 3 persona assume được (`assumed-role/fingraph-dev-data-engineer/namth-fg-de-mcp`, ...).
+- `-PerRole`: cách cũ, mỗi role một mã, persona giữ credential tĩnh 12 giờ.
+
+```powershell
+. .\scripts\iam\assume-all.ps1                 # mot ma MFA
+. .\scripts\iam\assume-all.ps1 -PerRole        # cach cu, moi role mot ma
+# chay lai thay doi trust (envs/dev, bien AWS_* cua TerraformAdmin):
+terraform plan -target='module.governance.aws_iam_role.persona' -out trust.plan; terraform apply trust.plan
+```
+
+**2. Nạp lại Neptune** (`neptune-session.ps1 -Action start` rồi `-Action load -Profile fingraph-mcp`, scope `aml_investigation`).
+
+| Bước | Kết quả |
+|---|---|
+| Khởi động cụm | `stopped` → `available` khoảng 25 phút |
+| Export Glue `onto.export_neptune` | `jr_95daef22…`, thư mục `_ops/neptune/s20261227T1030/` |
+| Load `53d4e3c3-833b-4cdf-8ca1-8b88c25d2453` | **`LOAD_COMPLETED`, 18.879.161 bản ghi, 149 file, 3.174 giây, 0 lỗi** (parse / kiểu / insert / trùng) |
+| Đếm trên Neptune | **972.039 đỉnh, 1.999.124 cạnh** (12-06: 794.568 / 1.596.654) |
+
+- Bước `summary` cuối script báo 400 "Statistics are disabled": DFE statistics đang tắt, không ảnh hưởng dữ liệu.
+- Chưa đối soát Neptune với Iceberg lần này.
+- Credential 12 giờ nên không còn đứt giữa lần nạp như 12-06.
+- **Tắt sau demo:** `.\scripts\neptune-session.ps1 -Action stop -Profile fingraph-mcp`.
+
+**3. Streaming:** kiểm 27-12 vẫn bật từ 26-12 11:35Z, đủ 5 thành phần. Lag: `fingraph-rt-clickhouse` 3, `fingraph-src-stream-iceberg` 33.
+Nhịp producer lúc 11:20 giờ VN khoảng 30 giao dịch/phút.
+
+**4. Giao diện gốc của ClickHouse** (`/play`, `/dashboard`). Container không publish cổng ra máy chủ, nên forward thẳng tới IP container
+trong mạng Docker (27-12: `172.18.0.4`, đổi khi container khởi động lại):
+
+```powershell
+# IP: sudo docker inspect -f "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}" fingraph-clickhouse-1  (qua SSM)
+aws ssm start-session --profile fingraph-mcp --target $K --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters '{\"host\":[\"172.18.0.4\"],\"portNumber\":[\"8123\"],\"localPortNumber\":[\"8123\"]}'
+# mo http://localhost:8123/play, user grafana, mat khau: sudo cat /data/realtime-secrets/clickhouse_grafana_password
+```
+
+Kiểm: `SELECT count() FROM rt.card_events` = 228.982; `INSERT` bị từ chối `READONLY` qua cả GET và POST.
+
 ### Luồng streaming Kafka → Iceberg staging → DynamoDB (12-26), ĐÃ merge + apply, máy Kafka ĐÃ thay
 
 | Việc | Repo / PR | Trạng thái |
@@ -3414,6 +3463,8 @@ thì thêm vào `data.aws_iam_policy_document.lakehouse_bucket`, không tạo po
 | `Provider produced inconsistent result after apply` cho `aws_bcmdataexports_export`, plan sau đòi thay | AWS tự thêm `BILLING_VIEW_ARN` vào `table_configurations` | Khai `BILLING_VIEW_ARN = arn:aws:billing::<account>:billingview/primary`, `terraform untaint aws_bcmdataexports_export.cur` (export vẫn HEALTHY, không cần tạo lại) |
 
 ### Một lần MFA cho cả ba role: `docs/iam/assume-all.ps1` (11-18)
+
+*(Lỗi thời: từ 12-27 xem mục "Một mã MFA cho cả 4 profile, nạp lại Neptune, mở giao diện ClickHouse (12-27)".)*
 
 `sts get-session-token` kèm mã MFA tạo một phiên 12 giờ ở profile `fingraph-mfa`. Từ phiên đó, script assume ba role
 không cần nhập mã nữa: TerraformAdmin vào `fingraph-mcp` và biến môi trường của terminal, data engineer vào `fg-de-mcp`,
