@@ -13,6 +13,8 @@ bên cạnh.
 - Grafana và Redpanda Console mở **qua app** (`/grafana/`, `/kafka-console/`), không cần SSM port forward hay mật khẩu Grafana.
 - SQL editor chạy được cả **ClickHouse** (realtime), không chỉ Athena.
 - Streaming có đường thứ ba: Kafka → Iceberg staging → DynamoDB (26-12).
+- **Đi hết luồng theo từng nguồn** (12 nguồn, từ gốc tới trang app, kèm demo kéo thả file OneDrive): kịch bản riêng
+  [KICH-BAN-DEMO-NGUON.md](KICH-BAN-DEMO-NGUON.md), chèn sau phần 2 nếu có thêm khoảng 20 phút.
 
 | Phần | Phút | Nội dung |
 |---|---|---|
@@ -199,6 +201,9 @@ Nói: "Data engineer không cần vào DynamoDB hay sửa code để xử lý s�
 Trang job chia tab là của ETL #79. Chưa merge thì cùng nội dung nằm trên một trang dài.
 
 ### 2.4 Lịch chạy (nói)
+
+*(Muốn đi sâu từng nguồn thì chuyển sang [KICH-BAN-DEMO-NGUON.md](KICH-BAN-DEMO-NGUON.md) sau mục này. Nhớ kéo file CSV vào OneDrive từ đầu buổi, mục 0.2 của bản đó.)*
+
 
 - Lambda `schedule-sync` đọc trường `schedule` của từng entry và tạo lịch trong nhóm EventBridge Scheduler `fingraph-dev-jobs`.
   Hiện **0 lịch đang bật** (kiểm 27-12): dữ liệu demo đủ, tắt để không tốn tiền Glue. Bật lại = sửa YAML, CI đồng bộ.

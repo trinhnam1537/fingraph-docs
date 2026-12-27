@@ -55,6 +55,7 @@ Workspace không đòi mã MFA giữa lúc chiếu.
 ## 1. Luồng dữ liệu (4 phút)
 
 Ví dụ xuyên suốt: **Santander**, bộ dữ liệu ngân hàng thật 13,6 triệu dòng, đưa vào hệ thống ngày 10-12.
+Đi hết luồng của cả 12 nguồn (core banking, Berka, thẻ, AML, OpenSanctions, OneDrive kéo thả...): [KICH-BAN-DEMO-NGUON.md](KICH-BAN-DEMO-NGUON.md).
 
 | # | Làm | Kỳ vọng | Nói |
 |---|---|---|---|
