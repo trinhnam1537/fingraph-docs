@@ -1282,6 +1282,28 @@ Kiểm 12-26 03:56Z: `mv_consumer_lag` Scheduled, lần đầu ghi 3 partition `
 
 **MCP.** Xem mục 8 (12-26: chuyển sang AWS MCP Server).
 
+### Tắt tạm luồng streaming thẻ (12-27, 16:10Z), ĐÃ chạy
+
+Tắt theo yêu cầu, hôm sau chạy tiếp. Lệnh chạy qua SSM trên máy Kafka `i-0f1064eac4a064a7e` (`fingraph-dev-kafka`, profile fingraph-mcp):
+
+```
+sudo /opt/fingraph/bin/streaming.sh stop
+```
+
+Kết quả:
+- cờ `TAT`;
+- `fingraph-cards-stream.service`, `fingraph-kafka-sink.timer`, `fingraph-stream-iceberg.service`, `fingraph-stream-dynamo.timer` đều `disabled / inactive`;
+- ClickHouse ingest MV về 0;
+- lag `fingraph-rt-clickhouse` 0, `fingraph-src-stream-iceberg` 0.
+
+`fingraph-kafka-sink.service` và `fingraph-stream-dynamo.service` hiện `failed`. Lý do: lệnh stop cắt hai lần chạy vừa khởi động lúc 16:09:57 (TERM 16:10:02). Hai lần chạy đó chưa ghi gì:
+- mốc kafka-sink vẫn là SUCCESS 16:04:29 (`{'0': '373921', '1': '380233', '2': '361953'}`);
+- lần sau đọc tiếp từ mốc này.
+
+Máy Kafka (Redpanda, ClickHouse, Grafana, Postgres) vẫn chạy.
+
+**Bật lại:** `sudo /opt/fingraph/bin/streaming.sh start` qua SSM trên cùng máy. Bật trong vòng 7 ngày (retention topic), tức trước 01-03-2027. Kiểm bằng `streaming.sh status`.
+
 ### Job Glue bảo trì Iceberg cho bảng streaming `stg_stream` (12-27), ĐÃ merge + apply + chạy thử
 
 **Vì sao.** Bảng `stg_stream.card_events` do `fingraph-stream-iceberg` commit mỗi phút: khoảng 1.440 file 23 KB và chừng ấy snapshot mỗi ngày. Athena và job DynamoDB đọc chậm dần, metadata phình to. Lệnh tay `scripts/iceberg_maintenance.py` cần máy có credential DE, nên giao việc này cho một job Glue chạy theo lịch.
