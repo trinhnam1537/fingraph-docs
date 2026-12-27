@@ -1282,6 +1282,81 @@ Kiểm 12-26 03:56Z: `mv_consumer_lag` Scheduled, lần đầu ghi 3 partition `
 
 **MCP.** Xem mục 8 (12-26: chuyển sang AWS MCP Server).
 
+### Job Glue bảo trì Iceberg cho bảng streaming `stg_stream` (12-27), ĐÃ merge + apply + chạy thử
+
+**Vì sao.** Bảng `stg_stream.card_events` do `fingraph-stream-iceberg` commit mỗi phút: khoảng 1.440 file 23 KB và chừng ấy snapshot mỗi ngày. Athena và job DynamoDB đọc chậm dần, metadata phình to. Lệnh tay `scripts/iceberg_maintenance.py` cần máy có credential DE, nên giao việc này cho một job Glue chạy theo lịch.
+
+**Đã dựng** (repo hạ tầng #67, #68, #69; repo ETL #82):
+- **Job `fingraph-dev-stream-iceberg-maint`:**
+  - G.1X × 2, timeout 60 phút, chạy một lần mỗi lúc;
+  - dùng lại `silver/main.py --MODE maintain` với `--DATABASES stg_stream`;
+  - giữ snapshot 1 ngày (ít nhất 60 snapshot); xoá file mồ côi cũ hơn 2 ngày; gộp về khoảng 64 MB, chỉ gộp khi có từ 5 file trở lên.
+- **Lịch:** trigger `cron(0 19 * * ? *)`, tức 02:00 giờ VN; tắt hoặc bật bằng biến `stream_maintenance_enabled` trong `terraform.tfvars`.
+- **`--CONCURRENT_WRITES true`** (ETL #82, `transforms/ops/iceberg_maintenance.py`). Luồng sink vẫn ghi trong lúc gộp, nên số dòng trước và sau khác nhau là bình thường. Chế độ này không so tổng số dòng nữa. Thay vào đó, với mỗi snapshot `replace` do job tạo ra, nó so số dòng với snapshot cha (`VERSION AS OF`); lệch là báo lỗi bước.
+- **Lake Formation:** role silver có ALL trên database và bảng `stg_stream` (`governance/lakeformation.tf`: `stream_maint_db`, `stream_maint_tables`).
+- **Connection pool S3FileIO = 4000** (`spark.sql.catalog.glue_catalog.http-client.apache.max-connections`).
+  - Hai lần chạy đầu, với mặc định rồi 500, `rewrite_data_files` lỗi hết khoảng 1.260 file: `ConnectionPoolTimeoutException: Timeout waiting for connection from pool`.
+  - Nguyên nhân: Iceberg mở mọi file của một task cùng lúc (`BaseReader.loadAllTasks`), mỗi file giữ một kết nối.
+  - Bước expire / orphan vẫn chạy được, và job vẫn báo SUCCEEDED. Phải đọc dòng `[maint]` trong log output mới thấy `failed_data_files_count`.
+
+**Apply có chọn lọc:**
+```bash
+cd terraform/envs/dev
+eval "$(aws configure export-credentials --profile fingraph-mcp --format env)"; export AWS_REGION=ap-southeast-1
+terraform plan -out=/tmp/maint.plan \
+  -target='module.silver.aws_glue_job.stream_maintenance[0]' -target='module.silver.aws_glue_trigger.stream_maintenance[0]' \
+  -target='module.governance.aws_lakeformation_permissions.stream_maint_db[0]' \
+  -target='module.governance.aws_lakeformation_permissions.stream_maint_tables[0]'
+terraform apply /tmp/maint.plan
+```
+
+**Chạy tay và kiểm kết quả:**
+```bash
+export AWS_REGION=ap-southeast-1
+R=$(aws glue start-job-run --profile fg-de-mcp --job-name fingraph-dev-stream-iceberg-maint --query JobRunId --output text)
+# chờ SUCCEEDED (khoảng 6–8 phút), rồi đọc dòng tổng kết
+MSYS_NO_PATHCONV=1 aws logs filter-log-events --profile fg-de-mcp --log-group-name /aws-glue/jobs/output \
+  --log-stream-name-prefix $R --filter-pattern '?rewrite_data_files ?TONG' --query "events[].message" --output text
+```
+
+**Kết quả lần chạy `jr_a240c677…` (389 giây):**
+- data file 1.275 → **5**; dung lượng 29,2 → **11,3 MB**;
+- `rewritten_data_files_count` 1.276, `failed_data_files_count` 0, `failed_steps` 0;
+- số dòng 201.065 → 201.419 (sink ghi thêm trong lúc chạy).
+
+**Chi phí:** khoảng 2 DPU × 7 phút mỗi ngày ≈ 0,1 USD/ngày.
+
+**Tắt:** đặt `stream_maintenance_enabled = false`, rồi apply lại các target trên. Terraform gỡ job, trigger và quyền LF.
+
+### Xác thực lại (step-up) chỉ nhập mã MFA (12-27), ĐÃ merge + apply + deploy
+
+**Vì sao.** Thao tác nhạy cảm trên app (dừng job, sửa checkpoint, mở Console) cần xác thực lại sau 60 phút. Trước đây popup mở lại toàn bộ màn đăng nhập Cognito. Bạn muốn popup chỉ hỏi mã MFA của tài khoản đang dùng.
+
+**Cách làm:**
+- **Repo hạ tầng #66** (`modules/portal/public.tf`): app client Cognito thêm scope `aws.cognito.signin.user.admin`, ở cả `allowed_oauth_scopes` lẫn `client_kwargs` trong TOML auth ở SSM. Có scope này thì access token của người dùng gọi được `VerifySoftwareToken`.
+- **Repo ETL #81** (`apps/web/login.py`):
+  - token được giữ trong RAM của server (một worker uvicorn); cookie chỉ chứa id ngẫu nhiên;
+  - `POST /api/auth/stepup` nhận mã 6 số và gọi `VerifySoftwareToken`;
+  - sai 5 lần trong 5 phút thì trả 429; một mã đã dùng bị chặn trong 120 giây;
+  - mỗi lần xác thực lại được ghi audit `stepup`;
+  - nếu không kiểm được (server khởi động lại nên mất token, token hết hạn, hoặc tài khoản chưa có TOTP), popup chuyển sang đăng nhập Cognito đầy đủ như cũ.
+- **Cũng trong ETL #81:**
+  - trang Giám sát hiện job streaming, mỗi lần chạy có link Step Functions / Glue;
+  - trang Chi phí có ô chi phí cho từng job streaming (ước tính theo thời gian chạy, nút "Đo lại ngay");
+  - Athena trả lời rõ khi truy vấn cột metadata Iceberg (`committed_at`... phải đọc từ bảng `"card_events$snapshots"`).
+
+**Apply có chọn lọc:**
+```bash
+terraform plan -out=/tmp/stepup.plan -target='module.portal.aws_cognito_user_pool_client.portal[0]' -target='module.portal.aws_ssm_parameter.auth[0]'
+terraform apply /tmp/stepup.plan
+```
+
+Plan có thể kéo theo Lambda `recsys_api`, do hash zip lệch khi build trên Windows. Trước khi apply, kiểm sha256 của `reco_api.py` đang chạy có bằng bản local không (12-27: bằng nhau, Lambda vẫn Active).
+
+**Deploy app:** merge ETL thì CI đẩy image lên ECR, rồi timer portal-deploy trên EC2 (2 phút một lần) kéo image mới. Kiểm: `/fingraph/dev/etl/release` = commit merge, container chạy đúng tag đó.
+
+**Quay lại như cũ:** revert ETL #81 là đủ, vì scope thừa không gây hại. Muốn gỡ cả scope thì revert hạ tầng #66 rồi apply 2 target trên. Người dùng phải đăng nhập lại để nhận token mới.
+
 ### Data engineer đủ quyền: Step Functions, Glue, Athena, S3, admin Lake Formation (12-27), ĐÃ merge + apply
 
 **Vì sao.** Console mở từ app báo thiếu quyền ở 3 chỗ:
