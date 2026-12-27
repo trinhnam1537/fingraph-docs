@@ -1282,6 +1282,58 @@ Kiểm 12-26 03:56Z: `mv_consumer_lag` Scheduled, lần đầu ghi 3 partition `
 
 **MCP.** Xem mục 8 (12-26: chuyển sang AWS MCP Server).
 
+### Data engineer đủ quyền: Step Functions, Glue, Athena, S3, admin Lake Formation (12-27), ĐÃ merge + apply
+
+**Vì sao.** Console mở từ app báo thiếu quyền ở 3 chỗ:
+- Step Functions: `states:DescribeStateMachineForExecution` (role chỉ có 6 action);
+- S3: không thấy danh sách bucket;
+- Lake Formation: `ListLFTags`.
+
+Bạn yêu cầu cho data engineer đủ quyền trên các dịch vụ phục vụ dữ liệu, kể cả Lake Formation.
+
+**Quyền gồm 2 lớp.** Quyền thật = IAM role (repo hạ tầng) ∩ session policy của app; sau đó Lake Formation lọc thêm theo bảng / cột.
+
+**1. IAM role `fingraph-dev-data-engineer`** (repo hạ tầng #64, #65; `modules/governance/iam.tf`):
+- `states:*` trên state machine / execution / express / mapRun `fingraph-dev-*`;
+- `glue:*`. Tạo hoặc sửa định nghĩa job vẫn cần `iam:PassRole` (không cấp), nên job vẫn do Terraform / CI quản lý;
+- `athena:*` trên workgroup của DE và workgroup engine;
+- S3:
+  - `Get*` / `List*` trên bucket lakehouse và bucket kết quả Athena;
+  - ghi được bucket kết quả;
+  - các quyền cấp account mà trang S3 của Console gọi;
+  - **Deny `s3:*` trên bucket `fingraph-tfstate-*`** (state chứa mật khẩu; managed policy LF cho `ListBucket` trên `*`, nên phải chặn tường minh);
+- Lake Formation:
+  - DE chuyển từ `read_only_admins` sang **`admins`** (`envs/dev/main.tf`);
+  - gắn managed policy `AWSLakeFormationDataAdmin` (`lakeformation:*` + quyền đọc IAM / Glue cho Console);
+  - policy này **Deny `PutDataLakeSettings`**, nên DE không tự đổi được danh sách admin.
+
+**2. Session policy Console của app** (repo ETL PR #80, `apps/web/workspace.py` `console_policy`): `Allow *`, tức Console có đúng quyền của role, không cắt thêm. Các phiên khác của app (xem, thao tác, checkpoint...) vẫn hẹp như cũ.
+
+**Apply có chọn lọc, làm 2 bước.** Module governance phụ thuộc module catalog. Nếu plan chung một lần, mọi data source của governance bị hoãn và plan hiện cả 4 role persona bị "update".
+
+```bash
+cd terraform/envs/dev
+eval "$(aws configure export-credentials --profile fingraph-mcp --format env)"; export AWS_REGION=ap-southeast-1
+terraform plan -out=/tmp/lf.plan -target='module.catalog.aws_lakeformation_data_lake_settings.this[0]' && terraform apply /tmp/lf.plan
+terraform plan -out=/tmp/iam.plan -target='module.governance.aws_iam_role_policy.persona["data_engineer"]' \
+  -target=module.governance.aws_iam_role_policy_attachment.de_lf_admin && terraform apply /tmp/iam.plan
+```
+
+Lưu ý: ngay sau khi merge, workflow "Terraform Plan" trên main giữ state lock khoảng 1–2 phút (lỗi `PreconditionFailed 412`). Chờ nó chạy xong rồi apply lại.
+
+**Kiểm (profile `fg-de-mcp`):**
+- `describe-state-machine-for-execution` trả `fingraph-dev-job-runner`;
+- `s3api list-buckets` trả 3 bucket;
+- `s3 ls` bucket kết quả Athena OK;
+- `get-public-access-block` OK;
+- `lakeformation list-lf-tags` / `list-permissions` OK;
+- `glue get-jobs` trả 10 job;
+- `s3 ls` bucket tfstate bị `AccessDenied`;
+- `simulate-principal-policy`: `PutDataLakeSettings` = explicitDeny, `GrantPermissions` = allowed;
+- `get-data-lake-settings`: admins = data-engineer, TerraformAdmin, github-actions; read-only = rỗng.
+
+**Quay lại như cũ:** revert #64 và #65, rồi apply lại 2 bước trên. Nhớ gỡ `de_lf_admin` trước, vì nếu không, role vẫn giữ managed policy.
+
 ### Một mã MFA cho cả 4 profile, nạp lại Neptune, mở giao diện ClickHouse (12-27), ĐÃ merge + apply
 
 **1. `assume-all.ps1` chỉ hỏi một mã MFA** (repo hạ tầng #62, #63; thay cách "mỗi role một mã" từ 12-12).
