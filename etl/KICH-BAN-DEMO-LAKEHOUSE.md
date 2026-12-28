@@ -63,7 +63,18 @@ persona tự lấy phiên mới mỗi giờ, không hỏi lại mã.
 Ba cửa sổ app không được chung cookie (cửa sổ ẩn danh cùng trình duyệt dùng chung phiên): Chrome thường, Chrome ẩn danh, Edge.
 Portal Streamlit `localhost:8503` **đã bỏ** từ 23-12: vai trò đi theo tài khoản, không còn nút đổi.
 
-Dashboard cần ít nhất 30 phút số liệu sau khi bật streaming.
+Dashboard cần ít nhất 30 phút số liệu sau khi bật streaming. Mốc tính từ lúc `streaming.sh start`:
+
+| Chỗ xem | Có số liệu mới sau | Đẹp để chiếu sau |
+|---|---|---|
+| Redpanda Console, Grafana panel "Tin cuối từ Kafka" | vài giây | ngay |
+| `stg_stream.card_events` (version Iceberg), DynamoDB | 1–2 phút (lô 60 giây) | 5 phút (đủ 4–5 version để so) |
+| landing `cards/authorizations` (kafka-sink) | 5 phút | 10 phút |
+| Grafana "Gian lận thẻ — realtime", khung 3 giờ | vài giây | 30 phút. Trước đó chọn khung "Last 30 minutes", không thì biểu đồ có khoảng trống lúc streaming tắt |
+| Panel 2 giờ (`VELOCITY_2H`, Thẻ nguy cơ cao) | vài phút | 1–2 giờ |
+| Grafana "Lake — micro-batch" | 15 phút (ClickHouse đọc lại Iceberg mỗi 15 phút) | 15 phút |
+
+Câu SQL xem version Iceberg của luồng streaming: [KICH-BAN-DEMO-NGUON.md](KICH-BAN-DEMO-NGUON.md) mục 4, V1–V8.
 
 **Tab 4b, giao diện ClickHouse.** ClickHouse không mở cổng ra máy chủ, chỉ nghe trong mạng Docker. Port forward thẳng tới container
 (IP đổi khi container khởi động lại, tra bằng `sudo docker inspect -f "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}" fingraph-clickhouse-1`
