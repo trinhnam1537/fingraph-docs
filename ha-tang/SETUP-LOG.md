@@ -1282,6 +1282,20 @@ Kiểm 12-26 03:56Z: `mv_consumer_lag` Scheduled, lần đầu ghi 3 partition `
 
 **MCP.** Xem mục 8 (12-26: chuyển sang AWS MCP Server).
 
+### Bật lại luồng streaming thẻ, kiểm Neptune (12-28, 14:51Z), ĐÃ chạy
+
+- `sudo /opt/fingraph/bin/streaming.sh start` qua SSM trên `i-0f1064eac4a064a7e`. Kết quả:
+  - cờ `BAT tu 2026-12-28T14:51:26Z`;
+  - 4 unit `enabled / active`;
+  - ClickHouse ingest MV 1;
+  - lag 0.
+- Neptune `fingraph-dev-graph` không bị dừng từ 12-27 (vẫn `available`):
+  - engine `healthy`, khởi động 12-27 03:35Z;
+  - `MATCH (n) RETURN count(n)` qua `fingraph-dev-neptune-ops` ra 972.039 đỉnh;
+  - `neptune-session.ps1 summary` báo "Statistics are disabled". Đây là cấu hình sẵn của cụm, không phải lỗi; đếm bằng action `query`.
+
+**Tắt khi xong:** `streaming.sh stop` và `neptune-session.ps1 stop -Profile fingraph-mcp`.
+
 ### Tắt tạm luồng streaming thẻ (12-27, 16:10Z), ĐÃ chạy
 
 Tắt theo yêu cầu, hôm sau chạy tiếp. Lệnh chạy qua SSM trên máy Kafka `i-0f1064eac4a064a7e` (`fingraph-dev-kafka`, profile fingraph-mcp):
