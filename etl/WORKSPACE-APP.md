@@ -131,3 +131,21 @@ Code: `apps/web/monitor.py` gồm các hàm thuần (test ở `tests/web/test_mo
 | M5 | Lần chạy → Log | `/jobs/<id>?run=<run_id>` mở sẵn log của lần chạy đó |
 | M6 | Kéo trang xuống ở mọi tab | Hàng tab không đè lên bảng; menu ⋯ đóng khi cuộn |
 
+
+## 8. Trợ lý AI cho data-platform (`/tro-ly`, 12-29)
+
+Trước đây trang Trợ lý AI chỉ có tool nghiệp vụ (đồ thị tri thức, bảng gold, gợi ý sản phẩm) chạy dưới persona `analyst`. Người thuộc nhóm data-platform hỏi "job nào lỗi" thì trợ lý không có dữ liệu để trả lời. Từ PR ETL #86, cả hai nhóm dùng chung một trợ lý, nhưng bộ tool khác nhau theo chế độ đăng nhập:
+
+| Chế độ | Tool | Quyền đọc |
+|---|---|---|
+| Nhân viên (`staff`) | Như cũ: `describe`, `find_entity`, `customer_360`, `recommend`, `why_not`, `metric`, `query`... | persona `analyst` (Lake Formation che cột PII) |
+| Data-platform | Tool nghiệp vụ ở trên, cộng 11 tool vận hành: `platform_overview`, `list_jobs`, `job_detail` (gồm cả flow), `run_logs`, `failed_runs`, `freshness`, `checkpoint`, `streaming_status`, `lineage`, `lake_sql`, `clickhouse_sql` | Tool vận hành dùng quyền đọc của app, tức cùng dữ liệu với trang Workspace và Giám sát. `lake_sql` dùng persona data engineer chỉ đọc. `clickhouse_sql` đi qua Grafana, user `readonly_rt` (tối đa 30 giây, 256 MB). |
+
+Nguyên tắc:
+- **Trợ lý chỉ đọc.** Không có tool nào ghi. Muốn chạy, dừng, tạm dừng lịch hay sửa checkpoint / config, trợ lý chỉ ra tab cần bấm trên trang Job hoặc Streaming; người dùng tự bấm và app hỏi lại MFA.
+- **Mỗi kết quả tool có `cite_id`.** Câu trả lời trích nguồn dạng `[ops:<id>]` và phải qua bước kiểm grounding như các trích dẫn `[uid:…]`.
+- Mọi câu SQL trợ lý chạy đều ghi audit `assistant_sql` (xem ở Giám sát › Nhật ký). Bảng gợi ý chỉ đọc được qua `recommend` / `why_not`, nên khách nhóm đối chứng vẫn được ẩn.
+- Giờ trong kết quả tool là UTC. Trợ lý được dặn ghi rõ "UTC" trong câu trả lời.
+- Hạn mức 30 câu/ngày dùng chung với chế độ nhân viên.
+
+Câu mẫu để demo: "Hôm nay hệ thống có ổn không? Job nào lỗi, vì sao?", "Luồng streaming thẻ có đang trễ không? Lag bao nhiêu?", "Checkpoint của src.corebank_trans đang ở mốc nào?", "Bảng silver nào đang quá hạn độ tươi, ảnh hưởng tới đâu?".
