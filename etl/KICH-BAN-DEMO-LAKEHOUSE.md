@@ -24,7 +24,7 @@ bên cạnh.
 | 3 | 5 | Lưu trữ và truy vấn: Iceberg, snapshot, time travel; SQL trên ClickHouse |
 | 4 | 5 | Phân quyền và PII: cùng câu lệnh, ba tài khoản, ba kết quả |
 | 5 | 3 | Bảo mật theo từng lớp |
-| 6 | 8 | Streaming ba đường, Redpanda Console, Grafana, job streaming trên Workspace |
+| 6 | 11 | Streaming ba đường, Redpanda Console, Grafana, job streaming trên Workspace, version Iceberg |
 | 7 | 4 | Vận hành, cảnh báo email, backup và backfill |
 
 ---
@@ -63,18 +63,7 @@ persona tự lấy phiên mới mỗi giờ, không hỏi lại mã.
 Ba cửa sổ app không được chung cookie (cửa sổ ẩn danh cùng trình duyệt dùng chung phiên): Chrome thường, Chrome ẩn danh, Edge.
 Portal Streamlit `localhost:8503` **đã bỏ** từ 23-12: vai trò đi theo tài khoản, không còn nút đổi.
 
-Dashboard cần ít nhất 30 phút số liệu sau khi bật streaming. Mốc tính từ lúc `streaming.sh start`:
-
-| Chỗ xem | Có số liệu mới sau | Đẹp để chiếu sau |
-|---|---|---|
-| Redpanda Console, Grafana panel "Tin cuối từ Kafka" | vài giây | ngay |
-| `stg_stream.card_events` (version Iceberg), DynamoDB | 1–2 phút (lô 60 giây) | 5 phút (đủ 4–5 version để so) |
-| landing `cards/authorizations` (kafka-sink) | 5 phút | 10 phút |
-| Grafana "Gian lận thẻ — realtime", khung 3 giờ | vài giây | 30 phút. Trước đó chọn khung "Last 30 minutes", không thì biểu đồ có khoảng trống lúc streaming tắt |
-| Panel 2 giờ (`VELOCITY_2H`, Thẻ nguy cơ cao) | vài phút | 1–2 giờ |
-| Grafana "Lake — micro-batch" | 15 phút (ClickHouse đọc lại Iceberg mỗi 15 phút) | 15 phút |
-
-Câu SQL xem version Iceberg của luồng streaming: [KICH-BAN-DEMO-NGUON.md](KICH-BAN-DEMO-NGUON.md) mục 4, V1–V8.
+Dashboard cần ít nhất 30 phút số liệu sau khi bật streaming: xem bảng thời gian chờ và các lưu ý Grafana ở **mục 6.0**.
 
 **Tab 4b, giao diện ClickHouse.** ClickHouse không mở cổng ra máy chủ, chỉ nghe trong mạng Docker. Port forward thẳng tới container
 (IP đổi khi container khởi động lại, tra bằng `sudo docker inspect -f "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}" fingraph-clickhouse-1`
@@ -340,7 +329,36 @@ P7 chỉ có giá trị khi phiên TerraformAdmin còn hạn. Hết hạn thì s
 
 ---
 
-## 6. Streaming: một topic, ba đường (8 phút)
+## 6. Streaming: một topic, ba đường (11 phút)
+
+### 6.0 Trước khi chiếu: chờ bao lâu, Grafana cần chú ý gì
+
+**Chờ bao lâu** (tính từ lúc `streaming.sh start`; lần bật gần nhất 28-12 14:51Z = 21:51 giờ VN):
+
+| Chỗ xem | Có số liệu mới sau | Đẹp để chiếu sau |
+|---|---|---|
+| Redpanda Console, Grafana panel "Tin cuối từ Kafka" | vài giây | ngay |
+| `stg_stream.card_events` (version Iceberg), DynamoDB | 1–2 phút (lô 60 giây) | 5 phút (đủ 4–5 version để so) |
+| landing `cards/authorizations` (kafka-sink) | 5 phút | 10 phút |
+| Grafana "Gian lận thẻ — realtime", khung 3 giờ | vài giây | 30 phút. Trước đó chọn khung "Last 30 minutes", không thì biểu đồ có khoảng trống lúc streaming tắt |
+| Panel 2 giờ (`VELOCITY_2H`, Thẻ nguy cơ cao) | vài phút | 1–2 giờ |
+| Grafana "Lake — micro-batch" | 15 phút (ClickHouse đọc lại Iceberg mỗi 15 phút) | 15 phút |
+
+**Grafana cần chú ý** (đo lúc 15:54Z ngày 28-12, khoảng 1 giờ sau khi bật lại):
+
+1. **Giờ trên Grafana là giờ VN, giờ trong SQL là UTC.** Dashboard để `timezone: browser`, nên trục thời gian và cột thời gian hiện theo máy chiếu (UTC+7). ClickHouse (`now()`), Athena và log Glue đều dùng UTC. Lúc so một giao dịch giữa Grafana và SQL editor thì cộng/trừ 7 giờ.
+2. **Khoảng trống lúc streaming tắt.** Biểu đồ theo phút hoặc theo giờ để trống đoạn 27-12 16:10Z → 28-12 14:51Z, vì ClickHouse giữ 14 ngày nhưng giờ đó không có tin nào. Khung mặc định 3 giờ chỉ hết khoảng trống từ 17:51Z (00:51 giờ VN). Chiếu trước giờ đó thì chọn **Last 1 hour**. Nếu bị hỏi thì nói: "đây là lúc tôi tắt luồng để tiết kiệm; mở lại thì đọc tiếp từ offset, không mất tin".
+3. **Ô đỏ không phải sự cố.**
+   - **Cảnh báo 1 giờ:** cam từ 1, đỏ từ 50. Đo được 128 (`AMOUNT_SPIKE` 123, `VELOCITY_2H` 5), nên ô đỏ. Ngưỡng màu đặt cho vận hành, không phải cho mô phỏng.
+   - **Dashboard Lake:** "Silver ghi lần cuối" đỏ (03-12, quá 1 ngày), "Chưa vào silver" đỏ (396.997 tin, ngưỡng 100.000). Bước landing → silver của thẻ tắt có chủ đích (mục 6.5). Nói luôn câu đó, đừng để khán giả tưởng hỏng.
+4. **"Thẻ nguy cơ cao (2 giờ)" có thể ra 0.** Ô này chỉ đếm `high` / `critical`, tức thẻ dính từ 2 rule khác nhau trở lên. Lúc đo có 132 thẻ, đều `medium` (1 rule), nên ô xanh 0, còn bảng bên dưới vẫn có dòng. Muốn có thẻ `high` thì cần 1–2 giờ dữ liệu.
+5. **Rule `NIGHT_HIGH_RISK` không bắn vào buổi tối VN.** Rule chỉ chạy 0–5 giờ **UTC**, tức 7–12 giờ sáng VN. Demo buổi chiều hay tối thì "Cảnh báo theo rule" chỉ có `AMOUNT_SPIKE` và `VELOCITY_2H`. Nói trước, đừng để bị hỏi "rule thứ ba đâu".
+6. **"Baseline Gold … đến ngày 2027-02-18".** Ngày đó nằm trong tương lai: lịch sử thẻ mô phỏng (silver tới 2027-02-23) được simulator tua nhanh, còn luồng live chạy theo giờ thật. Nói: "baseline học từ lịch sử mô phỏng; rule chỉ dùng p50 / p90 từng thẻ, không phụ thuộc ngày".
+7. **"Tin cuối từ Kafka":** xanh dưới 30 giây, cam từ 30, đỏ từ 120. Đo được 2 giây, `dong_ho_lech` 0 (đồng hồ simulator khớp máy). Ô này đỏ là luồng có chuyện thật: xem `streaming.sh status`.
+8. **"Lô landing cuối" trên dashboard Lake có thể tới 15–20 phút.** Ô đọc view `lake.v_lake_health`, mà view này chỉ làm mới 15 phút một lần (`lake_refreshed_at`). kafka-sink vẫn ghi đều 5 phút một lô. Đo lúc 15:54Z: lô cuối 15:44, refresh 15:50, ô báo 595 giây. Ô chuyển cam từ 900 giây; nếu cam thì xem "Lake refresh" trước khi kết luận.
+9. **Consumer lag chỉ có 2 group:** `fingraph-rt-clickhouse` (lag 6) và `fingraph-src-stream-iceberg` (lag 42, về gần 0 mỗi phút). kafka-sink **không** commit offset vào Redpanda (`assign()` + mốc ở DynamoDB, xem T1 bên kịch bản nguồn), nên không có group cho nó trên Grafana hay Console. "Lần đo lag cuối" đỏ từ 180 giây.
+10. **Explore dùng user chỉ đọc, giới hạn 30 giây và 256 MB.** Bảng `rt.card_events` có hơn 200 nghìn dòng, và nhiều panel dùng `FINAL` (khử trùng lúc đọc). Gõ câu tay trong Explore thì luôn lọc thời gian (`WHERE event_ts > now() - INTERVAL 1 HOUR`) và có `LIMIT`. Bỏ lọc dễ bị cắt ở 30 giây ngay trên màn chiếu.
+11. **Refresh 5 giây làm bảng nhảy.** Lúc chỉ vào một dòng của "Live feed cảnh báo" thì bấm tạm dừng refresh (góc phải trên, chọn **Off**), nói xong bật lại.
 
 ### 6.1 Bức tranh (nói)
 
@@ -348,7 +366,7 @@ P7 chỉ có giá trị khi phiên TerraformAdmin còn hạn. Hết hạn thì s
 simulators.cards.stream ─SASL─► Redpanda topic card.authorizations (3 partition)
    (≈270 giao dịch/phút)              │
          ┌────────────────────────────┴──────────────────────────────┐
-         ▼ group fingraph-rt-clickhouse                              ▼ group fingraph-src-cards
+         ▼ group fingraph-rt-clickhouse                              ▼ kafka-sink (mốc ở DynamoDB)
   LUỒNG NÓNG (giây)                                          LUỒNG LAKE (phút)
   ClickHouse Kafka engine → rt.card_events                   kafka-sink mỗi 5 phút → landing/ + manifest
   → 3 rule (MV) → rt.card_alerts                             → Lambda trigger → Glue slv → silver_cards (Iceberg)
@@ -372,7 +390,7 @@ chết giữa chừng không mất cũng không ghi đôi; ghi DynamoDB idempote
 | # | Làm | Kỳ vọng | Nói |
 |---|---|---|---|
 | S1 | Topics → `card.authorizations` → Messages | Tin mới liên tục ở 3 partition. Mở một tin: `cc_num` **đã che** (`416901******5131`), `card_token`, merchant, số tiền; có họ tên, địa chỉ chủ thẻ như bản tin thật | "Số thẻ đầy đủ không bao giờ xuống Kafka (PCI DSS): producer che từ đầu, `card_token` là khoá nối. Họ tên thì có trong tin, nên mới cần các lớp bảo vệ phía sau: ClickHouse không nhận cột đó, Lake Formation ẩn với phân tích. Key là `card_token`: giao dịch của một thẻ luôn vào cùng partition, giữ thứ tự" |
-| S2 | Consumer Groups | `fingraph-rt-clickhouse` lag ≈ 0; `fingraph-src-stream-iceberg` lag vài chục, về gần 0 mỗi phút; `fingraph-src-cards` lag tăng dần rồi về 0 mỗi 5 phút | "Ba nhịp khác nhau trên cùng dữ liệu: đọc ngay, gom lô 1 phút, gom lô 5 phút. Mỗi group giữ offset riêng" |
+| S2 | Consumer Groups | `fingraph-rt-clickhouse` lag ≈ 0; `fingraph-src-stream-iceberg` lag vài chục, về gần 0 mỗi phút. kafka-sink không có group (mốc ở DynamoDB, mục 6.0 ý 9) | "Ba nhịp khác nhau trên cùng dữ liệu: đọc ngay, gom lô 1 phút, gom lô 5 phút. Mỗi đường giữ offset riêng: hai đường trong Redpanda, kafka-sink trong DynamoDB" |
 | S3 | (nói) Console đăng nhập Kafka bằng user `fingraph-console` chỉ đọc | | "Kể cả công cụ xem cũng không ghi được" |
 
 ### 6.3 Grafana qua app, nguồn ClickHouse (tab 3)
@@ -469,6 +487,90 @@ Các nút ở đây cũng cần đăng nhập lại và ghi tên người bấm.
 
 **Dự phòng phần 6:** biểu đồ trống thì xem Workspace › Streaming (bảng tình trạng) hoặc chạy `streaming.sh status` qua SSM
 (`docs/STREAMING.md` mục 6.2). Link Grafana / Console qua app lỗi thì dùng port forward ở mục 0.
+
+
+### 6.7 Version của bảng Iceberg streaming `stg_stream.card_events` (3 phút)
+
+Cửa sổ NT, Dữ liệu › SQL (engine Athena).
+
+Mỗi lô 60 giây của `stream-iceberg` là một commit, tức một version (snapshot) của `stg_stream.card_events`. Job bảo trì ban đêm thêm một version `replace` (gộp file) và xoá version cũ hơn 1 ngày (giữ ít nhất 60). Các câu dưới chạy trong SQL editor của app (engine Athena), bộ lọc SQL coi là câu đọc. Số đo lúc 14:55–14:59Z ngày 28-12, khoảng 5 phút sau khi bật lại streaming.
+
+V1. Danh sách version, mới nhất trước:
+```sql
+SELECT committed_at, snapshot_id, parent_id, operation,
+       summary['added-records'] AS them, summary['total-records'] AS tong
+FROM "stg_stream"."card_events$snapshots"
+ORDER BY committed_at DESC LIMIT 10
+```
+
+V2. Chuỗi version đang hiệu lực (nhánh `main`):
+```sql
+SELECT made_current_at, snapshot_id, parent_id, is_current_ancestor
+FROM "stg_stream"."card_events$history"
+ORDER BY made_current_at DESC LIMIT 10
+```
+
+V3. Đếm version theo loại:
+```sql
+SELECT operation, count(*) AS so_version, min(committed_at) AS tu, max(committed_at) AS den
+FROM "stg_stream"."card_events$snapshots" GROUP BY operation
+```
+
+V4. Offset Kafka ghi kèm từng version (dùng để chạy tiếp sau khi máy chết):
+```sql
+SELECT committed_at, summary['added-records'] AS them,
+       summary['fingraph.kafka.offsets'] AS offset_kafka
+FROM "stg_stream"."card_events$snapshots"
+WHERE operation = 'append' ORDER BY committed_at DESC LIMIT 5
+```
+
+V5. Time travel: so số dòng bây giờ với 10 phút trước, và với một version cụ thể. Chép `snapshot_id` từ V1; Athena chỉ nhận số viết thẳng, không nhận câu con.
+```sql
+SELECT (SELECT count(*) FROM stg_stream.card_events) AS bay_gio,
+       (SELECT count(*) FROM stg_stream.card_events
+          FOR TIMESTAMP AS OF (current_timestamp - INTERVAL '10' MINUTE)) AS truoc_10_phut,
+       (SELECT count(*) FROM stg_stream.card_events
+          FOR VERSION AS OF <snapshot_id từ V1>) AS tai_version
+```
+
+V6. Dòng nào mới có từ một version (so khoá Kafka partition + offset):
+```sql
+SELECT count(*) AS dong_moi FROM (
+  SELECT kafka_partition, kafka_offset FROM stg_stream.card_events
+  EXCEPT
+  SELECT kafka_partition, kafka_offset FROM stg_stream.card_events FOR VERSION AS OF <snapshot_id từ V1>)
+```
+
+V7. File theo phân vùng ngày (thấy tác dụng của job gộp file):
+```sql
+SELECT partition, record_count, file_count, round(total_size / 1e6, 2) AS mb
+FROM "stg_stream"."card_events$partitions" ORDER BY 1 DESC
+```
+
+V8. Độ trễ từ Kafka tới Iceberg theo phút:
+```sql
+SELECT date_trunc('minute', kafka_ts) AS phut, count(*) AS giao_dich,
+       round(avg(to_unixtime(ingested_at) - to_unixtime(kafka_ts)), 1) AS tre_giay
+FROM stg_stream.card_events
+WHERE ingested_at >= current_timestamp - INTERVAL '30' MINUTE
+GROUP BY 1 ORDER BY 1 DESC
+```
+
+| # | Câu | Kỳ vọng (đo 28-12) | Nói |
+|---|---|---|---|
+| V1 | Danh sách version | Mỗi phút một dòng `append`, `them` 260–500. Giữa 16:10Z ngày 27-12 và 14:54Z ngày 28-12 có một dòng `replace` lúc 19:04Z (job bảo trì đêm, `them` 111.223) | "Mỗi lô là một version, có cha, có số dòng thêm. Dòng `replace` là job gộp file: dữ liệu không đổi, chỉ đổi file" |
+| V2 | Chuỗi version | Mọi dòng `is_current_ancestor = true` | "Bảng chỉ append, không có nhánh rẽ hay rollback. Nếu từng rollback thì version bị bỏ hiện `false`" |
+| V3 | Đếm theo loại | `append` 71, `replace` 1, version cũ nhất 27-12 14:52Z | "Chỉ giữ khoảng 1 ngày version. Giữ hết thì metadata phình theo từng phút" |
+| V4 | Offset Kafka | `{"0": 374694, "1": 381048, "2": 362746}`, tăng dần qua từng version | "Offset nằm ngay trong commit Iceberg. Máy chết thì job đọc tiếp từ offset của version cuối: không mất, không ghi đôi" |
+| V5 | Time travel | 290.127 bây giờ, 288.349 lúc 10 phút trước | "Hỏi bảng ở một thời điểm cũ mà không cần bản sao. Dùng để kiểm lại một báo cáo đã chạy hôm qua" |
+| V6 | Dòng mới | 1.193 dòng mới so với version `replace` đêm 27-12 | |
+| V7 | File theo ngày | 12-26: 1 file 177.126 dòng; 12-27: 1 file 111.223 dòng; 12-28: 5 file, tăng mỗi phút | "Ngày cũ đã gộp còn một file. Ngày đang ghi thì mỗi phút thêm một file nhỏ, đêm nay job gộp tiếp" |
+| V8 | Độ trễ | Khoảng 270 giao dịch/phút, trễ 20–60 giây | "Lô 60 giây, nên trễ trung bình nửa phút: đủ cho tra cứu, còn cảnh báo tức thời là việc của ClickHouse" |
+
+**Lưu ý:**
+- Version cũ hơn khoảng 1 ngày bị job bảo trì xoá. `FOR TIMESTAMP AS OF` về trước version cũ nhất (xem V3) sẽ báo lỗi, nên lấy mốc trong khoảng V3.
+- `snapshot_id` ở bảng trên đổi mỗi ngày; lúc demo chép lại từ V1.
+- Bảng không có cột phân vùng `ingested_day` để lọc: phân vùng ẩn `day(ingested_at)`, nên lọc theo `ingested_at` (V8). Lọc `ingested_day` thì Athena báo `COLUMN_NOT_FOUND`.
 
 ---
 
