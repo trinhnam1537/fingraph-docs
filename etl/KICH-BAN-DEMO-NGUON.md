@@ -180,6 +180,85 @@ gold card_fraud_eval → card_rule_eval_txn / _daily / _summary                 
 
 Cột metadata như `committed_at` phải đọc từ bảng `"card_events$snapshots"`. Đọc từ bảng dữ liệu thì app báo cột không tồn tại.
 
+**Xem các version của bảng Iceberg streaming (mới 28-12, 3 phút).** Mỗi lô 60 giây của `stream-iceberg` là một commit, tức một version (snapshot) của `stg_stream.card_events`. Job bảo trì ban đêm thêm một version `replace` (gộp file) và xoá version cũ hơn 1 ngày (giữ ít nhất 60). Các câu dưới chạy trong SQL editor của app (engine Athena), bộ lọc SQL coi là câu đọc. Số đo lúc 14:55–14:59Z ngày 28-12, khoảng 5 phút sau khi bật lại streaming.
+
+V1. Danh sách version, mới nhất trước:
+```sql
+SELECT committed_at, snapshot_id, parent_id, operation,
+       summary['added-records'] AS them, summary['total-records'] AS tong
+FROM "stg_stream"."card_events$snapshots"
+ORDER BY committed_at DESC LIMIT 10
+```
+
+V2. Chuỗi version đang hiệu lực (nhánh `main`):
+```sql
+SELECT made_current_at, snapshot_id, parent_id, is_current_ancestor
+FROM "stg_stream"."card_events$history"
+ORDER BY made_current_at DESC LIMIT 10
+```
+
+V3. Đếm version theo loại:
+```sql
+SELECT operation, count(*) AS so_version, min(committed_at) AS tu, max(committed_at) AS den
+FROM "stg_stream"."card_events$snapshots" GROUP BY operation
+```
+
+V4. Offset Kafka ghi kèm từng version (dùng để chạy tiếp sau khi máy chết):
+```sql
+SELECT committed_at, summary['added-records'] AS them,
+       summary['fingraph.kafka.offsets'] AS offset_kafka
+FROM "stg_stream"."card_events$snapshots"
+WHERE operation = 'append' ORDER BY committed_at DESC LIMIT 5
+```
+
+V5. Time travel: so số dòng bây giờ với 10 phút trước, và với một version cụ thể. Chép `snapshot_id` từ V1; Athena chỉ nhận số viết thẳng, không nhận câu con.
+```sql
+SELECT (SELECT count(*) FROM stg_stream.card_events) AS bay_gio,
+       (SELECT count(*) FROM stg_stream.card_events
+          FOR TIMESTAMP AS OF (current_timestamp - INTERVAL '10' MINUTE)) AS truoc_10_phut,
+       (SELECT count(*) FROM stg_stream.card_events
+          FOR VERSION AS OF <snapshot_id từ V1>) AS tai_version
+```
+
+V6. Dòng nào mới có từ một version (so khoá Kafka partition + offset):
+```sql
+SELECT count(*) AS dong_moi FROM (
+  SELECT kafka_partition, kafka_offset FROM stg_stream.card_events
+  EXCEPT
+  SELECT kafka_partition, kafka_offset FROM stg_stream.card_events FOR VERSION AS OF <snapshot_id từ V1>)
+```
+
+V7. File theo phân vùng ngày (thấy tác dụng của job gộp file):
+```sql
+SELECT partition, record_count, file_count, round(total_size / 1e6, 2) AS mb
+FROM "stg_stream"."card_events$partitions" ORDER BY 1 DESC
+```
+
+V8. Độ trễ từ Kafka tới Iceberg theo phút:
+```sql
+SELECT date_trunc('minute', kafka_ts) AS phut, count(*) AS giao_dich,
+       round(avg(to_unixtime(ingested_at) - to_unixtime(kafka_ts)), 1) AS tre_giay
+FROM stg_stream.card_events
+WHERE ingested_at >= current_timestamp - INTERVAL '30' MINUTE
+GROUP BY 1 ORDER BY 1 DESC
+```
+
+| # | Câu | Kỳ vọng (đo 28-12) | Nói |
+|---|---|---|---|
+| V1 | Danh sách version | Mỗi phút một dòng `append`, `them` 260–500. Giữa 16:10Z ngày 27-12 và 14:54Z ngày 28-12 có một dòng `replace` lúc 19:04Z (job bảo trì đêm, `them` 111.223) | "Mỗi lô là một version, có cha, có số dòng thêm. Dòng `replace` là job gộp file: dữ liệu không đổi, chỉ đổi file" |
+| V2 | Chuỗi version | Mọi dòng `is_current_ancestor = true` | "Bảng chỉ append, không có nhánh rẽ hay rollback. Nếu từng rollback thì version bị bỏ hiện `false`" |
+| V3 | Đếm theo loại | `append` 71, `replace` 1, version cũ nhất 27-12 14:52Z | "Chỉ giữ khoảng 1 ngày version. Giữ hết thì metadata phình theo từng phút" |
+| V4 | Offset Kafka | `{"0": 374694, "1": 381048, "2": 362746}`, tăng dần qua từng version | "Offset nằm ngay trong commit Iceberg. Máy chết thì job đọc tiếp từ offset của version cuối: không mất, không ghi đôi" |
+| V5 | Time travel | 290.127 bây giờ, 288.349 lúc 10 phút trước | "Hỏi bảng ở một thời điểm cũ mà không cần bản sao. Dùng để kiểm lại một báo cáo đã chạy hôm qua" |
+| V6 | Dòng mới | 1.193 dòng mới so với version `replace` đêm 27-12 | |
+| V7 | File theo ngày | 12-26: 1 file 177.126 dòng; 12-27: 1 file 111.223 dòng; 12-28: 5 file, tăng mỗi phút | "Ngày cũ đã gộp còn một file. Ngày đang ghi thì mỗi phút thêm một file nhỏ, đêm nay job gộp tiếp" |
+| V8 | Độ trễ | Khoảng 270 giao dịch/phút, trễ 20–60 giây | "Lô 60 giây, nên trễ trung bình nửa phút: đủ cho tra cứu, còn cảnh báo tức thời là việc của ClickHouse" |
+
+**Lưu ý:**
+- Version cũ hơn khoảng 1 ngày bị job bảo trì xoá. `FOR TIMESTAMP AS OF` về trước version cũ nhất (xem V3) sẽ báo lỗi, nên lấy mốc trong khoảng V3.
+- `snapshot_id` ở bảng trên đổi mỗi ngày; lúc demo chép lại từ V1.
+- Bảng không có cột phân vùng `ingested_day` để lọc: phân vùng ẩn `day(ingested_at)`, nên lọc theo `ingested_at` (V8). Lọc `ingested_day` thì Athena báo `COLUMN_NOT_FOUND`.
+
 ---
 
 ## 5. Rửa tiền: IBM AML và OpenSanctions (3 phút)
