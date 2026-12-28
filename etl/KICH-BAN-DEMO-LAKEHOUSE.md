@@ -340,7 +340,7 @@ P7 chỉ có giá trị khi phiên TerraformAdmin còn hạn. Hết hạn thì s
 | Redpanda Console, Grafana panel "Tin cuối từ Kafka" | vài giây | ngay |
 | `stg_stream.card_events` (version Iceberg), DynamoDB | 1–2 phút (lô 60 giây) | 5 phút (đủ 4–5 version để so) |
 | landing `cards/authorizations` (kafka-sink) | 5 phút | 10 phút |
-| Grafana "Gian lận thẻ — realtime", khung 3 giờ | vài giây | 30 phút. Trước đó chọn khung "Last 30 minutes", không thì biểu đồ có khoảng trống lúc streaming tắt |
+| Grafana "Gian lận thẻ — realtime" | vài giây | 30 phút với khung **Last 30 minutes / Last 1 hour**. Khung mặc định 3 giờ chỉ liền mạch sau 3 giờ chạy (lần này từ 17:51Z = 00:51 giờ VN), trước đó biểu đồ có khoảng trống lúc streaming tắt (ý 2 bên dưới) |
 | Panel 2 giờ (`VELOCITY_2H`, Thẻ nguy cơ cao) | vài phút | 1–2 giờ |
 | Grafana "Lake — micro-batch" | 15 phút (ClickHouse đọc lại Iceberg mỗi 15 phút) | 15 phút |
 
