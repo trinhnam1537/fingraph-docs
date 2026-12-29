@@ -1309,6 +1309,45 @@ PY
 Kết quả 12-29: Sonnet 4.6, Haiku 4.5 và Opus 4.6 gọi được. Sonnet 5.5 và Haiku 5.5 trả 403 "not available for this account";
 muốn dùng phải xin quyền model trong Bedrock console.
 
+### Role data engineer đọc được lịch EventBridge Scheduler và rule EventBridge (12-29), ĐÃ apply
+
+Infra PR #70 (modules/governance/iam.tf, statement `LichChayLietKe` và `LichChayDoc`) cùng ETL PR #94 (tool `aws_resources` của
+trợ lý thêm loại `schedule` và `event_rule`). Lý do: trợ lý không tra được lịch sourcing. Lịch sourcing là **EventBridge
+Scheduler**, không phải rule: group `fingraph-dev-jobs`, mỗi entry bật lịch có một schedule `src-<job>` (do Lambda
+`schedule-sync` tạo), gọi Lambda `fingraph-dev-trigger`. Rule EventBridge của dự án: `job-succeeded` (chuỗi job),
+`glue-job-failed`, `sfn-failed`, `data-watchdog` (rate 15 phút). Quyền mới chỉ để đọc (List/Get/Describe trên tài nguyên
+`fingraph-dev-*`, bus default, lịch `default/fingraph-dev-*`); không tạo, sửa hay xoá được lịch.
+
+**Apply:** apply có chọn lọc, **phải có `-refresh=false`** vì máy Kafka đã bị thu hồi (mục dưới). Nếu refresh, plan
+kéo theo dựng lại máy Kafka; còn đặt `-var kafka_enabled=false` thì plan xoá 14 file cấu hình ClickHouse/Grafana trên S3.
+```bash
+cd terraform/envs/dev   # repo hạ tầng, main >= fe51d1a, profile TerraformAdmin (assume-all.ps1)
+AWS_PROFILE=fingraph-mcp terraform plan -refresh=false -target='module.governance.aws_iam_role_policy.persona["data_engineer"]' -out=de.plan
+# kiểm: "0 to add, 1 to change, 0 to destroy" và chỉ có dòng thêm (+)
+AWS_PROFILE=fingraph-mcp terraform apply de.plan
+```
+**Kiểm** (profile data engineer):
+```bash
+aws scheduler list-schedules --profile fg-de-mcp --region ap-southeast-1
+aws events list-rules --name-prefix fingraph-dev --profile fg-de-mcp --region ap-southeast-1
+aws events list-targets-by-rule --rule fingraph-dev-job-succeeded --profile fg-de-mcp --region ap-southeast-1
+```
+Kết quả 12-29: đọc được cả ba. Group `fingraph-dev-jobs` trống vì **không entry sourcing nào bật lịch** (cả 110 entry có
+`schedule_enabled = false` trong YAML); lịch duy nhất là `default/fingraph-dev-recsys-weekly` (ENABLED, `cron(0 22 ? * SUN *)`
+giờ Việt Nam). Sourcing hiện chỉ chạy khi bấm tay hoặc theo chuỗi job.
+
+### Máy Kafka bị AWS thu hồi Spot (12-29, 10:44 giờ VN), luồng streaming đã dừng
+
+CloudTrail có `BidEvictedEvent` lúc 2026-12-29T10:44+07:00; máy `i-0f1064eac4a064a7e` (t3.medium spot) đã bị xoá. Từ lúc đó
+Redpanda, ClickHouse, Grafana trên máy và các job streaming không chạy (đúng ý: demo streaming đã xong, cần tắt luồng).
+Ổ dữ liệu `vol-0614bbf05b095af9e` (50 GB) vẫn còn, đang `available` (tháo rời), DLM vẫn snapshot hằng ngày.
+Neptune `fingraph-dev-graph` vẫn `available` (db.t4g.medium), không tắt.
+
+**Lưu ý:** state Terraform vẫn ghi máy cũ. Lần apply đầy đủ kế tiếp (refresh) sẽ **dựng máy Kafka mới** và gắn lại ổ dữ liệu,
+vì `kafka_enabled = true`. Muốn giữ luồng tắt lâu dài thì đặt `kafka_enabled = false` trước lần apply đầy đủ đó (khi ấy
+14 file cấu hình ClickHouse/Grafana trên S3 bị xoá, bật lại thì Terraform tải lên lại). Muốn bật lại streaming: apply đầy
+đủ (refresh) để dựng máy, rồi `sudo /opt/fingraph/bin/streaming.sh start` qua SSM.
+
 ### Bật lại luồng streaming thẻ, kiểm Neptune (12-28, 14:51Z), ĐÃ chạy
 
 - `sudo /opt/fingraph/bin/streaming.sh start` qua SSM trên `i-0f1064eac4a064a7e`. Kết quả:
