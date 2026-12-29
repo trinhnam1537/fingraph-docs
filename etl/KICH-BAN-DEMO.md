@@ -18,6 +18,8 @@ Chrome ẩn danh (NT), Edge hoặc một profile Chrome khác (KH). Đăng nhậ
 
 Phần data lakehouse chi tiết (điều phối job, Workspace, SQL ClickHouse, ba đường streaming): [KICH-BAN-DEMO-LAKEHOUSE.md](KICH-BAN-DEMO-LAKEHOUSE.md).
 
+**Phần ontology + AI cho rủi ro (bản 29-12, khoảng 12 phút)**: [KICH-BAN-DEMO-ONTOLOGY-AI.md](KICH-BAN-DEMO-ONTOLOGY-AI.md). Bản này thay cho mục 4b và 5 bên dưới khi muốn nhấn vào tầng ngữ nghĩa. Nó dùng hai cảnh báo thật: một cảnh báo luật xếp cao nhưng nhầm, một cảnh báo luật xếp thứ 19.703 mà đồ thị kéo lên thứ 2. Kèm kết quả đo (118 → 871 cảnh báo đúng trong 1.000 đầu; AUC tín dụng Berka 0,891 → 0,924) và trợ lý AI.
+
 ## 0. Chuẩn bị
 
 ### Tối hôm trước
@@ -132,6 +134,8 @@ sẽ thêm vào ontology.
 
 ## 4b. Rửa tiền: từ cảnh báo tới hồ sơ (3 phút)
 
+Bản kỹ hơn, có xếp hạng lại bằng đồ thị: [KICH-BAN-DEMO-ONTOLOGY-AI.md](KICH-BAN-DEMO-ONTOLOGY-AI.md) mục 1–4.
+
 Cửa sổ NV, nhóm menu **Rủi ro**. Cảnh báo do job `gold.aml_detect` sinh: dò các kiểu hình đồ thị (vòng tròn, gom vào, rải ra, chuyển
 tiếp nhiều bước) trên giao dịch liên ngân hàng IBM AML. Chi tiết luật: [AML-DETECT.md](AML-DETECT.md).
 
@@ -153,6 +157,8 @@ Số đo lần chạy thật 23-12 (chi tiết [AML-DETECT.md](AML-DETECT.md) m�
 **Dự phòng:** trang hiện "Chưa có cảnh báo" thì job chưa chạy xong: chiếu Tổng quan tuân thủ và trang Trùng tên cấm vận.
 
 ## 5. Trợ lý AI trên đồ thị tri thức (5 phút)
+
+Bản kỹ hơn, có ví dụ điều tra tài khoản và cột "khả năng AI thể hiện": [KICH-BAN-DEMO-ONTOLOGY-AI.md](KICH-BAN-DEMO-ONTOLOGY-AI.md) mục 3.3 và 6.
 
 Cửa sổ NV, Khách hàng → **Trợ lý AI**. Mỗi câu mất 15–30 giây: vừa chờ vừa giải thích trợ lý đang tra gì. Hỏi **từng câu một**.
 
@@ -224,6 +230,7 @@ Muốn nói thêm về vận hành thì mở Workspace › Job & luồng chạy,
 | Vì sao Iceberg + Lake Formation, không phải API riêng cho gợi ý? | Dùng lại quản trị: lọc dòng, time travel theo phiên bản mô hình, audit CloudTrail | RECSYS-V2.md mục 2 |
 | Chi phí? | Neptune và streaming bật theo phiên; báo cáo chi phí thật từ Cost Explorer | repo hạ tầng `scripts/cost_report.py` |
 | Gợi ý có hơn hẳn cách đơn giản không? | Trên dữ liệu lịch sử thì có (80% so với 35%). Ở các tháng 2023 khoảng cách hẹp lại: 66% so với 63% | `reports/corebank/retrain.md` |
+| Ontology có giúp phát hiện rủi ro không, hay chỉ cho trợ lý? | Có số đo riêng. Xếp lại cảnh báo AML: PR-AUC 0,191 → 0,320, 1.000 cảnh báo đầu đúng 871 thay vì 118. Khoản vay xấu Berka: AUC 0,891 → 0,924 (p = 0,002) | [KICH-BAN-DEMO-ONTOLOGY-AI.md](KICH-BAN-DEMO-ONTOLOGY-AI.md) mục 8, `bao-cao/rui-ro/` |
 | Mô hình của nhóm có tốt nhất không? | Không: trên Santander thua cách làm kiểu Kaggle 0,006 MAP@3, đổi lại cho xác suất đã hiệu chỉnh | RECSYS-SANTANDER.md mục 6.2 |
 
 ## 9. Tắt sau demo
