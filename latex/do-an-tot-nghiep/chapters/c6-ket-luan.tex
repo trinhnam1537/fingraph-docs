@@ -4,7 +4,7 @@
 \section{Kết luận}
 
 Đồ án đã xây dựng một nền tảng phân tích dữ liệu ngân hàng trên AWS theo kiến trúc lakehouse, kết hợp một tầng ngữ nghĩa
-làm nền cho trợ lý dữ liệu, và dùng bài toán phát hiện rủi ro để đánh giá. Kết quả như sau.
+làm nền cho trợ lý dữ liệu và cung cấp đặc trưng quan hệ cho phát hiện rủi ro, và dùng bài toán phát hiện rủi ro để đánh giá. Kết quả như sau.
 
 \textbf{Lakehouse trên AWS.} Nền tảng nạp 12 nhóm nguồn bằng 49 tệp cấu hình, qua sáu loại reader và hai chế độ CDC, vào
 S3 rồi chuẩn hoá thành bảng Iceberg ở tầng silver và gold. Persona IAM và Lake Formation
@@ -33,7 +33,9 @@ text-to-SQL, khác biệt lớn nhất ở các câu cần từ chối (92\% so 
 ClickHouse; rửa tiền được phát hiện theo bốn kiểu hình giao dịch trên silver. Đóng
 góp có giá trị dùng lại nhất là khung đánh giá đúng thời điểm khi nhãn đến trễ, với baseline không bao giờ chứa dữ liệu
 tương lai. Luật rửa tiền bắt được 63--89\% số vụ theo kiểu hình, nhưng báo nhầm nhiều ở mức giao dịch, nên được dùng để
-xếp thứ tự điều tra. Người dùng nghiệp vụ tiếp cận các kết quả này qua ứng dụng web (gồm trang tổng quan tuân thủ và hồ
+xếp thứ tự điều tra. Tầng ngữ nghĩa giúp được ở chính khâu phát hiện: thêm đặc trưng quan hệ đọc từ đồ thị nâng AUC của
+mô hình rủi ro tín dụng trên Berka từ 0,891 lên 0,924 ($p = 0{,}002$), và nâng PR-AUC của việc xếp hạng lại cảnh báo rửa
+tiền từ 0,191 lên 0,320; để giữ 90\% số vụ, điều tra viên chỉ cần xem 33,1\% số cảnh báo thay vì 67,9\%. Người dùng nghiệp vụ tiếp cận các kết quả này qua ứng dụng web (gồm trang tổng quan tuân thủ và hồ
 sơ cảnh báo), dashboard Grafana, MCP và Reco API; nhóm nền tảng vận hành lakehouse ngay trên ứng dụng đó, với mọi thao tác
 ghi đều phải xác thực lại và gắn tên người.
 
@@ -51,8 +53,10 @@ Các hạn chế dưới đây được nêu theo mức ảnh hưởng tới k�
         của luật bất kỳ chỉ 0,002, và mới có một lần chạy với tham số mặc định.
   \item \textbf{Còn điểm yếu trong xử lý sự cố dữ liệu.} Thứ tự áp manifest trong một bảng chỉ là cố gắng tốt nhất; đổi tên
         trường ở nguồn chỉ bắt được qua \ma{not\_null}; hoàn tác SCD2 gồm ba commit, không nguyên tử; chạy bù chưa tự kích.
-  \item \textbf{Tầng ngữ nghĩa chưa tham gia phát hiện rủi ro.} Trong phạm vi đồ án, nó chỉ làm nền cho tra cứu và trợ lý
-        dữ liệu. Chế độ data-platform của trợ lý chưa có bộ câu đánh giá, và độ chính xác của việc khớp tên giữa các nguồn
+  \item \textbf{Đóng góp của tầng ngữ nghĩa vào phát hiện rủi ro mới đo ở mức đặc trưng.} Thông tin gốc vẫn nằm ở
+        silver; phần đo được là của đặc trưng quan hệ. Berka chỉ có 76 khoản vay có vấn đề; IBM AML là dữ liệu tổng hợp 16
+        ngày, và nhóm hồ sơ pháp nhân mạnh nhất có thể là dấu vết của bộ sinh dữ liệu. Mô hình chưa chạy trong pipeline
+        hằng ngày. Chế độ data-platform của trợ lý chưa có bộ câu đánh giá, và độ chính xác của việc khớp tên giữa các nguồn
         chưa đo được vì không có nhãn đúng.
   \item \textbf{Chưa đo độ trễ đầu cuối của luồng thẻ} từ lúc Kafka nhận tin, dù dashboard đã có hàng độ trễ; bảng chi
         phí chi tiết theo dịch vụ mới tính tới 17/11, còn tháng 12 chỉ có tổng và dự báo (77,97~USD, 97\% ngân sách).
@@ -78,9 +82,9 @@ Các hướng dưới đây xếp theo thứ tự nên làm, bắt đầu từ v
   \item \textbf{Đo gian lận trên cảnh báo thật của luồng.} Khi luồng realtime chạy đủ thời gian để nhãn về, xuất cảnh báo
         của ClickHouse ra lake và so với kết quả backtest.
   \item \textbf{Mở rộng tầng ngữ nghĩa.} Bổ sung dữ liệu cho ba câu hỏi năng lực còn thiếu (chuyển tiếp sản phẩm, nhóm
-        merchant, nguồn gốc bảng dữ liệu); thử tìm kiếm thực thể mờ thay cho \ma{LIKE} trên Athena. Sau đó mới đưa tầng
-        ngữ nghĩa vào phát hiện rủi ro: khai báo kiểu hình rửa tiền trong ontology, chạy trên đồ thị, rồi so với luật trên
-        silver bằng cùng thước đo, kể cả phần mở rộng qua chuỗi sở hữu tới đối tượng cấm vận.
+        merchant, nguồn gốc bảng dữ liệu); thử tìm kiếm thực thể mờ thay cho \ma{LIKE} trên Athena. Đưa mô hình xếp hạng lại
+        cảnh báo vào pipeline gold và màn hình điều tra; khai báo chính các kiểu hình rửa tiền trong ontology, chạy trên đồ
+        thị, rồi so với luật trên silver bằng cùng thước đo, kể cả phần mở rộng qua chuỗi sở hữu tới đối tượng cấm vận.
   \item \textbf{Hướng tới dữ liệu thật.} Áp dụng nền tảng cho dữ liệu đã ẩn danh của một ngân hàng, dựng môi trường
         \ma{prd} đã khai báo sẵn, và kết nối hệ thống cho vay qua mạng riêng.
 \end{enumerate}

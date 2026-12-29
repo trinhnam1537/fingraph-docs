@@ -2,15 +2,13 @@
 
 % Nguồn: tóm từ các chương 1, 4, 5, 6 (mọi số liệu đã có nguồn ở chương tương ứng)
 Dữ liệu của một ngân hàng nằm rải rác ở nhiều hệ thống: core banking, giao dịch thẻ, chuyển tiền liên ngân hàng, danh sách
-cấm vận, mỗi hệ thống một lược đồ riêng. Gom chúng về một nơi mới là bước đầu. Phần khó là giữ dữ liệu đúng khi nguồn đổi
-lược đồ, khi sự kiện bị giao trùng, khi job chết giữa chừng hay dữ liệu đến trễ. Các bài toán rủi ro như gian lận thẻ và
-rửa tiền lại cần dữ liệu đúng và đủ lịch sử. Đồ án này xây dựng một nền tảng phân tích dữ liệu ngân hàng trên kiến trúc
-Cloud Data Lakehouse, có tầng ngữ nghĩa dữ liệu làm nền cho một trợ lý dữ liệu, và dùng bài toán phát hiện rủi ro để đánh
-giá nền tảng.
+cấm vận, mỗi hệ thống một lược đồ riêng. Phần khó là giữ dữ liệu đúng khi nguồn đổi
+lược đồ, khi sự kiện bị giao trùng, khi job chết giữa chừng hay dữ liệu đến trễ. Đồ án này xây dựng một nền tảng phân tích dữ liệu ngân hàng trên kiến trúc
+Cloud Data Lakehouse, có tầng ngữ nghĩa dữ liệu làm nền cho một trợ lý dữ liệu và cho đặc trưng phát hiện rủi ro, và dùng
+bài toán phát hiện rủi ro để đánh giá nền tảng.
 
 Trọng tâm là nền tảng dữ liệu trên AWS. Dữ liệu lưu trên S3 theo định dạng Apache Iceberg, xử lý bằng Glue theo kiến trúc
-medallion, truy vấn bằng Athena, phân quyền theo vai trò bằng Lake Formation. Toàn bộ hạ tầng khai báo bằng Terraform và
-triển khai qua GitHub Actions. Tầng nạp được cấu hình hoá cho 12 nhóm nguồn với 49 entry. Mỗi loại sự cố dữ liệu có một
+medallion, truy vấn bằng Athena, phân quyền theo vai trò bằng Lake Formation. Hạ tầng khai báo bằng Terraform. Tầng nạp được cấu hình hoá cho 12 nhóm nguồn với 49 entry. Mỗi loại sự cố dữ liệu có một
 cơ chế riêng: tách lược đồ giữa tầng thô và silver, khoá idempotent ở mọi bước ghi, từ chối dữ liệu trễ có chủ đích, thứ
 tự ghi ``dữ liệu trước, mốc sau'', và chạy bù từ tầng thô có mốc để quay lui. Tầng ngữ nghĩa gồm ontology và đồ thị tri
 thức dựng ngay trong Iceberg. Trên đó, một trợ lý dữ liệu chỉ đọc trả lời câu hỏi tiếng Việt của nhân viên và của nhóm vận
@@ -19,11 +17,10 @@ realtime (Redpanda, ClickHouse, Grafana) có backtest đúng thời điểm, và
 
 Luồng streaming bị giết giữa chừng vẫn không mất, không trùng bản ghi nào. Phân quyền đạt 17/17 mục kiểm. Đồ thị đạt 3,4
 triệu nút và 8,5 triệu cạnh, qua 11/11 mục nghiệm thu. Trên 50 câu hỏi chung, trợ lý dữ liệu đúng 90\% so với 68\% của
-text-to-SQL (McNemar $p = 0{,}015$). Hạn chế chính: phần lớn dữ liệu là dữ liệu mô phỏng hoặc tổng hợp, đánh giá trợ lý
-mới có một lượt, và luật rửa tiền bắt được 63--89\% số vụ nhưng báo nhầm nhiều ở mức giao dịch. Các kết quả vì vậy chứng
-minh tính đúng của cơ chế, chưa phải chất lượng trên dữ liệu ngân hàng thật.
+text-to-SQL (McNemar $p = 0{,}015$). Thêm đặc trưng quan hệ từ đồ thị nâng AUC rủi ro tín dụng trên Berka từ 0,891 lên 0,924 và
+PR-AUC lọc cảnh báo rửa tiền từ 0,191 lên 0,320. Hạn chế chính: phần lớn dữ liệu là dữ liệu mô phỏng hoặc tổng hợp, đánh giá trợ lý
+mới có một lượt, và luật rửa tiền bắt được 63--89\% số vụ nhưng báo nhầm nhiều ở mức giao dịch. Các kết quả vì vậy chứng minh tính đúng của cơ chế, chưa phải chất lượng trên dữ liệu thật.
 
-\vspace{0.3cm}
 \begin{flushright}
 Sinh viên thực hiện\\
 {\itshape (Ký và ghi rõ họ tên)}

@@ -262,14 +262,16 @@ còn lại của thiết kế.
 hạn. Bộ câu do tác giả viết. Hai cấu hình khác nhau ở bốn điểm cùng lúc, nên mức cải thiện 22 điểm là của \emph{cả cấu
 hình}, chưa tách được phần riêng của ontology. Chế độ data-platform (thêm ngày 29/12) chưa có bộ câu đánh giá.
 
-\section{Phát hiện rủi ro trên lakehouse}\label{sec:dg-rui-ro}
+\section{Phát hiện rủi ro trên lakehouse và đóng góp của tầng ngữ nghĩa}\label{sec:dg-rui-ro}
 
 \subsection{Vấn đề}
 
 Phiếu giao nhiệm vụ yêu cầu đánh giá chất lượng phát hiện rủi ro. Có hai khó khăn. Thứ nhất, nhãn đến trễ: nhãn gian lận
 thẻ (chargeback) đến sau 20 ngày, trong khi kho nóng ClickHouse chỉ giữ giao dịch 14 ngày, nên không thể đo chất lượng
 luật ngay trên luồng. Thứ hai, rò rỉ thời gian: nếu baseline của thẻ tính trên toàn bộ lịch sử, nó chứa cả giao dịch
-\emph{sau} giao dịch đang xét, và kết quả đo sẽ đẹp hơn thực tế.
+\emph{sau} giao dịch đang xét, và kết quả đo sẽ đẹp hơn thực tế. Thứ ba, luật rửa tiền sinh quá nhiều cảnh báo:
+196.493 cảnh báo trong 16 ngày, chỉ 3,7\% có giao dịch rửa tiền. Câu hỏi đi kèm là tầng ngữ nghĩa có giúp gì cho việc
+phát hiện không, hay chỉ có ích cho tra cứu.
 
 \subsection{Giải pháp}
 
@@ -281,8 +283,11 @@ dịch, và cặp (thẻ, ngày) là đơn vị mà bộ phận xử lý cảnh 
 
 \textbf{Rửa tiền theo kiểu hình giao dịch.} Bốn luật FAN\_OUT, FAN\_IN, CYCLE và SCATTER\_GATHER chạy thẳng trên bảng
 giao dịch silver của IBM AML, với cửa sổ trượt 3 ngày và bỏ qua tài khoản hub (\cref{tab:luat-aml}). Vì IBM AML có sẵn
-nhãn vụ rửa tiền theo kiểu hình, kết quả so được với đáp án theo từng kiểu hình. Cả hai luồng chỉ dùng silver và gold,
-không dùng tầng ngữ nghĩa.
+nhãn vụ rửa tiền theo kiểu hình, kết quả so được với đáp án theo từng kiểu hình.
+
+\textbf{Đặc trưng quan hệ từ đồ thị.} Hai thực nghiệm ở \cref{ssec:rui-ro-onto} so cùng một mô hình, có và không có
+đặc trưng đọc từ \ma{track\_a\_onto}: chấm rủi ro tín dụng tại ngày giải ngân trên Berka (dữ liệu ngân hàng thật đã ẩn
+danh), và xếp hạng lại cảnh báo rửa tiền của bốn luật trên IBM AML.
 
 \subsection{Kết quả}
 
@@ -364,6 +369,79 @@ hub, hoặc chỉ giữ cảnh báo \ma{FAN\_*} khi trùng luật khác, và lư
 dữ liệu \emph{tổng hợp} của IBM, cùng mức với các kết quả đồ thị (E7): con số đo được cơ chế phát hiện và khung đánh giá,
 chưa phải chất lượng trên giao dịch thật.
 
+\textbf{Rủi ro tín dụng Berka.} Bài toán: tại ngày giải ngân, dự đoán khoản vay có vấn đề (trạng thái B, kết thúc chưa trả
+xong; hoặc D, đang chạy và nợ quá hạn). Có 682 khoản vay, 76 khoản có vấn đề. Kết quả ở \cref{tab:kq-tin-dung}.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Rủi ro tín dụng Berka: đặc trưng phẳng so với thêm đặc trưng đồ thị (10 lần $\times$ 5 fold)}\label{tab:kq-tin-dung}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X r r r r@{}}
+\toprule
+Biến thể (LightGBM) & ROC-AUC & PR-AUC & $\Delta$ AUC ($p$) & $\Delta$ PR-AUC ($p$) \\
+\midrule
+F0: đặc trưng phẳng & 0,891 & 0,684 & -- & -- \\
+F0 + G1 sản phẩm theo cây lớp & 0,893 & 0,693 & +0,003 (0,527) & +0,009 (0,323) \\
+F0 + G2 đồng sở hữu & 0,906 & 0,716 & +0,015 (0,021) & +0,032 (0,009) \\
+F0 + G3 đối tác & 0,906 & 0,701 & +0,015 (0,043) & +0,017 (0,284) \\
+F0 + G4 phân cấp địa lý & 0,903 & 0,713 & +0,012 (0,088) & +0,029 (0,088) \\
+\textbf{F0 + mọi nhóm đồ thị} & \textbf{0,924} & \textbf{0,741} & \textbf{+0,033 (0,002)} & \textbf{+0,057 (0,003)} \\
+Chỉ đặc trưng đồ thị & 0,774 & 0,327 & $-$0,116 & $-$0,357 \\
+\midrule
+Logistic, F0 $\to$ mọi nhóm & 0,850 $\to$ 0,920 & 0,630 $\to$ 0,709 & +0,070 ($<$0,001) & +0,080 (0,004) \\
+Chia theo thời gian & 0,926 $\to$ 0,951 & 0,638 $\to$ 0,669 & & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Từng nhóm đồ thị thêm vào chỉ giúp một ít, nhưng gộp cả bốn nhóm thì AUC tăng 0,033 và PR-AUC tăng 0,057, có ý nghĩa thống
+kê ($p$ theo kiểm định t có hiệu chỉnh Nadeau--Bengio). Hồi quy logistic tăng nhiều hơn, từ 0,850 lên 0,920. Đặc trưng đồ
+thị một mình yếu hơn F0, nên chúng \emph{bổ sung} chứ không thay đặc trưng phẳng. Trong 15 đặc trưng quan trọng nhất của
+LightGBM có bốn đặc trưng đồ thị: số đối tác, tỉ lệ nợ xấu của vùng và của quận, và việc tài khoản có người được uỷ quyền.
+Khi xáo nhãn, AUC còn 0,456 (LightGBM) và 0,431 (logistic), quanh mức 0,5, nên không thấy dấu hiệu rò rỉ.
+
+\textbf{Lọc cảnh báo rửa tiền.} Mô hình LightGBM xếp hạng lại 196.493 cảnh báo của bốn luật. Mô hình học trên cảnh báo
+trước 10/01/2023 (89.236 cảnh báo) và kiểm trên phần còn lại (107.257 cảnh báo, tỉ lệ nền 4,2\%, 1.776 vụ). 100\% tài khoản bị
+cảnh báo khớp được nút trên đồ thị. Kết quả ở \cref{tab:kq-loc-canh-bao}.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Xếp hạng lại cảnh báo rửa tiền trên tập kiểm (trung bình 3 seed)}\label{tab:kq-loc-canh-bao}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X r r r r@{}}
+\toprule
+Cách xếp & PR-AUC & P@1.000 & Vụ bắt @5.000 & Cần xem để giữ 90\% vụ \\
+\midrule
+Luật hiện tại (mức, score) & 0,075 & 11,8\% & 5,2\% & 58,2\% \\
+R0: mô hình trên đặc trưng của luật & 0,191 & 60,4\% & 48,8\% & 67,9\% \\
+R0 + O1 cùng pháp nhân & 0,198 & 61,2\% & 49,2\% & 66,4\% \\
+R0 + O3 quan hệ đã có & 0,251 & 64,0\% & 59,5\% & 36,3\% \\
+R0 + O4 vụ đã biết & 0,255 & 80,9\% & 53,2\% & 61,6\% \\
+\textbf{R0 + O1, O3, O4 (chỉ quan hệ)} & \textbf{0,320} & \textbf{87,1\%} & \textbf{63,5\%} & \textbf{33,1\%} \\
+R0 + O2 hồ sơ pháp nhân, ngân hàng & 0,254 & 72,6\% & 60,2\% & 49,9\% \\
+R0 + mọi nhóm đồ thị & 0,374 & 93,7\% & 75,2\% & 17,9\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Chỉ riêng việc học trên đặc trưng của luật (R0) đã nâng PR-AUC từ 0,075 lên 0,191. Thêm ba nhóm quan hệ trên đồ thị (cùng
+chủ sở hữu, quan hệ đã có từ trước, vụ đã biết) nâng tiếp lên 0,320: trong 1.000 cảnh báo đầu có 87,1\% là đúng, và để giữ
+90\% số vụ chỉ cần xem 33,1\% số cảnh báo thay vì 67,9\%. Thêm cả hồ sơ pháp nhân (O2) cho kết quả cao nhất, 0,374, nhưng O2
+là thuộc tính tĩnh, dễ phản ánh cách bộ sinh dữ liệu IBM tạo pháp nhân rửa tiền. Vì vậy kết luận dựa trên dòng chỉ có đặc
+trưng quan hệ. Khoảng tin cậy 95\% của chênh PR-AUC giữa R0 + mọi nhóm và R0 (bootstrap theo tài khoản) là $[0{,}171;
+0{,}194]$; khi xáo nhãn, PR-AUC còn 0,035, xấp xỉ tỉ lệ nền. Một luật thuần ontology, bỏ cảnh báo mà mọi đối tác cùng chủ
+sở hữu, gần như không có tác dụng: nó chỉ bỏ 102 cảnh báo (0,1\%), vì IBM AML ít chuyển tiền giữa các tài khoản của cùng
+một pháp nhân.
+
+\textbf{Đọc đúng kết quả.} Thông tin gốc của mọi đặc trưng đồ thị vẫn nằm ở silver. Phần đóng góp đo được là của các
+\emph{đặc trưng quan hệ}, mà đồ thị cho dựng ở cùng một chỗ, bằng một lối truy vấn chung cho mọi nguồn. Đó không phải dữ
+liệu mới. Mỗi kết quả có giới hạn riêng:
+\begin{itemize}
+  \item \textbf{Berka} là dữ liệu thật nhưng mẫu nhỏ (76 ca dương), nên độ lệch giữa các fold lớn. Khoản kết thúc và khoản
+  đang chạy không có cùng tầm nhìn nhãn. Bảng \ma{disp} không có ngày, nên nhóm đồng sở hữu có thể gồm người được thêm
+  sau ngày giải ngân. Khách Berka hầu như không dùng chung đối tác, nên liên đới nợ xấu qua đối tác gần như rỗng.
+  \item \textbf{IBM AML} là dữ liệu tổng hợp, cùng mức E7, và chỉ có 16 ngày, nên lịch sử trước cửa sổ còn ngắn. Nhóm
+  ``vụ đã biết'' giả định vụ kết thúc thì đã được xác nhận; ở ngân hàng thật kết luận điều tra đến muộn hơn.
+\end{itemize}
+
 \section{Ứng dụng tầng ngữ nghĩa cho hệ gợi ý sản phẩm}\label{sec:dg-goi-y}
 
 Hệ gợi ý sản phẩm tiếp theo cho RM và kênh số là đề tài của một báo cáo môn học riêng. Mục này chỉ trình bày phần liên
@@ -427,12 +505,13 @@ Lakehouse cấu hình hoá & 12 nhóm nguồn, 49 entry; 84,7 triệu bản ghi 
 Xử lý vấn đề dữ liệu & Khoá idempotent ở mọi bước ghi; 13 tình huống sự cố đã kiểm; streaming không mất, không trùng sau SIGKILL; chạy bù 43 lần Glue còn 14 & Chạy thật trên AWS, test trên Iceberg thật \\
 Phân quyền nhiều tầng & 17/17 mục kiểm; 0 dòng lộ qua chế độ khách hàng & Chạy thật trên AWS \\
 Tầng ngữ nghĩa và trợ lý dữ liệu & 3,4 triệu nút, 8,5 triệu cạnh; 11/11 mục nghiệm thu; 17/20 câu hỏi năng lực; trợ lý đúng 90\% so với 68\% ($p = 0{,}015$) & E6 (một lượt), E7 \\
-Phát hiện rủi ro trên lakehouse & Khung backtest đúng thời điểm; luật thẻ 0,97/1,00; luật AML bắt 63--89\% số vụ theo kiểu hình nhưng precision mức giao dịch thấp & E5, E7 \\
+Phát hiện rủi ro và tầng ngữ nghĩa & Khung backtest đúng thời điểm; luật thẻ 0,97/1,00; luật AML bắt 63--89\% số vụ nhưng precision mức giao dịch thấp. Đặc trưng đồ thị: tín dụng Berka AUC 0,891 $\to$ 0,924 ($p = 0{,}002$); lọc cảnh báo AML PR-AUC 0,191 $\to$ 0,320 chỉ với đặc trưng quan hệ & E5, E7; Berka là dữ liệu thật, mẫu nhỏ \\
 Ontology cho hệ gợi ý & SHACL khớp 100\%; 37\% lý do từ đồ thị; thuần đồ thị hơn phổ biến 20 điểm Hit@1 & E3, E4, E8 \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 Điểm chung của các kết quả là chúng chứng minh tính đúng của \emph{cơ chế}: pipeline, xử lý sự cố dữ liệu, phân quyền,
-đồ thị, kiểm căn cứ và khung đo. Chúng chưa chứng minh chất lượng trên dữ liệu ngân hàng thật, vì đề tài không có dữ liệu đó. Chương cuối tổng kết
+đồ thị, kiểm căn cứ và khung đo. Ngoại lệ là thực nghiệm tín dụng trên Berka, dữ liệu ngân hàng thật đã ẩn danh, nhưng mẫu
+còn nhỏ. Phần lớn kết quả chưa chứng minh chất lượng trên dữ liệu ngân hàng thật hiện nay, vì đề tài không có dữ liệu đó. Chương cuối tổng kết
 đề tài và nêu các hướng để đi từ chứng minh cơ chế tới đánh giá trên dữ liệu thật.

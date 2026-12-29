@@ -1,5 +1,5 @@
 \chapter{Thiết kế, triển khai và đánh giá hệ thống}\label{ch:thiet-ke}
-% Chương dài nhất. Nền tảng dữ liệu viết kỹ (4.1-4.6, gồm xử lý vấn đề dữ liệu), sau đó tầng ngữ nghĩa và trợ lý dữ liệu, rủi ro.
+% Chương dài nhất. Nền tảng dữ liệu viết kỹ (4.1-4.6, gồm xử lý vấn đề dữ liệu), sau đó tầng ngữ nghĩa và trợ lý dữ liệu, rủi ro (có đặc trưng từ đồ thị).
 
 Chương này trình bày hệ thống theo thứ tự dữ liệu đi qua: hạ tầng AWS, tầng nạp, tầng silver, tầng gold, rồi tới tầng
 ngữ nghĩa, AI agent, các luồng phát hiện rủi ro và ứng dụng. Mọi tên tài nguyên trong chương là tên thật trên môi
@@ -943,9 +943,10 @@ Mười hai nhóm nguồn gọi cùng một khái niệm nghiệp vụ bằng nh
   \item các cột \ma{target\_1..4} ở MBD.
 \end{itemize}
 Thiếu một lớp nghĩa chung thì mỗi bên tiêu thụ (mô hình, analyst, trợ lý dữ liệu) phải tự hiểu lại từng bộ bảng, và
-mỗi bên hiểu một kiểu. Trong đồ án, tầng ngữ nghĩa có một vai trò rõ ràng: làm \emph{bộ từ vựng và bản đồ dữ liệu} cho
-người tra cứu và cho trợ lý dữ liệu (\cref{sec:agent}). Nó không tham gia vào luồng phát hiện rủi ro. Tầng ngữ nghĩa có
-hai phần~\cite{hogan2021knowledge}:
+mỗi bên hiểu một kiểu. Trong đồ án, tầng ngữ nghĩa có hai vai trò. Thứ nhất, nó là \emph{bộ từ vựng và bản đồ dữ liệu}
+cho người tra cứu và cho trợ lý dữ liệu (\cref{sec:agent}). Thứ hai, nó là một lối truy vấn chung cho các \emph{đặc trưng
+quan hệ} (chủ sở hữu, đồng sở hữu, đối tác, cây lớp sản phẩm, phân cấp địa lý, vụ đã biết) mà các mô hình phát hiện rủi ro
+dùng (\cref{ssec:rui-ro-onto}). Tầng ngữ nghĩa có hai phần~\cite{hogan2021knowledge}:
 \begin{itemize}
   \item \textbf{Ontology (TBox)}: bộ từ vựng gồm lớp, quan hệ và luật. Nhỏ, ít đổi, nằm trong git và được review như mã.
   \item \textbf{Đồ thị tri thức (ABox)}: thực thể và quan hệ thật, đổ từ silver và gold theo bộ từ vựng đó. Mỗi cạnh có
@@ -1352,19 +1353,21 @@ Phần mã tất định (tool, kiểm tham số, grounding, bộ chấm) có te
 
 Phát hiện rủi ro là bài toán đầu cuối dùng để đánh giá nền tảng dữ liệu. Hệ thống có hai luồng, ứng với hai loại rủi
 ro và hai nhịp thời gian khác nhau (\cref{tab:ba-luong-rui-ro}). Cả hai chạy thẳng trên lakehouse: dữ liệu vào qua cùng
-tầng nạp, baseline và luật đọc từ silver và gold, kết quả ghi lại vào gold để đánh giá và hiển thị. Tầng ngữ nghĩa
-(\cref{sec:onto}) hiện \emph{không} tham gia vào việc phát hiện. Nó chỉ phục vụ tra cứu và hỏi đáp dữ liệu
-(\cref{sec:agent}).
+tầng nạp, baseline và luật đọc từ silver và gold, kết quả ghi lại vào gold để đánh giá và hiển thị. Trên hai luồng đó,
+\cref{ssec:rui-ro-onto} đo phần đóng góp của tầng ngữ nghĩa (\cref{sec:onto}): thêm đặc trưng quan hệ đọc từ đồ thị vào
+một mô hình rủi ro tín dụng trên Berka và một mô hình xếp hạng lại cảnh báo rửa tiền.
 
 \begin{table}[htbp]
 \centering\small
-\caption{Hai luồng phát hiện rủi ro}\label{tab:ba-luong-rui-ro}
+\caption{Các bài toán phát hiện rủi ro}\label{tab:ba-luong-rui-ro}
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}p{3cm}X@{}}
 \toprule
 Luồng & Dữ liệu & Nhịp & Cách phát hiện \\
 \midrule
 Gian lận thẻ & Giao dịch thẻ qua Kafka & Vài giây & 3 luật trên baseline từng thẻ, chạy trong ClickHouse \\
 Rửa tiền & IBM AML, 32 triệu giao dịch liên ngân hàng trên silver & Lô (Glue) & 4 luật theo kiểu hình giao dịch, cửa sổ trượt \\
+Lọc cảnh báo rửa tiền & 196.493 cảnh báo của 4 luật trên & Lô, sau luật & Mô hình xếp hạng lại, thêm đặc trưng quan hệ từ đồ thị \\
+Rủi ro tín dụng & Berka, 682 khoản vay & Tại ngày giải ngân & Mô hình phân loại, đặc trưng phẳng so với thêm đặc trưng đồ thị \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1513,6 +1516,51 @@ Logic đã được kiểm bằng test Spark trên một tập giao dịch nhỏ
 khoản hub, tự chuyển cho mình. Lần chạy thật đầu tiên (23/12) dùng 4 worker G.2X, hết 383~giây, với tham số mặc định
 ($W = 3$ ngày, ngưỡng rải 5, ngưỡng trung gian 3, ngưỡng hub 50), trên 23.931.663 giao dịch từ 03/01 đến 16/01/2023. Kết
 quả được đánh giá ở \cref{sec:dg-rui-ro}.
+
+\subsection{Đặc trưng quan hệ từ tầng ngữ nghĩa}\label{ssec:rui-ro-onto}
+% Nguồn: etl/ONTOLOGY.md mục "Đóng góp của tầng ngữ nghĩa vào phát hiện rủi ro" (29/12); bao-cao/rui-ro/credit-berka.md,
+% aml-triage.md; repo ETL risk/credit_berka.py, risk/aml_triage.py, tests/risk (PR #96)
+
+Hai luồng trên chỉ dùng luật trên silver và gold. Mục này trả lời câu hỏi: thêm ngữ cảnh quan hệ đọc từ đồ thị
+\ma{track\_a\_onto} có làm việc phát hiện tốt hơn không. Module \ma{risk/} trong repo ETL có hai thực nghiệm. Mỗi thực
+nghiệm so một bản cơ sở không dùng ontology với bản thêm đặc trưng đồ thị; hai bản dùng cùng mô hình, cùng phép chia, chỉ
+khác nhóm đặc trưng (\cref{tab:rui-ro-dac-trung}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Nhóm đặc trưng của hai thực nghiệm rủi ro}\label{tab:rui-ro-dac-trung}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.4cm}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+Bài toán & Nhóm & Nội dung (nguồn) \\
+\midrule
+Tín dụng Berka & F0 & Điều khoản vay, tuổi tài khoản, số dư, dòng tiền, phạt lãi trong 90/180/365 ngày trước giải ngân, thuộc tính quận (silver) \\
+ & G1 & Sản phẩm đã giữ trước giải ngân, gộp lên lớp cha bằng bao đóng \ma{subClassOf} \\
+ & G2 & Đồng sở hữu: người được uỷ quyền, số khách trên tài khoản (\ma{holdsAccount}, \ma{isAuthorizedOn}) \\
+ & G3 & Mạng đối tác \ma{transfersTo}, liên đới với khoản vay đã kết thúc trước mốc \\
+ & G4 & Tỉ lệ nợ xấu đã biết của quận, vùng (\ma{locatedIn}, bao đóng \ma{partOf}) \\
+\midrule
+Lọc cảnh báo AML & R0 & Luật, mức, score, số giao dịch, số cạnh, độ dài, số luật cùng bắn, số cảnh báo trước đó (gold) \\
+ & O1 & Đối tác cùng pháp nhân (\ma{isHeldBy}) \\
+ & O2 & Hồ sơ pháp nhân (số tài khoản, loại), cỡ ngân hàng (\ma{atBank}) \\
+ & O3 & Đối tác đã có \ma{transfersTo} trước cửa sổ cảnh báo \\
+ & O4 & Tài khoản, chủ, đối tác dính vụ (\ma{involvedIn}) đã kết thúc trước cửa sổ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Ba điểm thiết kế:
+\begin{itemize}
+  \item \textbf{Đúng thời điểm.} Mọi cạnh, giao dịch và kết quả của khoản vay khác chỉ được dùng khi thời điểm của nó trước
+  ngày giải ngân (Berka) hoặc trước cửa sổ cảnh báo (AML). Khoản vay đang chạy chỉ biết kết quả ở cuối dữ liệu, nên không
+  được tính là ``đã biết''. Thời gian hiệu lực trên từng cạnh của đồ thị (\cref{sec:onto}) cho phép lọc như vậy bằng
+  một điều kiện ngày.
+  \item \textbf{Chạy trên lakehouse.} Phần nặng là ghép đặc trưng, viết bằng SQL và chạy trên Athena, đọc thẳng silver và
+  \ma{track\_a\_onto}; huấn luyện và đánh giá chạy trên máy cá nhân. Chi phí AWS dưới 0,05~USD. Module có 11 test, CI xanh.
+  \item \textbf{Phép đo chống tự lừa.} Berka dùng LightGBM và hồi quy logistic, 10 lần $\times$ 5 fold với cùng fold cho mọi
+  biến thể, kiểm định t có hiệu chỉnh cho lấy mẫu lặp (Nadeau--Bengio), và thêm một phép chia theo thời gian (học trên khoản
+  giải ngân trước 1997). AML học trên cảnh báo trước 10/01/2023 và kiểm từ ngày đó, khoảng tin cậy bootstrap theo tài khoản.
+  Cả hai đều chạy lại với nhãn bị xáo để kiểm rò rỉ.
+\end{itemize}
 
 \section{Ứng dụng}\label{sec:ung-dung}
 % Nguồn: etl/PHAN-TICH-THIET-KE-WEB.md (26/12); etl/WORKSPACE-APP.md; etl/STREAMING-ICEBERG.md;

@@ -61,9 +61,10 @@ Nội dung trong phiếu & Thực hiện & Trình bày \\
 \end{tabularx}
 \end{table}
 
-Trong phạm vi đồ án, tầng ngữ nghĩa được dùng để hỗ trợ tra cứu và hỏi đáp dữ liệu, tức làm nền cho một trợ lý
-dữ liệu. Bài toán phát hiện rủi ro được giải và đánh giá trực tiếp trên lakehouse. Việc dùng tầng ngữ nghĩa cho phát hiện
-rủi ro được để lại làm hướng phát triển (\cref{ch:ket-luan}).
+Trong phạm vi đồ án, tầng ngữ nghĩa có hai vai trò: làm nền cho một trợ lý dữ liệu (tra cứu, hỏi đáp), và cung cấp
+đặc trưng quan hệ cho các mô hình phát hiện rủi ro. Các luật phát hiện rủi ro chạy trực tiếp trên lakehouse. Đóng góp
+của tầng ngữ nghĩa được đo bằng cách so cùng một mô hình khi có và khi không có đặc trưng đồ thị. Việc khai báo chính các
+kiểu hình rửa tiền trong ontology được để lại làm hướng phát triển (\cref{ch:ket-luan}).
 
 Một số công nghệ được phiếu nêu như lựa chọn đã không dùng, kèm lý do: Spark Structured Streaming trên Glue được thay
 bằng ClickHouse đọc thẳng Kafka, vì một job Glue Streaming cần tối thiểu 2 DPU chạy liên tục, khoảng 21~USD mỗi ngày,
@@ -88,13 +89,15 @@ vận.
         idempotent, thứ tự ghi ``dữ liệu trước, mốc sau'', và tầng thô là nguồn để phát lại khi cần chạy bù.
   \item \textbf{Tầng ngữ nghĩa.} Một ontology viết bằng OWL và SKOS mô tả khái niệm nghiệp vụ. Đồ thị tri thức được dựng
         từ tầng silver và lưu ngay trong lakehouse dưới dạng bảng Iceberg, với định danh ổn định, thời gian hiệu lực và
-        suy diễn tính sẵn. Neptune chỉ được bật theo phiên cho truy vấn đường đi nhiều bước.
+        suy diễn tính sẵn. Neptune chỉ được bật theo phiên cho truy vấn đường đi nhiều bước. Đồ thị cũng là lối truy vấn
+        chung cho đặc trưng quan hệ (chủ sở hữu, đối tác, cây lớp, phân cấp địa lý) dùng trong mô hình rủi ro.
   \item \textbf{Trợ lý dữ liệu.} Một trợ lý dùng mô hình Claude trả lời câu hỏi tiếng Việt bằng các công cụ hẹp trên đồ
         thị và dữ liệu vận hành. Trợ lý chỉ đọc, chạy dưới quyền của người hỏi, và mọi dữ kiện trong câu trả lời phải mang
         trích dẫn được kiểm tự động.
 \end{enumerate}
 Bài toán đầu cuối để đánh giá nền tảng là phát hiện rủi ro. Hai luồng (gian lận thẻ theo thời gian thực, rửa tiền theo
-kiểu hình giao dịch) chạy thẳng trên lakehouse, và được đưa tới người dùng qua ứng dụng web và dashboard Grafana.
+kiểu hình giao dịch) chạy thẳng trên lakehouse, và được đưa tới người dùng qua ứng dụng web và dashboard Grafana. Hai mô
+hình (rủi ro tín dụng, xếp hạng lại cảnh báo rửa tiền) đo phần đóng góp của tầng ngữ nghĩa.
 
 \section{Đóng góp của đồ án}\label{sec:dong-gop-tom}
 
@@ -109,8 +112,9 @@ kiểu hình giao dịch) chạy thẳng trên lakehouse, và được đưa t�
   \item Tầng ngữ nghĩa với đồ thị tri thức 3,4 triệu nút, 8,5 triệu cạnh lưu trong lakehouse (11/11 mục nghiệm thu, 17/20
         câu hỏi năng lực), làm nền cho trợ lý dữ liệu đúng 90\% so với 68\% của text-to-SQL, $p = 0{,}015$
         (\cref{sec:dg-kg}).
-  \item Khung đánh giá phát hiện rủi ro đúng thời điểm khi nhãn đến trễ, cùng luật rửa tiền theo kiểu hình giao dịch
-        (\cref{sec:dg-rui-ro}).
+  \item Khung đánh giá phát hiện rủi ro đúng thời điểm khi nhãn đến trễ, luật rửa tiền theo kiểu hình giao dịch, và
+        bằng chứng đo được rằng đặc trưng quan hệ từ đồ thị giúp phát hiện: rủi ro tín dụng Berka AUC 0,891 lên 0,924
+        ($p = 0{,}002$), lọc cảnh báo rửa tiền PR-AUC 0,191 lên 0,320 (\cref{sec:dg-rui-ro}).
   \item Ứng dụng ontology cho hệ gợi ý: một đặc tả luật dùng chung cho phục vụ, kiểm tra và giải thích, khớp 100\% giữa
         hai cài đặt (\cref{sec:dg-goi-y}).
 \end{enumerate}

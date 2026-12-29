@@ -89,8 +89,9 @@ kiểu, nhưng vẫn cần một lớp kiểm tra để chắc rằng mọi dữ
 \textbf{Vị trí của đề tài.} \Cref{tab:vi-tri-de-tai} tóm tắt cách đề tài kết hợp các hướng trên. Đồ thị tri thức được lưu
 ngay trong lakehouse dưới dạng bảng Iceberg, dùng chung catalog và phân quyền với các bảng khác; cơ sở dữ liệu đồ thị chỉ
 bật theo phiên cho truy vấn nhiều bước. Tầng ngữ nghĩa này làm nền cho một trợ lý dữ liệu: trợ lý đọc qua đồ thị và tầng
-chỉ số, và mọi câu trả lời phải mang trích dẫn được kiểm tự động. \Cref{ch:thiet-ke} trình bày thiết kế, còn
-\cref{ch:dong-gop} đo trợ lý này với một cấu hình text-to-SQL làm đối chứng.
+chỉ số, và mọi câu trả lời phải mang trích dẫn được kiểm tự động. Cùng đồ thị đó cũng là nguồn đặc trưng quan hệ cho
+các mô hình rủi ro. \Cref{ch:thiet-ke} trình bày thiết kế, còn \cref{ch:dong-gop} đo trợ lý với một cấu hình
+text-to-SQL làm đối chứng, và đo các mô hình rủi ro có và không có đặc trưng đồ thị.
 
 \begin{table}[htbp]
 \centering\small
@@ -105,7 +106,7 @@ Lưu đồ thị & Cơ sở dữ liệu đồ thị thường trực & Bảng Ic
 Phân quyền & Riêng cho từng hệ & Một lớp Lake Formation cho cả bảng và đồ thị \\
 Sự cố dữ liệu & Xử lý theo từng job & Khoá idempotent ở mọi bước ghi; chạy bù từ tầng thô \\
 Hỏi đáp bằng ngôn ngữ tự nhiên & Text-to-SQL & Trợ lý dữ liệu dùng công cụ trên đồ thị, kiểm trích dẫn \\
-Phát hiện rủi ro & Hệ thống riêng cho từng loại & Hai luồng trên cùng lakehouse \\
+Phát hiện rủi ro & Hệ thống riêng cho từng loại & Hai luồng trên cùng lakehouse, thêm đặc trưng quan hệ từ đồ thị \\
 Hạ tầng & Dựng tay & Terraform, CI/CD \\
 \bottomrule
 \end{tabularx}
@@ -375,7 +376,7 @@ F5 & Phân quyền theo vai trò: che cột PII, lọc dòng theo khách, giới
 F6 (P) & Tầng ngữ nghĩa: ontology, đồ thị tri thức dựng từ dữ liệu lakehouse, suy diễn & \cref{sec:onto} \\
 F7 & Trợ lý dữ liệu trả lời câu hỏi bằng tiếng Việt, có trích dẫn kiểm chứng được & \cref{sec:agent} \\
 F8 (P) & Phát hiện gian lận thẻ theo thời gian thực & \cref{sec:rui-ro} \\
-F9 (P) & Phát hiện rửa tiền theo kiểu hình giao dịch & \cref{sec:rui-ro} \\
+F9 (P) & Phát hiện rửa tiền theo kiểu hình giao dịch; xếp hạng lại cảnh báo và chấm rủi ro tín dụng bằng đặc trưng từ đồ thị & \cref{sec:rui-ro} \\
 F10 (P) & Dashboard tuân thủ và màn hình điều tra cảnh báo & \cref{sec:ung-dung} \\
 F11 & Phục vụ gợi ý sản phẩm cho kênh số qua API & \cref{sec:ung-dung} \\
 F12 & Vận hành nền tảng ngay trên ứng dụng: chạy, dừng, tạm dừng job; sửa cấu hình; backfill; bật tắt streaming; giám sát và chi phí & \cref{sec:ung-dung} \\
