@@ -714,3 +714,47 @@ Số node theo nguồn (nghiệm thu 12-07, `docs/onto-acceptance.md`, tổng 3.
 - **Neptune là bản chiếu, không phải nguồn.** Nguồn là `track_a_onto` trên Iceberg. Neptune nạp lại bằng tay theo phiên
   để chạy truy vấn nhiều bước; sau mỗi lần nạp phải đối chiếu số node / cạnh với Iceberg.
 
+## Đóng góp của tầng ngữ nghĩa vào phát hiện rủi ro (12-29)
+
+Hai thực nghiệm, mỗi cái so **bản cơ sở không dùng ontology** với **bản thêm đặc trưng đọc từ `track_a_onto`**. Cùng
+model, cùng phép chia, chỉ khác nhóm đặc trưng. Code ở repo ETL `risk/` (`python -m risk.credit_berka`,
+`python -m risk.aml_triage`). Báo cáo đầy đủ ở `bao-cao/rui-ro/`. Phần nặng (ghép đặc trưng) chạy trên Athena; train
+và đánh giá chạy trên máy cá nhân. Chi phí AWS dưới 0,05 USD.
+
+**1. Rủi ro tín dụng Berka** (`bao-cao/rui-ro/credit-berka.md`): tại ngày giải ngân, dự đoán khoản vay có vấn đề
+(status B / D). 682 khoản, 76 có vấn đề, dữ liệu ngân hàng thật đã ẩn danh.
+
+| | ROC-AUC | PR-AUC |
+|---|---:|---:|
+| F0: đặc trưng phẳng từ silver (số dư, dòng tiền, phạt lãi, điều khoản, quận) | 0,891 | 0,684 |
+| F0 + đặc trưng đồ thị (sản phẩm theo cây lớp, đồng sở hữu, đối tác, phân cấp địa lý) | **0,924** | **0,741** |
+
+LightGBM, 10 lần × 5 fold. Chênh +0,033 AUC (p = 0,002) và +0,057 PR-AUC (p = 0,003), theo corrected resampled t-test.
+Logistic regression: 0,850 → 0,920. Chia theo thời gian (học trước 1997): 0,926 → 0,951. Xáo nhãn cho AUC khoảng 0,45.
+
+**2. Lọc cảnh báo rửa tiền IBM AML** (`bao-cao/rui-ro/aml-triage.md`): xếp hạng lại 196.493 cảnh báo của 4 luật. Học các
+ngày 01–09, kiểm các ngày 10–16. Nhãn dương: cảnh báo có ít nhất một giao dịch rửa tiền (tỉ lệ nền 4,2%).
+
+| Cách xếp | PR-AUC | Precision ở 1.000 cảnh báo đầu | Cảnh báo cần xem để giữ 90% số vụ |
+|---|---:|---:|---:|
+| Luật hiện tại (mức, score) | 0,075 | 11,8% | 58,2% |
+| R0: model trên đặc trưng của luật | 0,191 | 60,4% | 67,9% |
+| R0 + quan hệ trên đồ thị (cùng chủ, quan hệ đã có, vụ đã biết) | **0,320** | 87,1% | **33,1%** |
+| R0 + mọi đặc trưng đồ thị (thêm hồ sơ pháp nhân / ngân hàng) | 0,374 | 93,7% | 17,9% |
+
+Xáo nhãn cho PR-AUC 0,035, xấp xỉ tỉ lệ nền. CI 95% của chênh PR-AUC (bootstrap theo tài khoản): [0,171; 0,194].
+
+**Đọc đúng:**
+- **Ontology giúp được ở khâu phát hiện**, không chỉ ở khâu hỏi đáp: thêm ngữ cảnh quan hệ từ đồ thị làm cả hai bài toán
+  tốt hơn rõ, có ý nghĩa thống kê.
+- **Đóng góp là của đặc trưng quan hệ, không phải dữ liệu mới.** Thông tin gốc vẫn nằm ở silver. Đồ thị cho một lối truy
+  vấn chung (chủ sở hữu, đồng sở hữu, đối tác, cây lớp, phân cấp địa lý, vụ đã biết) nên các đặc trưng này dựng được ở
+  cùng một chỗ cho mọi nguồn.
+- **Hồ sơ pháp nhân (O2) mạnh nhất nhưng dễ là dấu vết của bộ sinh dữ liệu IBM.** Kết luận nên dựa trên dòng chỉ có đặc
+  trưng quan hệ (0,191 → 0,320).
+- **Luật thuần ontology "bỏ cảnh báo mà mọi đối tác cùng chủ" gần như vô tác dụng** trên IBM (bỏ 0,1% cảnh báo): bộ dữ
+  liệu này ít chuyển tiền giữa các tài khoản của cùng một pháp nhân.
+- **Liên đới nợ xấu qua đối tác ở Berka gần như rỗng:** khách Berka hầu như không dùng chung tài khoản đối tác. Phần đóng
+  góp của nhóm đối tác chủ yếu đến từ số đối tác và số ngân hàng đối tác.
+- **Giới hạn:** Berka mẫu nhỏ (76 ca dương); bảng `disp` không có ngày nên đồng sở hữu có thể gồm người thêm sau giải ngân.
+  IBM AML là dữ liệu tổng hợp, chỉ 16 ngày; nhóm "vụ đã biết" giả định vụ kết thúc thì đã được xác nhận.
