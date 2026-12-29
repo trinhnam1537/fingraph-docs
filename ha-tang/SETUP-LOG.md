@@ -1348,6 +1348,32 @@ vì `kafka_enabled = true`. Muốn giữ luồng tắt lâu dài thì đặt `ka
 14 file cấu hình ClickHouse/Grafana trên S3 bị xoá, bật lại thì Terraform tải lên lại). Muốn bật lại streaming: apply đầy
 đủ (refresh) để dựng máy, rồi `sudo /opt/fingraph/bin/streaming.sh start` qua SSM.
 
+### Chạy toàn bộ sourcing một lần bằng lịch EventBridge (12-29, 18:26 UTC = 01:26 giờ VN 12-30), lấy minh chứng slide
+
+Kiểm trước (12-29, 18:15Z): 49 entry trong repo, 38 entry `enabled: true`, chưa entry nào bật lịch. Bỏ ra 9 entry chắc
+chắn hỏng: 8 entry JDBC `corebank_*` (Postgres nguồn chạy trên máy Kafka, máy đã bị thu hồi spot) và
+`cards_authorizations` (profile `edge`, cũng chạy trên máy Kafka). Còn 30 entry. Glue `src-shell` cho 50 lần chạy song
+song, `src-spark` cho 10 (6 entry Spark), nên chạy cùng lúc không vướng giới hạn.
+
+Cách làm: **hotfix trực tiếp bảng `fingraph-dev-src-job-config`** (role data engineer), không sửa YAML. Mỗi entry:
+`schedule_enabled = true`, `schedule_expression = at(2026-12-29T18:26:00)` (lịch chạy **một lần**, UTC),
+`config_origin = hotfix`, `hotfix_by`, `hotfix_at`, bỏ `paused`. DynamoDB Stream gọi Lambda `schedule-sync`
+(`SCHEDULES_ENABLED=true`), Lambda tạo 30 lịch `src-<job>` trong group `fingraph-dev-jobs`, đích Lambda `fingraph-dev-trigger`.
+
+```powershell
+# Chạy lại (đổi giờ trong at(...), danh sách entry như trên). Script ở scratchpad, nội dung chính:
+#   table.update_item(Key={"job_name": n}, UpdateExpression="SET schedule_enabled=:t, schedule_expression=:e,
+#     config_origin=:h, hotfix_by=:b, hotfix_at=:a REMOVE paused", ...)
+aws scheduler list-schedules --group-name fingraph-dev-jobs --profile fg-de-mcp          # 30 lịch ENABLED
+aws scheduler get-schedule --group-name fingraph-dev-jobs --name src-santander_train --profile fg-de-mcp
+```
+
+Kết quả tạo lịch: 30/30 lịch `ENABLED`, `at(2026-12-29T18:26:00)`, múi giờ UTC. Kết quả chạy: xem dòng bổ sung bên dưới.
+
+**Hoàn tác:** lịch `at()` chỉ chạy một lần, xong thì nằm yên. Lần deploy ETL kế tiếp, `config-sync` thấy
+`config_origin = hotfix` nên in cảnh báo, ghi lại `schedule_enabled`/`schedule_expression` theo YAML (đang tắt), và
+`schedule-sync` xoá 30 lịch. Muốn dọn ngay: đặt `schedule_enabled = false` cho 30 entry, hoặc tạm dừng lịch trên app.
+
 ### Bật lại luồng streaming thẻ, kiểm Neptune (12-28, 14:51Z), ĐÃ chạy
 
 - `sudo /opt/fingraph/bin/streaming.sh start` qua SSM trên `i-0f1064eac4a064a7e`. Kết quả:
