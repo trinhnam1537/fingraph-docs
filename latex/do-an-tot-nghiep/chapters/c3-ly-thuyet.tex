@@ -97,7 +97,7 @@ EventBridge & Lịch chạy và sự kiện ``job chạy xong'' để nối nạ
 DynamoDB & Bảng khoá--giá trị: cấu hình job, nhật ký chạy, bảng phục vụ gợi ý \\
 EC2, SSM & Máy nguồn (Kafka, Postgres, ClickHouse) và máy cổng web; truy cập qua Session Manager, không mở cổng SSH \\
 Neptune & Cơ sở dữ liệu đồ thị cho truy vấn đường đi nhiều bước, bật theo phiên~\cite{aws2026neptune} \\
-Bedrock & Gọi mô hình ngôn ngữ lớn cho AI agent \\
+Bedrock & Gọi mô hình ngôn ngữ lớn cho trợ lý dữ liệu \\
 Secrets Manager, KMS & Lưu mật khẩu nguồn; khoá mã hoá \\
 CloudWatch, SNS, Cost Explorer & Log, báo động, theo dõi chi phí \\
 Cognito, CloudFront, ECR & Đăng nhập người dùng, phân phối HTTPS, kho image của cổng web \\
@@ -267,8 +267,8 @@ $\mathrm{Bin}(b + c, \tfrac{1}{2})$. Khoảng tin cậy của chênh lệch tỉ
 bootstrap~\cite{efron1993bootstrap}: lấy mẫu lại các câu hỏi có hoàn lại nhiều lần, tính chênh lệch trên mỗi mẫu, rồi lấy
 các phân vị 2,5\% và 97,5\%.
 
-\textbf{Áp dụng.} Agent của đề tài dùng vòng lặp công cụ tự viết trên Claude qua Bedrock, 13 công cụ hẹp trên đồ thị và
-gold, kiểm trích dẫn tất định, và được công bố qua MCP. Nó được so với một agent text-to-SQL làm đối chứng bằng kiểm định
+\textbf{Áp dụng.} Trợ lý dữ liệu của đề tài dùng vòng lặp công cụ tự viết trên Claude qua Bedrock, 13 công cụ hẹp trên đồ thị và
+gold, kiểm trích dẫn tất định, và được công bố qua MCP. Nó được so với một cấu hình text-to-SQL làm đối chứng bằng kiểm định
 McNemar và khoảng tin cậy bootstrap (\cref{sec:agent,sec:dg-agent}).
 
 \section{Hạ tầng dưới dạng mã và CI/CD}\label{sec:iac}

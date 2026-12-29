@@ -2,26 +2,26 @@
 
 % Nguồn: tóm từ các chương 1, 4, 5, 6 (mọi số liệu đã có nguồn ở chương tương ứng)
 Dữ liệu của một ngân hàng nằm rải rác ở nhiều hệ thống: core banking, giao dịch thẻ, chuyển tiền liên ngân hàng, danh sách
-cấm vận, mỗi hệ thống một lược đồ riêng. Các bài toán rủi ro như gian lận thẻ, rửa tiền và sàng lọc cấm vận
-lại cần nối dữ liệu xuyên nguồn, cần biết ``khách hàng'', ``tài khoản'', ``sản phẩm'' ở mỗi nguồn là gì. Trợ lý dùng mô hình
-ngôn ngữ lớn có thể giúp nhân viên tra cứu, nhưng chỉ dùng được khi mọi câu trả lời có căn cứ trong dữ liệu. Đồ án này xây
-dựng một nền tảng phân tích dữ liệu ngân hàng trên kiến trúc Cloud Data Lakehouse, có tầng ngữ nghĩa dữ liệu, và dùng nó
-để đánh giá các bài toán phát hiện rủi ro.
+cấm vận, mỗi hệ thống một lược đồ riêng. Gom chúng về một nơi mới là bước đầu. Phần khó là giữ dữ liệu đúng khi nguồn đổi
+lược đồ, khi sự kiện bị giao trùng, khi job chết giữa chừng hay dữ liệu đến trễ. Các bài toán rủi ro như gian lận thẻ và
+rửa tiền lại cần dữ liệu đúng và đủ lịch sử. Đồ án này xây dựng một nền tảng phân tích dữ liệu ngân hàng trên kiến trúc
+Cloud Data Lakehouse, có tầng ngữ nghĩa dữ liệu làm nền cho một trợ lý dữ liệu, và dùng bài toán phát hiện rủi ro để đánh
+giá nền tảng.
 
-Nền tảng gồm ba phần. Phần thứ nhất là lakehouse trên AWS: dữ liệu lưu trên S3 theo định dạng Apache Iceberg, xử lý bằng
-Glue theo kiến trúc medallion, truy vấn bằng Athena, phân quyền theo vai trò bằng Lake Formation; toàn bộ hạ tầng khai báo
-bằng Terraform và triển khai qua GitHub Actions. Tầng nạp được cấu hình hoá cho 12 nhóm nguồn với 49 entry, chạy lại không
-sinh trùng dữ liệu. Phần thứ hai là ontology và đồ thị tri thức dựng ngay trong Iceberg, có định danh tất định, thời gian
-hiệu lực trên từng cạnh và bao đóng tính sẵn; Amazon Neptune chỉ bật theo phiên khi cần duyệt đồ thị. Phần thứ ba là AI
-agent dùng công cụ trên đồ thị và tầng chỉ số, mọi câu trả lời phải trích định danh nguồn. Trên nền đó, đồ án dựng luồng
-giao dịch thẻ realtime (Redpanda, ClickHouse, Grafana), luật phát hiện gian lận có backtest đúng thời điểm, luật rửa tiền
-theo kiểu hình đồ thị, hàng đợi duyệt cấm vận, và một ứng dụng web dùng chung cho nhân viên nghiệp vụ và nhóm vận hành nền tảng.
+Trọng tâm là nền tảng dữ liệu trên AWS. Dữ liệu lưu trên S3 theo định dạng Apache Iceberg, xử lý bằng Glue theo kiến trúc
+medallion, truy vấn bằng Athena, phân quyền theo vai trò bằng Lake Formation. Toàn bộ hạ tầng khai báo bằng Terraform và
+triển khai qua GitHub Actions. Tầng nạp được cấu hình hoá cho 12 nhóm nguồn với 49 entry. Mỗi loại sự cố dữ liệu có một
+cơ chế riêng: tách lược đồ giữa tầng thô và silver, khoá idempotent ở mọi bước ghi, từ chối dữ liệu trễ có chủ đích, thứ
+tự ghi ``dữ liệu trước, mốc sau'', và chạy bù từ tầng thô có mốc để quay lui. Tầng ngữ nghĩa gồm ontology và đồ thị tri
+thức dựng ngay trong Iceberg. Trên đó, một trợ lý dữ liệu chỉ đọc trả lời câu hỏi tiếng Việt của nhân viên và của nhóm vận
+hành, và mọi câu trả lời phải trích định danh nguồn. Hai luồng phát hiện rủi ro chạy thẳng trên lakehouse: gian lận thẻ
+realtime (Redpanda, ClickHouse, Grafana) có backtest đúng thời điểm, và luật rửa tiền theo kiểu hình giao dịch.
 
-Đồ thị đạt 3,4 triệu nút và 8,5 triệu cạnh, qua 11/11 mục nghiệm thu và trả lời được 17/20 câu hỏi năng lực. Phân quyền đạt
-17/17 mục kiểm. Trên 50 câu hỏi chung, agent có căn cứ đúng
-90\% so với 68\% của agent text-to-SQL đối chứng (McNemar $p = 0{,}015$). Hạn chế chính: phần lớn dữ liệu là dữ liệu mô phỏng
-hoặc tổng hợp, kết quả agent mới có một lượt chạy trên bộ câu do tác giả viết, và luật rửa tiền bắt được 63--89\% số vụ nhưng báo nhầm nhiều ở mức giao dịch. Các kết quả
-vì vậy chứng minh tính đúng của cơ chế, chưa phải chất lượng trên dữ liệu ngân hàng thật.
+Luồng streaming bị giết giữa chừng vẫn không mất, không trùng bản ghi nào. Phân quyền đạt 17/17 mục kiểm. Đồ thị đạt 3,4
+triệu nút và 8,5 triệu cạnh, qua 11/11 mục nghiệm thu. Trên 50 câu hỏi chung, trợ lý dữ liệu đúng 90\% so với 68\% của
+text-to-SQL (McNemar $p = 0{,}015$). Hạn chế chính: phần lớn dữ liệu là dữ liệu mô phỏng hoặc tổng hợp, đánh giá trợ lý
+mới có một lượt, và luật rửa tiền bắt được 63--89\% số vụ nhưng báo nhầm nhiều ở mức giao dịch. Các kết quả vì vậy chứng
+minh tính đúng của cơ chế, chưa phải chất lượng trên dữ liệu ngân hàng thật.
 
 \vspace{0.3cm}
 \begin{flushright}

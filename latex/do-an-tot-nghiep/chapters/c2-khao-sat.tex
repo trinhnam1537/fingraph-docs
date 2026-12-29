@@ -22,13 +22,14 @@ riêng:
         thường đến trễ nhiều ngày.
 \end{itemize}
 
-Các bài toán rủi ro lại cần nối dữ liệu xuyên các nguồn đó. Phát hiện rửa tiền cần đi theo dòng tiền qua nhiều tài khoản
-rồi tìm chủ sở hữu; sàng lọc cấm vận cần so tên khách nội bộ với danh sách bên ngoài; phát hiện gian lận thẻ cần so một
-giao dịch mới với hành vi lịch sử của chính thẻ đó. Ngoài ra, khi nhân viên muốn hỏi dữ liệu bằng ngôn ngữ tự nhiên, câu
+Các nguồn đó lại thay đổi liên tục: lược đồ đổi không báo trước, dữ liệu đến trễ, có lúc trả thiếu, có lúc bị sửa hồi tố.
+Một nền tảng gom chúng về phải giữ được dữ liệu đúng qua mọi sự cố đó, và chạy lại được bất cứ lúc nào mà không làm trùng.
+Các bài toán rủi ro phụ thuộc trực tiếp vào điều này. Phát hiện rửa tiền cần đi theo dòng tiền qua hàng chục triệu giao
+dịch; phát hiện gian lận thẻ cần so một giao dịch mới với hành vi lịch sử của chính thẻ đó. Ngoài ra, khi nhân viên muốn hỏi dữ liệu bằng ngôn ngữ tự nhiên, câu
 trả lời phải chỉ ra được nó dựa trên bản ghi nào, vì ngân hàng là ngành bị kiểm toán.
 
-Ba yêu cầu đó (tích hợp nhiều nguồn với chi phí hợp lý, có mô hình nghiệp vụ dùng chung để nối dữ liệu, và trả lời có căn
-cứ) là các tiêu chí dùng để so sánh các kiến trúc dưới đây.
+Ba yêu cầu đó (tích hợp nhiều nguồn với chi phí hợp lý và chịu được sự cố dữ liệu, có mô hình nghiệp vụ dùng chung để
+nối dữ liệu, và trả lời có căn cứ) là các tiêu chí dùng để so sánh các kiến trúc dưới đây.
 
 \subsection{Kho dữ liệu, hồ dữ liệu và lakehouse}
 
@@ -87,9 +88,9 @@ kiểu, nhưng vẫn cần một lớp kiểm tra để chắc rằng mọi dữ
 
 \textbf{Vị trí của đề tài.} \Cref{tab:vi-tri-de-tai} tóm tắt cách đề tài kết hợp các hướng trên. Đồ thị tri thức được lưu
 ngay trong lakehouse dưới dạng bảng Iceberg, dùng chung catalog và phân quyền với các bảng khác; cơ sở dữ liệu đồ thị chỉ
-bật theo phiên cho truy vấn nhiều bước. Agent đọc qua đồ thị và tầng chỉ số, và mọi câu trả lời phải mang trích dẫn được
-kiểm tự động. \Cref{ch:thiet-ke} trình bày thiết kế, còn \cref{ch:dong-gop} đo agent này với một agent text-to-SQL làm
-đối chứng.
+bật theo phiên cho truy vấn nhiều bước. Tầng ngữ nghĩa này làm nền cho một trợ lý dữ liệu: trợ lý đọc qua đồ thị và tầng
+chỉ số, và mọi câu trả lời phải mang trích dẫn được kiểm tự động. \Cref{ch:thiet-ke} trình bày thiết kế, còn
+\cref{ch:dong-gop} đo trợ lý này với một cấu hình text-to-SQL làm đối chứng.
 
 \begin{table}[htbp]
 \centering\small
@@ -102,8 +103,9 @@ Lưu trữ phân tích & Kho dữ liệu hoặc hồ dữ liệu & Lakehouse Ice
 Mô hình nghiệp vụ & Mô hình chiều cho từng mảng báo cáo & Ontology dùng chung (TBox), đồ thị dựng từ silver \\
 Lưu đồ thị & Cơ sở dữ liệu đồ thị thường trực & Bảng Iceberg; Neptune bật theo phiên \\
 Phân quyền & Riêng cho từng hệ & Một lớp Lake Formation cho cả bảng và đồ thị \\
-Hỏi đáp bằng ngôn ngữ tự nhiên & Text-to-SQL & Agent dùng công cụ trên đồ thị, kiểm trích dẫn \\
-Phát hiện rủi ro & Hệ thống riêng cho từng loại & Ba luồng trên cùng lakehouse và đồ thị \\
+Sự cố dữ liệu & Xử lý theo từng job & Khoá idempotent ở mọi bước ghi; chạy bù từ tầng thô \\
+Hỏi đáp bằng ngôn ngữ tự nhiên & Text-to-SQL & Trợ lý dữ liệu dùng công cụ trên đồ thị, kiểm trích dẫn \\
+Phát hiện rủi ro & Hệ thống riêng cho từng loại & Hai luồng trên cùng lakehouse \\
 Hạ tầng & Dựng tay & Terraform, CI/CD \\
 \bottomrule
 \end{tabularx}
@@ -243,8 +245,8 @@ Phân hệ & Use case chi tiết & Thiết kế \\
 Nền tảng dữ liệu & Khai báo entry nguồn; chạy theo lịch hoặc chạy tay; chạy lại từ checkpoint; theo dõi lượt chạy; khai báo entry silver; bảo trì bảng; xem chi phí; vận hành job, hotfix entry, backfill và SQL ghi có chặn trên Workspace & \cref{sec:ha-tang,sec:sourcing,sec:silver,sec:gold,sec:ung-dung} \\
 Quản trị và phân quyền & Cấp persona; che cột PII; lọc dòng theo khách; giới hạn lượng quét; kiểm phân quyền & \cref{sec:ha-tang} \\
 Tầng ngữ nghĩa & Sửa TBox; dựng đồ thị; suy diễn; kiểm luật bằng SHACL; nghiệm thu; nạp Neptune theo phiên & \cref{sec:onto} \\
-Trợ lý AI & Hỏi đáp có trích dẫn; giải thích liên hệ giữa hai thực thể; hỏi qua MCP & \cref{sec:agent} \\
-Phát hiện rủi ro & Cảnh báo thẻ realtime; backtest luật thẻ; phát hiện rửa tiền theo kiểu hình; điều tra cảnh báo; sàng lọc cấm vận; tổng quan tuân thủ & \cref{sec:rui-ro,sec:ung-dung} \\
+Trợ lý dữ liệu & Hỏi đáp có trích dẫn cho nhân viên; hỏi trạng thái job, độ tươi, checkpoint cho nhóm nền tảng; hỏi qua MCP & \cref{sec:agent} \\
+Phát hiện rủi ro & Cảnh báo thẻ realtime; backtest luật thẻ; phát hiện rửa tiền theo kiểu hình; điều tra cảnh báo; xem ứng viên trùng tên; tổng quan tuân thủ & \cref{sec:rui-ro,sec:ung-dung} \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -317,12 +319,12 @@ Tác nhân phụ & Mô hình ngôn ngữ trên Bedrock, Athena, Neptune \\
 Tiền điều kiện & Người dùng đã đăng nhập; còn hạn mức câu hỏi trong ngày \\
 Hậu điều kiện & Câu trả lời có trích dẫn đã qua kiểm căn cứ, hoặc lời từ chối có lý do \\
 Luồng sự kiện chính & 1. Người dùng gõ câu hỏi bằng tiếng Việt.\newline
-2. Agent chọn công cụ (tra thực thể, lân cận, đường đi, chỉ số\ldots) và gọi, có thể qua nhiều lượt.\newline
+2. Trợ lý chọn công cụ (tra thực thể, lân cận, đường đi, chỉ số\ldots) và gọi, có thể qua nhiều lượt.\newline
 3. Mỗi kết quả công cụ mang định danh của nút hoặc cạnh.\newline
-4. Agent viết câu trả lời, gắn trích dẫn cho từng dữ kiện.\newline
+4. Trợ lý viết câu trả lời, gắn trích dẫn cho từng dữ kiện.\newline
 5. Bộ kiểm căn cứ đối chiếu trích dẫn với các định danh đã thấy rồi hiện câu trả lời. \\
 Luồng phát sinh & 1a. Hết hạn mức: hệ thống báo mở lại vào ngày hôm sau.\newline
-2a. Câu hỏi ngoài dữ liệu hoặc ngoài quyền: agent từ chối và nêu lý do.\newline
+2a. Câu hỏi ngoài dữ liệu hoặc ngoài quyền: trợ lý từ chối và nêu lý do.\newline
 5a. Có trích dẫn không khớp: câu trả lời bị đánh dấu không qua kiểm căn cứ. \\
 \end{dactauc}
 
@@ -342,14 +344,13 @@ Luồng phát sinh & 2a. Ô ``Tin cuối từ Kafka'' tăng dần: luồng đã 
 \begin{dactauc}{Đặc tả use case UC9: Điều tra cảnh báo rửa tiền}{tab:uc8}
 Tên use case & Điều tra cảnh báo rửa tiền \\
 Tác nhân chính & Chuyên viên AML \\
-Tác nhân phụ & Athena, trợ lý AI, Neptune \\
+Tác nhân phụ & Athena \\
 Tiền điều kiện & Job phát hiện theo kiểu hình đã chạy; chuyên viên đăng nhập bằng MFA \\
 Hậu điều kiện & Lần mở hồ sơ được ghi vào log kiểm toán \\
 Luồng sự kiện chính & 1. Chuyên viên mở danh sách cảnh báo, lọc theo kiểu hình và mức độ.\newline
 2. Chuyên viên chọn ``Mở hồ sơ'' của một cảnh báo.\newline
 3. Hệ thống hiện sơ đồ dòng tiền (tài khoản bị cảnh báo được tô màu), chủ các tài khoản và bảng giao dịch.\newline
-4. Hệ thống ghi sự kiện \ma{aml\_alert\_view} kèm người xem.\newline
-5. Khi cần, chuyên viên hỏi trợ lý AI về liên hệ giữa hai thực thể. \\
+4. Hệ thống ghi sự kiện \ma{aml\_alert\_view} kèm người xem. \\
 Luồng phát sinh & 1a. Job chưa chạy: hệ thống báo ``Chưa có cảnh báo''.\newline
 2a. Mã hồ sơ sai định dạng: hệ thống báo lỗi nhập và không truy vấn. \\
 \end{dactauc}
@@ -368,17 +369,18 @@ Mã & Yêu cầu & Đáp ứng \\
 \midrule
 F1 & Nạp dữ liệu từ nhiều loại nguồn (CSDL quan hệ, luồng Kafka, tệp, API) bằng cấu hình, hỗ trợ nạp tăng dần & \cref{sec:sourcing} \\
 F2 & Chuẩn hoá dữ liệu vào tầng silver, giữ lịch sử thay đổi (SCD2) và chạy lại không trùng & \cref{sec:silver} \\
-F3 (P) & Xây dựng bảng fact và dimension cho phân tích & \cref{sec:gold} \\
-F4 & Phân quyền theo vai trò: che cột PII, lọc dòng theo khách, giới hạn lượng quét & \cref{sec:ha-tang} \\
-F5 (P) & Tầng ngữ nghĩa: ontology, đồ thị tri thức dựng từ dữ liệu lakehouse, suy diễn & \cref{sec:onto} \\
-F6 & Trợ lý AI trả lời câu hỏi bằng tiếng Việt, có trích dẫn kiểm chứng được & \cref{sec:agent} \\
-F7 (P) & Phát hiện gian lận thẻ theo thời gian thực & \cref{sec:rui-ro} \\
-F8 (P) & Phát hiện rửa tiền và sàng lọc cấm vận & \cref{sec:rui-ro} \\
-F9 (P) & Dashboard tuân thủ và màn hình điều tra cảnh báo & \cref{sec:ung-dung} \\
-F10 & Phục vụ gợi ý sản phẩm cho kênh số qua API & \cref{sec:ung-dung} \\
-F11 & Vận hành nền tảng ngay trên ứng dụng: chạy, dừng, tạm dừng job; sửa cấu hình; backfill; bật tắt streaming; giám sát và chi phí & \cref{sec:ung-dung} \\
-F12 (P) & Đo độ trễ, thông lượng, thời gian truy vấn và so sánh công nghệ & \cref{sec:hieu-nang} \\
-F13 (P) & Đánh giá chất lượng phát hiện rủi ro & \cref{sec:dg-rui-ro} \\
+F3 & Xử lý sự cố dữ liệu: thay đổi lược đồ, dữ liệu trùng, trễ, thiếu, bị xoá; lỗi giữa chừng; chạy bù và khôi phục & \cref{sec:van-de-du-lieu} \\
+F4 (P) & Xây dựng bảng fact và dimension cho phân tích & \cref{sec:gold} \\
+F5 & Phân quyền theo vai trò: che cột PII, lọc dòng theo khách, giới hạn lượng quét & \cref{sec:ha-tang} \\
+F6 (P) & Tầng ngữ nghĩa: ontology, đồ thị tri thức dựng từ dữ liệu lakehouse, suy diễn & \cref{sec:onto} \\
+F7 & Trợ lý dữ liệu trả lời câu hỏi bằng tiếng Việt, có trích dẫn kiểm chứng được & \cref{sec:agent} \\
+F8 (P) & Phát hiện gian lận thẻ theo thời gian thực & \cref{sec:rui-ro} \\
+F9 (P) & Phát hiện rửa tiền theo kiểu hình giao dịch & \cref{sec:rui-ro} \\
+F10 (P) & Dashboard tuân thủ và màn hình điều tra cảnh báo & \cref{sec:ung-dung} \\
+F11 & Phục vụ gợi ý sản phẩm cho kênh số qua API & \cref{sec:ung-dung} \\
+F12 & Vận hành nền tảng ngay trên ứng dụng: chạy, dừng, tạm dừng job; sửa cấu hình; backfill; bật tắt streaming; giám sát và chi phí & \cref{sec:ung-dung} \\
+F13 (P) & Đo độ trễ, thông lượng, thời gian truy vấn và so sánh công nghệ & \cref{sec:hieu-nang} \\
+F14 (P) & Đánh giá chất lượng phát hiện rủi ro & \cref{sec:dg-rui-ro} \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -393,8 +395,9 @@ F13 (P) & Đánh giá chất lượng phát hiện rủi ro & \cref{sec:dg-rui-r
 Nhóm & Yêu cầu \\
 \midrule
 Bảo mật & Đăng nhập có MFA; mọi truy cập dữ liệu qua persona IAM với quyền tối thiểu; máy chủ không mở cổng vào từ Internet; PII không vào kho nóng realtime \\
-Kiểm toán được & Mọi câu trả lời của agent có trích dẫn tới bản ghi; thao tác nghiệp vụ trên ứng dụng được ghi log kiểm toán; bảng Iceberg giữ snapshot để truy lại \\
+Kiểm toán được & Mọi câu trả lời của trợ lý dữ liệu có trích dẫn tới bản ghi; thao tác nghiệp vụ trên ứng dụng được ghi log kiểm toán; bảng Iceberg giữ snapshot để truy lại \\
 Tái lập & Toàn bộ hạ tầng khai báo bằng Terraform; mã phát hành theo commit; chạy lại một job không làm trùng dữ liệu \\
+Chịu lỗi & Job chết giữa chừng không mất, không trùng dữ liệu; mọi tầng dựng lại được từ tầng thô; khôi phục được khi xoá nhầm \\
 Mở rộng & Thêm nguồn bằng một tệp YAML, không sửa mã; tăng quy mô bằng đổi cấu hình worker \\
 Độ trễ & Cảnh báo thẻ trong vài giây; tra gợi ý cho kênh số dưới 1 giây; truy vấn phân tích trong vài giây \\
 Chi phí & Toàn bộ môi trường dưới 80~USD/tháng; dịch vụ đắt (Neptune) chỉ bật theo phiên \\
@@ -404,4 +407,4 @@ Vận hành & Phát hành và lùi phiên bản bằng một con trỏ; log tậ
 \end{table}
 
 Các yêu cầu về độ trễ và chi phí được kiểm bằng số đo ở \cref{sec:hieu-nang}. Yêu cầu bảo mật được kiểm bằng script
-nghiệm thu phân quyền và bằng các câu hỏi tấn công trong bộ đánh giá agent (\cref{sec:dg-phan-quyen,sec:dg-agent}).
+nghiệm thu phân quyền và bằng các câu hỏi tấn công trong bộ đánh giá trợ lý dữ liệu (\cref{sec:dg-phan-quyen,sec:dg-agent}).

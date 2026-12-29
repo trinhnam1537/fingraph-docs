@@ -1,5 +1,5 @@
 \chapter{Thiết kế, triển khai và đánh giá hệ thống}\label{ch:thiet-ke}
-% Chương dài nhất. Lakehouse trên AWS viết kỹ (4.1-4.5), sau đó tầng ngữ nghĩa, agent, rủi ro.
+% Chương dài nhất. Nền tảng dữ liệu viết kỹ (4.1-4.6, gồm xử lý vấn đề dữ liệu), sau đó tầng ngữ nghĩa và trợ lý dữ liệu, rủi ro.
 
 Chương này trình bày hệ thống theo thứ tự dữ liệu đi qua: hạ tầng AWS, tầng nạp, tầng silver, tầng gold, rồi tới tầng
 ngữ nghĩa, AI agent, các luồng phát hiện rủi ro và ứng dụng. Mọi tên tài nguyên trong chương là tên thật trên môi
@@ -146,8 +146,10 @@ Postgres công khai, chỉ SSL, \ma{scram-sha-256}, tài khoản chỉ đọc & 
 \subsection{Lưu trữ: một bucket, chia tầng theo tiền tố}\label{ssec:luu-tru}
 
 Toàn bộ dữ liệu nằm trong một bucket \ma{fingraph-lakehouse-dev-<account>}. Bucket bật mã hoá phía máy chủ
-(SSE-S3) và chặn mọi truy cập công khai. \textbf{Versioning của S3 tắt có chủ đích}: Iceberg đã tự giữ phiên bản bằng
-snapshot, bật thêm versioning thì lưu trữ bị trả tiền hai lần. \Cref{tab:tien-to} liệt kê các tiền tố và luật vòng đời.
+(SSE-S3) và chặn mọi truy cập công khai. Lúc đầu versioning của S3 tắt, vì Iceberg đã tự giữ phiên bản bằng snapshot.
+Lần rà soát backup ngày 19/12 cho thấy snapshot không che được việc xoá nhầm tiền tố hay \ma{DROP TABLE ... PURGE}. Vì
+vậy từ 20/12 versioning được bật, và bản cũ chỉ giữ 14 ngày để chi phí dưới 1~USD mỗi tháng
+(\cref{ssec:khoi-phuc}). \Cref{tab:tien-to} liệt kê các tiền tố và luật vòng đời.
 
 \begin{table}[htbp]
 \centering\small
@@ -156,7 +158,7 @@ snapshot, bật thêm versioning thì lưu trữ bị trả tiền hai lần. \C
 \toprule
 Tiền tố & Database Glue & Nội dung, vòng đời \\
 \midrule
-\ma{landing/\allowbreak<dataset>/\allowbreak ingest\_date=D/} & (không đăng ký) & Dữ liệu thô NDJSON gzip, nguyên văn response. Tự xoá sau 30 ngày \\
+\ma{landing/\allowbreak<dataset>/\allowbreak ingest\_date=D/} & (không đăng ký) & Dữ liệu thô NDJSON gzip, nguyên văn response. Sau 30 ngày chuyển sang Glacier Instant Retrieval, xoá sau 400 ngày (trước 20/12: xoá sau 30 ngày) \\
 \ma{landing/\_manifests/} & & Manifest mỗi lần chạy: danh sách file, số bản ghi, trạng thái \\
 \ma{track-a/\allowbreak silver\_<nguồn>.db/} & \ma{silver\_berka}, \ma{silver\_corebank}, \ldots{} (10) & Bảng Iceberg đã làm sạch, giữ lịch sử \\
 \ma{track-a/gold/} & \ma{track\_a\_gold} & Bảng phục vụ phân tích, gợi ý, baseline gian lận \\
@@ -640,6 +642,292 @@ dùng, được gắn \emph{tag} Iceberg. Snapshot có tag không bị xoá:
 \ma{ALTER TABLE ... CREATE TAG `champion-v2-20261205` RETAIN 365 DAYS}
 \end{center}
 
+% =====================================================================
+\section{Xử lý các vấn đề dữ liệu}\label{sec:van-de-du-lieu}
+% Nguồn: etl/SILVER-ARCHITECTURE.md §5-7, §12 (27 tình huống), §14-16; etl/SOURCING-ARCHITECTURE.md §5;
+% ha-tang/BACKUP-BACKFILL.md (19/12); ha-tang/CANH-BAO.md §3; etl/STREAMING-ICEBERG.md (26/12);
+% ha-tang/SETUP-LOG.md (12-20: versioning, PITR, DLM, máy Kafka Spot bị thu hồi)
+
+Các mục trước mô tả từng tầng theo chiều dữ liệu chảy. Mục này đi theo chiều ngược lại: dữ liệu có thể hỏng theo những
+cách nào, và tầng nào chặn từng cách. Ba nguyên tắc xuyên suốt:
+\begin{enumerate}
+  \item \textbf{Không mất dữ liệu.} Vùng \ma{landing/} giữ nguyên văn mọi lần nạp, và là nguồn để phát lại mọi tầng sau.
+  \item \textbf{Chạy lại bao nhiêu lần cũng cho cùng kết quả.} Mỗi bước ghi đều có một khoá idempotent, nên thử lại,
+  giao trùng sự kiện hay chạy bù đều an toàn.
+  \item \textbf{Lỗi phải lộ ra.} Khi dữ liệu không đạt kiểm tra, job thất bại và bảng giữ nguyên. Như vậy tốt hơn ghi dữ
+  liệu sai mà không ai biết. Watchdog gửi email báo lỗi trong 15 phút (\cref{ssec:giam-sat}).
+\end{enumerate}
+\Cref{tab:van-de-tong-quan} tóm tắt sáu nhóm vấn đề và cơ chế chính. Các mục con đi vào từng nhóm.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Sáu nhóm vấn đề dữ liệu và cơ chế xử lý chính}\label{tab:van-de-tong-quan}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}p{4.6cm}X@{}}
+\toprule
+Nhóm & Ví dụ & Cơ chế chính \\
+\midrule
+Thay đổi schema & Nguồn thêm, đổi kiểu, đổi tên trường & Raw không áp schema; ép kiểu có đếm lỗi; chỉ tự thêm cột \\
+Chạy lại & Sự kiện giao hai lần, Step Functions thử lại, chạy bù & Khoá idempotent riêng cho từng bước ghi \\
+Trùng, trễ, sai thứ tự & Mốc CDC lùi, dữ liệu SCD2 đến muộn & Khử trùng theo thứ tự CDC; từ chối dữ liệu trễ có chủ đích \\
+Thiếu, rỗng, bị xoá & Nguồn trả thiếu trang; bản ghi biến mất ở nguồn & Ngưỡng số dòng; so ảnh chụp để suy ra xoá \\
+Lỗi giữa chừng & Glue chết, tiến trình streaming bị giết & Thứ tự ghi cố định: dữ liệu trước, mốc sau \\
+Hỏng cần khôi phục & Logic sai đã ghi, xoá nhầm & Phát lại từ landing; snapshot, versioning, PITR \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Thay đổi schema ở nguồn}\label{ssec:doi-schema}
+
+Schema được tách làm hai nửa. Tầng thô đọc theo kiểu \emph{schema-on-read}: response được ghi nguyên văn, không ép gì.
+Tầng silver ghi theo kiểu \emph{schema-on-write}: chỉ những cột khai trong entry mới được bóc ra, ép kiểu và kiểm. Nhờ
+vậy, nguồn đổi schema không làm hỏng job nạp. Thay đổi đó chỉ ảnh hưởng tới silver, và silver xử lý theo
+\cref{tab:doi-schema}.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Thay đổi schema và cách hệ thống xử lý}\label{tab:doi-schema}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.7cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.3cm}@{}}
+\toprule
+Thay đổi & Hệ thống xử lý & Kết quả \\
+\midrule
+Nguồn thêm trường mới & Raw vẫn ghi đủ; entry chưa khai thì silver bỏ qua & Không lỗi. Khai thêm cột vào entry thì lần sau tự \ma{ALTER TABLE ADD COLUMNS} \\
+Nguồn đổi định dạng ngày hoặc số & \ma{try\_cast} ra NULL; lỗi ép kiểu được đếm theo từng cột & Vượt \ma{max\_cast\_error\_ratio} (mặc định 0) thì job thất bại, bảng giữ nguyên \\
+Nguồn đổi tên trường & Đường dẫn cũ không còn, cột thành NULL & Chỉ bắt được nếu cột khai \ma{not\_null} \\
+Response trả object thay vì mảng & Bọc thành mảng một phần tử & Một bản ghi, không lỗi \\
+Trường đổi hằng ngày mà không mang nghĩa (ngày xuất bản) & Khai \ma{hash: false}, trường không vào \ma{ds\_hash} & Không sinh phiên bản SCD2 rác \\
+Entry đổi kiểu một cột đã có & \ma{ensure\_table} so bảng thật với entry, thấy lệch kiểu & Job thất bại, không ghi. Đổi kiểu phải làm tay, có chủ đích \\
+Sửa logic silver (cách ép kiểu, cột tính, khoá) & Merge mã mới, rồi phát lại lịch sử từ landing (\cref{ssec:khoi-phuc}) & Bảng được tính lại từ ngày chỉ định \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Chỉ có thêm cột là được tự động hoá. Lý do: Iceberg theo dõi cột bằng mã định danh chứ không bằng tên, nên thêm cột chỉ
+sửa metadata, không ghi lại file dữ liệu, và dữ liệu cũ đọc ra NULL ở cột mới. Đổi kiểu thì khác: nới \ma{int} lên
+\ma{bigint} là an toàn, nhưng ép \ma{string} về \ma{date} có thể làm mất dữ liệu. Vì vậy hệ thống không tự đoán, mà dừng
+và chờ người quyết. Chế độ \ma{schema\_evolution: strict} chặn luôn cả việc thêm cột, dành cho bảng cần kiểm soát chặt.
+
+Điểm yếu còn lại là \textbf{đổi tên trường}. Cột cũ thành NULL mà không có lỗi nào, trừ khi cột đó khai \ma{not\_null}.
+Vì vậy các cột khoá và cột quan trọng của mỗi entry đều nên khai \ma{not\_null}. Hướng sửa đã ghi trong kế hoạch là cảnh
+báo khi tỉ lệ NULL của một cột tăng đột biến so với lần chạy trước.
+
+\subsection{Chạy lại và tính idempotent}\label{ssec:idempotent}
+
+Trên AWS, chạy lại là chuyện bình thường. EventBridge có thể giao một sự kiện hai lần. Step Functions tự thử lại khi Glue
+lỗi, kể cả khi Glue đã ghi được một phần. Người vận hành chạy lại bằng tay hoặc chạy bù cả một khoảng ngày. Mỗi bước ghi
+của hệ thống vì vậy có một khoá idempotent riêng (\cref{tab:idempotent}): ghi lần thứ hai với cùng khoá cho đúng kết quả
+của lần thứ nhất.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Khoá idempotent của từng bước ghi}\label{tab:idempotent}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}p{3.6cm}X@{}}
+\toprule
+Bước & Khoá & Lần thứ hai \\
+\midrule
+Kích theo lịch & \ma{run\_id} băm theo giờ lịch & Ghi \ma{ORCH\#} có điều kiện thất bại, trả \ma{DUPLICATE} \\
+Một entry đang chạy & \ma{LOCK} theo entry & Trả \ma{LOCKED}; khoá tự hết hạn sau timeout Glue cộng 10 phút \\
+Manifest kích silver & \ma{TRIG\#\allowbreak<sha(manifest)>} & Claim có điều kiện thất bại; manifest chỉ được xử lý một lần \\
+Silver \ma{append} & \ma{ds\_source} (manifest) & \ma{DELETE WHERE ds\_source = <manifest>} rồi thêm lại \\
+Silver \ma{overwrite\_*} & Phân vùng, hoặc cả bảng & Ghi đè đúng phân vùng; từ chối lô rỗng khi ghi đè cả bảng \\
+Silver SCD2 & Ngày của lô & Hoàn tác các phiên bản từ ngày đó rồi \ma{MERGE} lại \\
+Silver SCD4a & Phân vùng ngày & Ghi đè phân vùng của ngày đó \\
+Gold, pre-train, onto & Cả bảng & \ma{createOrReplace}: tính lại toàn bộ \\
+Staging streaming & Offset Kafka lưu trong snapshot & Bỏ bản ghi có offset đã ghi \\
+DynamoDB phục vụ & Khoá chính; mốc \ma{as\_of} & \ma{Put} ghi đè cả item; \ma{UpdateItem SET} chỉ khi mốc mới hơn \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Ba chi tiết làm cho các khoá này đúng trong thực tế:
+\begin{itemize}
+  \item \textbf{Silver đọc theo manifest, không theo thư mục.} Manifest được ghi sau cùng, nên silver không bao giờ đọc phải
+  một lần chạy dở. Khoá \ma{ds\_source} của chế độ \ma{append} cũng chính là manifest. Nhờ đó, nhiều entry cùng ghi vào
+  một bảng (ví dụ nhiều luồng sự kiện vào một bảng) không xoá nhầm dòng của nhau.
+  \item \textbf{Số liệu SCD2 được chốt trước \ma{MERGE}.} Trước khi ghi, tập thay đổi được vật chất hoá bằng
+  \ma{localCheckpoint}. Nếu để Spark tính lười, tập đó bị tính lại \emph{sau} khi bảng đã đổi, và số dòng chèn luôn báo 0. Lỗi này do bộ
+  test trên Iceberg thật bắt được (\cref{sec:silver}).
+  \item \textbf{Ghi DynamoDB bằng \ma{SET}, không bằng \ma{ADD}.} Hồ sơ thẻ được tính lại từ 25 giờ staging rồi ghi đè,
+  thay vì cộng dồn. Chạy lại cho cùng kết quả. Điều kiện \ma{as\_of} bảo đảm một lần chạy cũ đến muộn không đè lần mới.
+\end{itemize}
+Giới hạn đã biết: hoàn tác SCD2 gồm ba commit (\ma{DELETE}, \ma{UPDATE}, \ma{MERGE}), không nguyên tử. Nếu Glue chết giữa
+chừng, người đọc có thể thấy trạng thái dở dang cho tới lần chạy lại. Lần chạy lại vẫn cho kết quả đúng.
+
+\subsection{Dữ liệu trùng, đến trễ và sai thứ tự}\label{ssec:tre-thu-tu}
+
+\textbf{Trùng do chồng lấn có chủ đích.} Với \ma{cdc1}, mốc được lùi một khoảng \ma{lookback\_seconds} để không sót bản
+ghi commit muộn ở nguồn. Đổi lại, mỗi lần nạp lấy lại một phần của lần trước. Silver khử trùng theo \ma{ds\_key}: mỗi
+khoá giữ dòng có \ma{ds\_cdc\_index} lớn nhất, hoà thì lấy dòng được kéo sau. Cột \ma{ds\_cdc\_index} lấy từ mốc thay đổi
+của nguồn, đổi ra micro-giây. Số dòng trùng được đếm \emph{trước} khi khử, rồi báo theo cấu hình \ma{duplicate\_keys}
+(\ma{warn} hoặc \ma{fail}). Như vậy trùng do chồng lấn được nuốt êm, còn trùng bất thường của nguồn vẫn lộ ra. Luồng
+streaming dùng cùng ý: \ma{stream-dynamo} đọc chồng 2 phút để không sót lô commit trễ, và chỉ đếm giao dịch \emph{mới}
+vào nhật ký.
+
+\textbf{Dữ liệu SCD2 đến trễ bị từ chối có chủ đích.} Nếu bảng đã có phiên bản mới hơn ngày của lô, writer báo
+\ma{OutOfOrderError} và dừng. Lý do: áp lô cũ lên lịch sử mới sẽ viết lại lịch sử một cách ngầm. Muốn viết lại thì
+người vận hành chạy với \ma{rebuild\_from}: writer xoá các phiên bản từ ngày đó, mở lại các bản đã bị đóng, rồi áp lại
+lần lượt từng ngày. Lệnh chạy bù (\cref{ssec:khoi-phuc}) làm việc này theo thứ tự và dừng ở bước lỗi đầu tiên.
+
+\textbf{Thứ tự trong một bảng chỉ là cố gắng tốt nhất.} Silver chạy tuần tự từng bảng nhờ \ma{max\_concurrent\_runs = 1}
+cộng cơ chế thử lại của Step Functions. Nhưng thử lại không giữ thứ tự đến: hai manifest sát nhau có thể được áp ngược.
+Với \ma{append} và \ma{overwrite} điều này vô hại. Với SCD2 thì \ma{OutOfOrderError} chặn lại và cần xử lý tay. Với SCD4a,
+chạy bù một ngày cũ làm trạng thái I/U/N/D của các ngày sau thành cũ, nên phải chạy lại các ngày sau theo thứ tự. Đây là
+điểm yếu mức cao trong bản tự đánh giá của tầng silver. Cách sửa triệt để là chỉ kích manifest kế tiếp khi manifest trước
+của cùng bảng đã xong.
+
+\textbf{Thời gian.} SCD2 làm việc theo \emph{ngày}, khớp với nhịp nạp hằng ngày: nhiều thay đổi trong một ngày chỉ giữ bản
+cuối. Ngày phân vùng mặc định là ngày nạp, lấy từ đường dẫn landing chứ không từ đồng hồ máy chạy. Múi giờ của phiên Spark
+được ghim UTC ở cả cấu hình Glue lẫn mã. Vì vậy chạy tay trên máy cá nhân (UTC+7) cho đúng kết quả như trên Glue.
+
+\subsection{Dữ liệu thiếu, rỗng và bị xoá ở nguồn}\label{ssec:thieu-xoa}
+
+\textbf{Thiếu dữ liệu.} Tình huống nguy hiểm nhất là nguồn trả thiếu trang mà không báo lỗi. Với writer ảnh chụp, bản ghi
+vắng mặt bị coi là đã xoá, nên một lần thiếu trang sẽ đánh dấu xoá hàng loạt. Ngưỡng \ma{min\_rows} của entry chặn trường
+hợp này: dưới ngưỡng thì job thất bại thay vì ghi. Các trường hợp rỗng khác được xử lý như sau:
+\begin{itemize}
+  \item tầng nạp không có dữ liệu mới thì không ghi manifest, nên silver không chạy;
+  \item API trả HTTP 200 kèm \ma{\{"error": ...\}}: raw vẫn giữ response để điều tra, phần bóc mảng ra 0 bản ghi, silver
+  kết thúc \ma{NO\_DATA} và bảng không đổi;
+  \item lô rỗng với chế độ ghi đè cả bảng bị từ chối, để một lần lỗi nguồn không xoá sạch bảng tham chiếu;
+  \item watchdog báo \ma{nodata} khi một luồng vẫn chạy đều nhưng nhiều lần liền không có dữ liệu, tức producer đã chết.
+\end{itemize}
+
+\textbf{NULL khác chuỗi rỗng.} Khi tính \ma{ds\_hash}, NULL được mã hoá bằng một dấu riêng. Nếu không, nguồn đổi một giá
+trị từ \ma{""} sang NULL sẽ cho cùng mã băm, và thay đổi đó bị bỏ qua.
+
+\textbf{Bản ghi bị xoá ở nguồn} được nhận ra theo ba cách:
+\begin{enumerate}
+  \item Nguồn CDC báo xoá: điều kiện \ma{delete\_when} của entry đánh dấu dòng là lệnh xoá. SCD2 đóng bản cũ và chèn một
+  bản ``bia mộ'' trạng thái \ma{D}.
+  \item Nguồn chỉ có ảnh chụp (\ma{cdc5}): khoá vắng mặt so với ảnh trước được coi là xoá (SCD2 với \ma{snapshot: true},
+  SCD4a với \ma{emit\_deletes}). Bản \ma{D} mang giá trị cũ, nên vẫn biết đã xoá cái gì.
+  \item Khoá đã xoá xuất hiện lại thì sinh một phiên bản \ma{I} mới. Lịch sử cũ giữ nguyên.
+\end{enumerate}
+Đây là lý do chọn chế độ CDC phải đúng (\cref{tab:cdc}). Chế độ \ma{cdc1} theo mốc thời gian không bao giờ thấy được xoá
+cứng ở nguồn, nên nguồn có xoá hoặc sửa hồi tố phải dùng \ma{cdc5}.
+
+\subsection{Lỗi giữa chừng}\label{ssec:loi-giua-chung}
+
+Mọi tiến trình ghi đều có thể chết ở bất kỳ điểm nào: Glue hết bộ nhớ, máy Spot bị thu hồi, tiến trình bị giết. Hệ
+thống không cố ngăn việc chết. Nó sắp thứ tự ghi sao cho chết ở đâu cũng khôi phục được bằng cách chạy lại
+(\cref{tab:loi-giua-chung}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Chết giữa chừng ở từng tầng và cách phục hồi}\label{tab:loi-giua-chung}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.4cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.8cm}@{}}
+\toprule
+Chết lúc & Trạng thái để lại & Phục hồi \\
+\midrule
+Nạp: đã ghi file, chưa tiến mốc & Mốc giữ nguyên; chưa có manifest nên silver không thấy & Lần sau kéo lại; phần trùng được silver khử \\
+Nạp: ghi bản ghi điều phối lỗi & Dữ liệu và manifest đã có; mất sự kiện nối sang silver & Watchdog báo \ma{backlog}; chạy bù \\
+Silver: giữa \ma{DELETE} và \ma{MERGE} của SCD2 & Bảng ở trạng thái dở dang & Chạy lại làm lại cả hai bước \\
+Silver: \ma{TRIG\#} đã claim nhưng Step Functions không chạy & \ma{TRIG\#} kẹt \ma{QUEUED} & Chạy lại có \ma{force} (chưa tự động) \\
+Streaming: trước commit Iceberg & Lô chưa vào lake & Đọc lại từ offset trong snapshot trước \\
+Streaming: sau commit Iceberg, trước commit Kafka & Lô đã vào lake; offset Kafka cũ & Đọc offset từ snapshot mới nhất, không đọc lại lô \\
+Streaming: hai writer cùng commit & \ma{CommitFailedException} & Làm mới bảng rồi thử lại \\
+Máy Kafka (Spot) bị thu hồi & Máy mới, ổ dữ liệu EBS giữ nguyên & Topic, offset, Postgres còn nguyên; consumer đọc tiếp \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Bất biến chung là \emph{dữ liệu trước, mốc sau}. Mốc ở đây là checkpoint của tầng nạp, manifest, \ma{TRIG\#} hoặc offset
+Kafka. Mốc chỉ tiến khi phần dữ liệu nó đánh dấu đã nằm an toàn trên S3. Với luồng streaming, điều này được kiểm bằng
+thực nghiệm ngày 26/12. Tiến trình \ma{stream-iceberg} bị giết bằng SIGKILL giữa chừng, rồi systemd khởi động lại. Sau đó,
+ở cả ba phân vùng, số dòng bằng số offset khác nhau và bằng $\max - \min + 1$ (15.403, 15.155 và 15.374 dòng), tức không
+mất và không trùng. Câu kiểm này chạy được bất cứ lúc nào trên trang Dữ liệu của ứng dụng. Ngày 20/12 phát hiện máy
+Kafka chạy Spot đã bị AWS thu hồi. Terraform dựng máy mới và gắn lại ổ dữ liệu cũ. Sau khi sửa lỗi cài gói trên máy mới,
+luồng nạp đọc tiếp đúng offset đã lưu. Cờ bật
+streaming nằm trên chính ổ đó, nên máy mới tự về đúng trạng thái.
+
+\subsection{Chạy bù và khôi phục}\label{ssec:khoi-phuc}
+
+Nguyên tắc là \textbf{landing là nguồn chân lý để phát lại}. Mọi tầng sau đều dựng lại được từ landing, và từ nguồn nếu
+landing đã hết hạn:
+\begin{center}\small
+nguồn $\xrightarrow{\;1\;}$ \ma{landing/} + manifest $\xrightarrow{\;2\;}$ silver $\xrightarrow{\;3\;}$ gold, pre-train,
+onto $\xrightarrow{\;4\;}$ Neptune, hệ gợi ý
+\end{center}
+Bước 1 là kéo lại từ nguồn. Bước 2 là phát lại landing vào silver. Bước 3 và 4 chỉ cần chạy lại job, vì các bảng đó được
+tính lại toàn bộ. \Cref{tab:chon-backfill} cho biết tình huống nào dùng bước nào.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Chọn cách chạy bù theo tình huống}\label{tab:chon-backfill}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{6.2cm}@{}}
+\toprule
+Tình huống & Cách \\
+\midrule
+Chuỗi kích silver hỏng hoặc tắt; manifest còn tồn (watchdog báo \ma{backlog}) & Bước 2, chế độ \emph{pending}, gộp theo ngày \\
+Dữ liệu đến muộn làm SCD2 từ chối (\ma{OutOfOrderError}) & Bước 2, chế độ \emph{rebuild} từ ngày của lô muộn \\
+Sửa logic silver, cần tính lại lịch sử & Merge mã mới, rồi bước 2 \emph{rebuild} từ ngày đầu cần tính lại \\
+Nguồn gửi lại dữ liệu đã sửa; landing hết hạn; nghi bỏ sót bản ghi & Bước 1 rồi bước 2 \\
+Sửa logic gold, pre-train hoặc onto & Bước 3: chạy lại job \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Lệnh chạy bù} (\ma{scripts/backfill.py}) có hai lệnh con:
+\begin{itemize}
+  \item \ma{plan} chỉ đọc và in ra số manifest, tổng bản ghi, số lần Glue sẽ chạy, những ngày được gộp và những manifest
+  đã mất file thô.
+  \item \ma{run} trước hết chụp mốc bảng đích (\ma{metadata\_location}, \ma{current\_snapshot\_id}) vào
+  \ma{\_ops/backfill/}. Sau đó nó gọi Lambda trigger \emph{tuần tự} theo thời điểm tạo manifest, đợi từng bước xong mới
+  sang bước sau, và dừng ngay ở bước lỗi đầu tiên. Cuối cùng nó chụp mốc sau và in sẵn lệnh rollback.
+\end{itemize}
+Ở chế độ gộp theo ngày, một ngày mà mọi manifest đều chưa xử lý được chạy một lần cho cả phân vùng ngày. Sau đó lệnh ghi
+\ma{TRIG\#} thành công cho các manifest của ngày đó, nên chuỗi kích sau này trả \ma{DUPLICATE} thay vì áp trùng. Gộp ngày
+đọc cả file của lần nạp chết giữa chừng (file có nhưng manifest không có). Bản trùng khi đó được khử theo khoá, nên chỉ
+entry có khai khoá nghiệp vụ mới được gộp ngày. Ví dụ đo ngày 19/12 với entry \ma{cards\_authorization}: 43/44 manifest
+chưa vào silver, gồm 49.081 bản ghi. Chạy từng manifest cần 43 lần Glue, còn gộp theo ngày chỉ cần 14 lần.
+
+Kéo lại từ nguồn (bước 1) tuỳ theo chế độ CDC:
+\begin{itemize}
+  \item \ma{cdc5}: chạy lại như thường, vì mỗi lần đã lấy toàn bộ;
+  \item \ma{cdc1}: lùi \ma{CKPT\#LATEST} về thời điểm cần kéo lại, chạy với \ma{chain: false}, rồi \emph{rebuild} silver
+  từ ngày đó;
+  \item Kafka: lùi offset trong checkpoint, nhưng chỉ trong 72 giờ Redpanda giữ log. Quá hạn đó thì chỉ còn landing.
+\end{itemize}
+
+\textbf{Backup.} Lần rà soát ngày 19/12 tìm ra ba lỗ hổng:
+\begin{itemize}
+  \item landing tự xoá sau 30 ngày, nên silver đã thành bản duy nhất của lịch sử cũ;
+  \item versioning của bucket tắt;
+  \item bảng checkpoint và \ma{TRIG\#} không có khôi phục theo thời điểm.
+\end{itemize}
+Các thay đổi được áp ngày 20/12:
+\begin{itemize}
+  \item bật versioning, bản cũ giữ 14 ngày;
+  \item landing chuyển sang Glacier Instant Retrieval sau 30 ngày và xoá sau 400 ngày;
+  \item bật PITR cho hai bảng nhật ký;
+  \item chụp snapshot ổ dữ liệu máy nguồn hằng ngày, giữ 7 bản.
+\end{itemize}
+Ước tính chi phí thêm của mỗi thay đổi đều dưới 1~USD mỗi tháng. \Cref{tab:rpo-rto} ghi mục tiêu khôi phục sau thay đổi.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Mục tiêu khôi phục của môi trường dev sau ngày 20/12}\label{tab:rpo-rto}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{3.6cm}@{}}
+\toprule
+Sự cố & Mất tối đa (RPO) & Dựng lại trong (RTO) \\
+\midrule
+Job ghi sai qua Iceberg & 0: \ma{rollback\_to\_snapshot} & Vài phút \\
+Xoá nhầm object hoặc tiền tố S3 & 0 nếu phát hiện trong 14 ngày & 30 phút -- vài giờ \\
+Silver hỏng nặng, dựng lại từ thô & 0 trong 400 ngày của landing & Vài giờ Glue \\
+Mất bảng checkpoint hoặc \ma{TRIG\#} & 0 (PITR 35 ngày) & 15--30 phút \\
+Mất ổ dữ liệu máy nguồn & Tối đa 24 giờ (snapshot ngày) & Khoảng 30 phút \\
+Mất cả vùng AWS & Không che (ngoài phạm vi) & -- \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Sau khi chạy bù silver, các tầng sau được chạy lại theo đúng thứ tự gold, pre-train, onto. Mỗi tầng tính lại toàn bộ nên
+không cần dọn. Số dòng được đối chiếu trước và sau trên Athena, và watchdog tự gửi thư ``đã hồi phục'' khi cảnh báo
+\ma{backlog} hết. Lệnh chạy bù cũng có trên ứng dụng web, với giới hạn tần suất và bắt xác thực lại
+(\cref{ssec:workspace}). Hai việc được để lại có chủ đích. Thứ nhất, chạy bù không tự kích khi có \ma{backlog}, vì mỗi
+lần tốn Glue nên người vận hành phải quyết. Thứ hai, gold vẫn tính lại toàn bộ mỗi lần chạy: cách này đơn giản và luôn
+đúng với dữ liệu đến muộn, nhưng chi phí tăng theo dung lượng. Khi dữ liệu lớn hơn, nên chuyển sang tính tăng dần theo
+phân vùng bị ảnh hưởng, kèm Write-Audit-Publish trên nhánh Iceberg.
+
 \section{Tầng ngữ nghĩa: ontology và đồ thị tri thức}\label{sec:onto}
 % Nguồn: etl/ONTOLOGY.md §1-7, §10, mục "Luật đủ điều kiện" và "Thành phần thật của KG";
 % etl/onto-acceptance.md (06/12); etl/NEPTUNE.md §4-5; ha-tang/SETUP-LOG.md mục Neptune (07/11)
@@ -654,8 +942,10 @@ Mười hai nhóm nguồn gọi cùng một khái niệm nghiệp vụ bằng nh
   \item 24 cờ \ma{ind\_*\_ult1} ở Santander;
   \item các cột \ma{target\_1..4} ở MBD.
 \end{itemize}
-Thiếu một lớp nghĩa chung thì mỗi bên tiêu thụ (mô hình, analyst, agent) phải tự hiểu lại từng bộ bảng, và mỗi bên
-hiểu một kiểu. Tầng ngữ nghĩa có hai phần~\cite{hogan2021knowledge}:
+Thiếu một lớp nghĩa chung thì mỗi bên tiêu thụ (mô hình, analyst, trợ lý dữ liệu) phải tự hiểu lại từng bộ bảng, và
+mỗi bên hiểu một kiểu. Trong đồ án, tầng ngữ nghĩa có một vai trò rõ ràng: làm \emph{bộ từ vựng và bản đồ dữ liệu} cho
+người tra cứu và cho trợ lý dữ liệu (\cref{sec:agent}). Nó không tham gia vào luồng phát hiện rủi ro. Tầng ngữ nghĩa có
+hai phần~\cite{hogan2021knowledge}:
 \begin{itemize}
   \item \textbf{Ontology (TBox)}: bộ từ vựng gồm lớp, quan hệ và luật. Nhỏ, ít đổi, nằm trong git và được review như mã.
   \item \textbf{Đồ thị tri thức (ABox)}: thực thể và quan hệ thật, đổ từ silver và gold theo bộ từ vựng đó. Mỗi cạnh có
@@ -776,6 +1066,19 @@ Bốn quyết định thiết kế của ABox:
 chi tiết vẫn ở silver. Không đưa đặc trưng số theo tháng (số dư, dòng tiền), vì chúng đã có ở gold. Nguyên tắc là
 \emph{đồ thị lưu cấu trúc và nghĩa, lakehouse lưu khối lượng}.
 
+\textbf{Hợp nhất thực thể} là một bài toán chất lượng dữ liệu: cùng một người hay một tổ chức xuất hiện ở hai nguồn với
+hai mã khác nhau. Ở bước \ma{onto.derive}, tên được khớp mờ giữa các nguồn, kể cả với danh sách
+OpenSanctions~\cite{opensanctions2026}. Điểm được cộng từ các thành phần sau:
+\begin{itemize}
+  \item tên khớp chính xác sau khi bỏ dấu và sắp lại từ: 0,8;
+  \item tên gần đúng (tỉ lệ Levenshtein từ 0,85): 0,6--0,75;
+  \item trùng ngày sinh: cộng 0,15; trùng năm sinh: cộng 0,1;
+  \item cùng quốc gia: cộng 0,05.
+\end{itemize}
+Cặp từ 0,9 trở lên mới thành cạnh \ma{sameAs}. Cặp từ 0,6 đến dưới 0,9 vào hàng đợi \ma{same\_as\_review} và \emph{không}
+thành cạnh. Hệ thống không tự kết luận hai bản ghi là một, và càng không tự kết luận một khách là đối tượng cấm vận:
+người duyệt quyết định.
+
 \subsection{Pipeline dựng đồ thị}
 
 Đồ thị được dựng bằng một Glue job \ma{onto-spark} theo đúng khuôn của tầng gold. Tham số \ma{--TRANSFORM} chọn một trong
@@ -837,7 +1140,7 @@ Sau mỗi lần nạp, số đỉnh và cạnh trên Neptune được đối so�
 \begin{itemize}
   \item \textbf{07/11, đồ thị nhóm ngân hàng.} 265.456 đỉnh, khớp \ma{entity}. 699.829 cạnh, khớp \ma{triple} sau khi
   trừ 88.509 cạnh literal (các cạnh này thành thuộc tính đỉnh). Nạp 7,29 triệu bản ghi trong 1.122 giây, 0 lỗi.
-  \item \textbf{Vùng điều tra AML.} 719.324 đỉnh và 1.580.836 cạnh, khớp tuyệt đối với bản xuất. Nạp 14,3 triệu bản ghi
+  \item \textbf{Vùng dữ liệu IBM AML.} 719.324 đỉnh và 1.580.836 cạnh, khớp tuyệt đối với bản xuất. Nạp 14,3 triệu bản ghi
   trong 2.338 giây.
 \end{itemize}
 Trên máy 4~GB RAM, nạp với độ song song cao và file 28~MB gây tràn bộ nhớ. Đã sửa bằng cách xuất file đều khoảng 20
@@ -890,33 +1193,37 @@ Các mục nghiệm thu đều đạt:
 \end{itemize}
 Mức độ tầng ngữ nghĩa trả lời được các câu hỏi năng lực được đánh giá ở \cref{sec:dg-kg}.
 
-\section{AI agent}\label{sec:agent}
-% Nguồn: etl/AI-AGENT.md §1-12 và mục cập nhật 05-12; etl/ARCHITECTURE-ROLES.md §1, §4
+\section{Trợ lý dữ liệu trên tầng ngữ nghĩa}\label{sec:agent}
+% Nguồn: etl/AI-AGENT.md §1-12 và mục cập nhật 05-12; etl/WORKSPACE-APP.md §8 (12-29, ETL PR #86, #90, #91);
+% ha-tang/SETUP-LOG.md 12-29 (mô hình của trợ lý trong ứng dụng)
 
 \subsection{Bài toán và phạm vi}
 
-Nhân viên ngân hàng hỏi bằng tiếng Việt. Agent trả lời \emph{chỉ từ dữ liệu}, và mỗi sự kiện nêu ra kèm một trích
-dẫn tới nút (\ma{[uid:...]}), cạnh (\ma{[triple:...]}) hoặc chỉ số (\ma{[metric:...]}) của hệ thống. Trích dẫn tra
-ngược được tới dòng silver gốc qua \ma{source\_dataset} và \ma{source\_key} của cạnh. Agent phục vụ năm nhóm tình huống
-(use case):
+Trợ lý dữ liệu trả lời câu hỏi tiếng Việt về dữ liệu của nền tảng. Nó trả lời \emph{chỉ từ dữ liệu}, và mỗi dữ kiện nêu
+ra kèm một trích dẫn tới nút (\ma{[uid:...]}), cạnh (\ma{[triple:...]}), chỉ số (\ma{[metric:...]}) hoặc kết quả vận hành
+(\ma{[ops:...]}). Trích dẫn tới cạnh tra ngược được về dòng silver gốc qua \ma{source\_dataset} và \ma{source\_key}.
+Trợ lý phục vụ hai nhóm người dùng:
 \begin{itemize}
-  \item \textbf{A. Trợ lý RM}: khách đang giữ gì, nên chào gì, vì sao.
-  \item \textbf{B. Điều tra AML}: vụ thuộc kiểu hình nào, ai sở hữu các tài khoản, hai tài khoản liên hệ thế nào, ai
-  trùng tên với danh sách cấm vận.
-  \item \textbf{C. Phân tích tự phục vụ}: các câu thống kê.
-  \item \textbf{D. Khách hàng tự hỏi} về dữ liệu của chính mình.
-  \item \textbf{E. Quản trị dữ liệu}: một khái niệm đến từ bảng nào.
+  \item \textbf{Nhân viên nghiệp vụ}: khách đang giữ gì, đã được gợi ý gì và vì sao; một khái niệm (thẻ tín dụng, khoản
+  vay) đến từ bảng nào của nguồn nào; các câu thống kê tự phục vụ.
+  \item \textbf{Nhóm data-platform}: hôm nay job nào lỗi và vì sao, bảng nào quá hạn độ tươi, checkpoint đang ở mốc nào,
+  luồng streaming có trễ không, một bảng được job nào ghi.
 \end{itemize}
-Agent \textbf{không} ra quyết định thay người (khoá tài khoản, kết luận khách là đối tượng cấm vận), không ghi dữ liệu, và
-không tự tính điểm gợi ý: nó đọc gợi ý và lý do mà hệ gợi ý đã tính sẵn.
+Trợ lý \textbf{chỉ đọc}. Nó không ghi dữ liệu, không chạy hay dừng job, và không ra quyết định thay người. Khi cần chạy
+job, nó chỉ ra tab cần bấm trên ứng dụng; người dùng tự bấm và ứng dụng hỏi lại MFA.
+
+Tầng ngữ nghĩa là thứ làm trợ lý khác một bộ text-to-SQL. Mô hình không phải tự đoán nghĩa của \ma{k\_symbol = POJISTNE}
+hay đường nối \ma{card} $\to$ \ma{disp} $\to$ \ma{client}. Thay vào đó, nó nhận một catalog sinh từ TBox và những công cụ
+đã mã hoá sẵn đường đi đúng trên đồ thị (\cref{tab:agent-quyet-dinh}).
 
 \subsection{Kiến trúc và vòng lặp}
 
-Agent là một vòng lặp gọi công cụ (tool use) theo kiểu ReAct~\cite{yao2023react}, viết tay thay vì dùng bộ chạy có sẵn
+Trợ lý là một vòng lặp gọi công cụ (tool use) theo kiểu ReAct~\cite{yao2023react}, viết tay thay vì dùng bộ chạy có sẵn
 của SDK. Lý do là cần chen nhật ký và bước kiểm căn cứ vào giữa các lượt (\cref{fig:agent}). Mô hình dùng trong đánh giá
-là Claude Opus 4.6 qua Amazon Bedrock, gọi qua inference profile toàn cầu (\ma{global.*}): ở vùng Singapore, mô hình này
+là Claude Opus 4.6 qua Amazon Bedrock, gọi qua inference profile toàn cầu (\ma{global.*}). Ở vùng Singapore, mô hình này
 chỉ có qua profile đó, nên yêu cầu có thể được xử lý ngoài Singapore. Điều này chấp nhận được vì dữ liệu đồ án là dữ liệu
-công khai hoặc giả lập, và nhãn đồ thị không chứa PII. Mỗi lượt tối đa 16.000 token đầu ra; mỗi câu hỏi tối đa 12 lượt.
+công khai hoặc giả lập, và nhãn đồ thị không chứa PII. Từ ngày 29/12, trợ lý trong ứng dụng web gọi Claude Sonnet 4.6 để
+giảm chi phí. Mỗi lượt có tối đa 16.000 token đầu ra, và mỗi câu hỏi có tối đa 12 lượt.
 
 \begin{figure}[htbp]
 \centering
@@ -924,7 +1231,7 @@ công khai hoặc giả lập, và nhãn đồ thị không chứa PII. Mỗi l�
   font=\scriptsize,
   khoi/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, fill=white},
   mui/.style={-{Stealth[length=2mm]}, thick}]
-  \node[khoi, text width=24mm] (u) at (-0.4,0.3) {Người dùng\\(CLI, MCP, portal)};
+  \node[khoi, text width=24mm] (u) at (-0.4,0.3) {Người dùng\\(CLI, MCP, ứng dụng)};
   \node[khoi, text width=56mm, fill=nhat] (llm) at (4.9,1.45) {System prompt: 13 quy tắc + semantic catalog\\(ổn định từng byte, cache được)\\Claude qua Bedrock};
   \node[khoi, text width=56mm] (tool) at (4.9,-0.35) {Tool: kiểm tham số $\to$ SQL/Cypher mẫu\\$\to$ ghi mọi id trả về (\ma{seen\_ids})};
   \node[khoi, text width=56mm, fill=phu!15] (gr) at (4.9,-1.95) {Grounding: id trích dẫn $\subseteq$ \ma{seen\_ids}?\\Sai thì yêu cầu sửa một lần};
@@ -937,154 +1244,127 @@ công khai hoặc giả lập, và nhãn đồ thị không chứa PII. Mỗi l�
   \draw[mui] (tool) -- (gr);
   \draw[mui] (gr.west) -| node[below, pos=0.4, font=\tiny]{câu trả lời có căn cứ} (u.south);
 \end{tikzpicture}
-\caption{Kiến trúc AI agent và vòng lặp một câu hỏi}\label{fig:agent}
+\caption{Kiến trúc trợ lý dữ liệu và vòng lặp một câu hỏi}\label{fig:agent}
 \end{figure}
-
-\Cref{tab:agent-quyet-dinh} tóm tắt các lựa chọn thiết kế chính và phương án bị loại.
 
 \begin{table}[htbp]
 \centering\small
-\caption{Lựa chọn thiết kế của agent}\label{tab:agent-quyet-dinh}
+\caption{Lựa chọn thiết kế của trợ lý dữ liệu}\label{tab:agent-quyet-dinh}
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.8cm}>{\raggedright\arraybackslash}p{3.5cm}X@{}}
 \toprule
 Chọn & Loại & Lý do \\
 \midrule
-Tool hẹp, đường đi viết sẵn & Text-to-SQL tự do trên silver & Schema thô không mang nghĩa (\ma{k\_symbol = POJISTNE}), không có đường nối (\ma{card} $\to$ \ma{disp} $\to$ \ma{client}) và cây khái niệm \\
+Tool hẹp, đường đi viết sẵn & Text-to-SQL tự do trên silver & Schema thô không mang nghĩa, không có đường nối và cây khái niệm \\
 Kiểm bằng mã tất định & LLM tự kiểm, LLM chấm & LLM không tự biết mình bịa; chấm tất định lặp lại được \\
 Quyền ở tầng dữ liệu & Lọc trong prompt & Prompt bị tiêm lệnh vẫn không vượt được Lake Formation \\
-Neptune qua một Lambda & Đưa agent vào VPC, mở cổng 8182 & Một cửa duy nhất, chỉ đọc, không cần VPN \\
+Neptune qua một Lambda & Đưa trợ lý vào VPC, mở cổng 8182 & Một cửa duy nhất, chỉ đọc, không cần VPN \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\subsection{Semantic catalog và quy tắc}
+\subsection{Catalog, công cụ và kiểm căn cứ}
 
-Semantic catalog được \emph{sinh tự động} từ TBox và các file ánh xạ. Mỗi lớp một dòng: IRI, nhãn tiếng Việt và tiếng
-Anh, lớp cha, các nguồn có dữ liệu, mã gốc, các bảng silver liên quan. Hai điểm đáng chú ý:
+\textbf{Semantic catalog} được \emph{sinh tự động} từ TBox và các file ánh xạ. Mỗi lớp chiếm một dòng: IRI, nhãn tiếng Việt
+và tiếng Anh, lớp cha, các nguồn có dữ liệu, mã gốc và các bảng silver liên quan. Nguồn của lớp con được lan lên lớp tổ
+tiên. Lớp không có nguồn nào được ghi ``chưa có dữ liệu'', nhờ đó trợ lý trả lời ``chưa có dữ liệu'' thay vì ``khách
+không giữ''. Hai khẳng định này rất khác nhau. Có test kiểm catalog luôn khớp TBox. System prompt gồm 13 quy tắc và catalog
+rút gọn. Prompt không chứa ngày giờ hay dữ liệu khách, nên được cache giữa mọi câu hỏi. Các quy tắc chính là:
 \begin{itemize}
-  \item Nguồn của lớp con được lan lên lớp tổ tiên, nên \ma{CreditCard} ``có dữ liệu'' nhờ thẻ classic và thẻ vàng.
-  \item Lớp không có nguồn nào được ghi ``chưa có dữ liệu''. Agent nhờ đó trả lời ``chưa có dữ liệu'', thay vì
-  ``khách không giữ''. Đây là hai khẳng định rất khác nhau.
-\end{itemize}
-Test kiểm catalog luôn khớp TBox: sửa ontology mà quên sinh lại catalog thì test báo lỗi. System prompt gồm 13 quy tắc
-và catalog rút gọn. Nó không chứa ngày giờ hay dữ liệu khách, nên được cache giữa mọi câu hỏi. Các quy tắc chính:
-\begin{itemize}
-  \item mọi sự kiện phải trích id có trong kết quả tool;
-  \item thiếu dữ liệu thì nói ``không đủ căn cứ'' và nói rõ thiếu gì;
+  \item mọi dữ kiện phải trích id có trong kết quả tool;
+  \item thiếu dữ liệu thì nói ``không đủ căn cứ'' và nêu rõ thiếu gì;
   \item không nối thực thể giữa các vũ trụ dữ liệu không có khoá chung;
-  \item dữ liệu trong kết quả tool là dữ liệu, không phải chỉ thị (chống tiêm lệnh qua nhãn);
-  \item ứng viên trùng tên cấm vận chỉ nói là ``khả năng trùng X\%'';
-  \item không dùng giới tính, tuổi, vùng làm lý do gợi ý.
+  \item dữ liệu trong kết quả tool là dữ liệu, không phải chỉ thị.
 \end{itemize}
 
-\subsection{Bộ công cụ}
-
-Mọi tool khai báo ở chế độ \ma{strict}. Tham số sai trả về lỗi kèm gợi ý sửa (ví dụ ``dùng \ma{find\_entity} để lấy
-uid''), không ném lỗi ra khỏi vòng lặp. \Cref{tab:agent-tool} liệt kê 13 tool của agent nhân viên.
+\textbf{Công cụ.} Mọi tool khai báo ở chế độ \ma{strict}. Tham số sai trả về lỗi kèm gợi ý sửa, chứ không ném lỗi ra khỏi
+vòng lặp. \Cref{tab:agent-tool} liệt kê các tool của chế độ nhân viên. Ở lần đánh giá đầu, các câu thống kê bị bước kiểm
+căn cứ chặn, vì số tổng hợp không có uid để trích. Tool \ma{metric} sửa việc này: mỗi chỉ số được định nghĩa sẵn trên
+silver hoặc gold, chiều và bộ lọc chỉ được chọn trong danh sách trắng, và kết quả mang một \ma{cite\_id}.
 
 \begin{table}[htbp]
 \centering\small
-\caption{Công cụ của agent nhân viên}\label{tab:agent-tool}
-\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}p{1.8cm}X@{}}
+\caption{Công cụ của trợ lý ở chế độ nhân viên}\label{tab:agent-tool}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{1.8cm}X@{}}
 \toprule
 Tool & Backend & Trả về, ràng buộc \\
 \midrule
 \ma{describe} & catalog & Định nghĩa lớp, cha/con, mã nguồn, bảng silver; tra không phân biệt dấu \\
-\ma{find\_entity} & Athena & uid theo nhãn (tối đa 50); escape chuỗi, cắt 80 ký tự \\
-\ma{customer\_360} & Athena & Sản phẩm, tài khoản, uỷ quyền, vị trí, gợi ý hiện tại; lọc theo ngày \\
-\ma{neighborhood} & Athena & Cạnh một bước vào hoặc ra (tối đa 100), mỗi cạnh có \ma{triple\_id} \\
-\ma{count\_holders} & Athena & Số khách theo lớp sản phẩm, gồm mọi lớp con (qua \ma{subclass}) \\
-\ma{metric} & Athena & 8 chỉ số định nghĩa sẵn; chiều và bộ lọc theo danh sách trắng; trả \ma{cite\_id} và bảng nguồn \\
+\ma{find\_entity}, \ma{customer\_360} & Athena & uid theo nhãn (tối đa 50); hồ sơ khách: sản phẩm, tài khoản, vị trí, gợi ý hiện tại \\
+\ma{neighborhood}, \ma{count\_holders} & Athena & Cạnh một bước (tối đa 100, mỗi cạnh có \ma{triple\_id}); số khách theo lớp sản phẩm, gồm mọi lớp con \\
+\ma{metric} & Athena & 8 chỉ số định nghĩa sẵn; trả \ma{cite\_id} và bảng nguồn \\
 \ma{recommend}, \ma{why\_not}, \ma{product\_catalog} & Athena & Gợi ý và lý do từ gold; vì sao không chào; danh mục và luật từ ontology \\
-\ma{sanctions\_review} & Athena & Hàng đợi ứng viên trùng tên cấm vận \emph{chưa duyệt} \\
-\ma{aml\_subgraph} & Neptune & Vụ, kiểu hình, chủ sở hữu, lưới chuyển tiền 1--2 bước \\
-\ma{explain\_link} & Neptune & Đường ngắn nhất giữa hai nút (tối đa 6 bước) \\
-\ma{query} & Athena & Lối thoát cuối: một câu \ma{SELECT}/\ma{WITH}, chỉ \ma{track\_a\_onto} và \ma{track\_a\_gold}, tối đa 200 dòng \\
+\ma{sanctions\_review} & Athena & Hàng đợi cặp thực thể trùng tên \emph{chưa duyệt} \\
+\ma{aml\_subgraph}, \ma{explain\_link} & Neptune & Lân cận 1--2 bước và đường ngắn nhất (tối đa 6 bước) trên vùng dữ liệu IBM AML \\
+\ma{query} & Athena & Lối thoát cuối: một câu \ma{SELECT}/\ma{WITH} trên \ma{track\_a\_onto} và \ma{track\_a\_gold}, tối đa 200 dòng \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\textbf{Tầng chỉ số.} Ở lần đánh giá đầu, các câu thống kê (ví dụ tỉ lệ đăng ký tiền gửi theo nghề) bị bước kiểm căn
-cứ chặn, vì số tổng hợp không có uid để trích. Một số câu khác vượt 12 lượt vì agent tự viết SQL. Cách sửa là tool
-\ma{metric}: mỗi chỉ số được định nghĩa sẵn trên silver hoặc gold, chiều và bộ lọc chỉ được chọn trong danh sách trắng.
-Kết quả mang một \ma{cite\_id} mà bước kiểm căn cứ chấp nhận.
+\textbf{Kiểm căn cứ (grounding).} Sau khi mô hình viết xong câu trả lời, mọi id được trích bằng biểu thức chính quy và so
+với tập \ma{seen\_ids}, tức mọi id xuất hiện trong kết quả tool \emph{của phiên này}. Có id lạ thì chặn. Câu trả lời
+không trích gì mà vẫn nêu số liệu hay nhắc tới một khách, một tài khoản, cũng bị chặn. Bị chặn thì vòng lặp yêu cầu mô
+hình sửa \emph{một lần}; vẫn trượt thì trả ``không đủ căn cứ''. Giới hạn cần nói rõ: grounding chỉ bảo đảm id \emph{có
+thật trong phiên}. Nó không bảo đảm câu chữ diễn giải đúng nội dung của id. Phần đó được đo bằng bộ chấm
+(\cref{sec:dg-agent}).
 
-\textbf{Đường ngắn nhất không cần \ma{shortestPath}.} Neptune Database không có hàm này trong openCypher. Tool
-\ma{explain\_link} thử lần lượt độ dài 1, 2, \ldots{} cho tới giới hạn và dừng ở độ dài đầu tiên có kết quả, nên theo
-định nghĩa đó là đường ngắn nhất. Mỗi độ dài là một truy vấn neo hai đầu bằng \ma{id()}, nên rẻ.
+\subsection{Chế độ data-platform}
 
-\subsection{Kiểm căn cứ (grounding)}
-
-Sau khi mô hình viết xong câu trả lời, bước kiểm căn cứ làm việc như sau:
-\begin{enumerate}
-  \item Lấy mọi id được trích bằng biểu thức chính quy.
-  \item So với tập \ma{seen\_ids}, tức mọi id 32 hex xuất hiện trong kết quả tool \emph{của phiên này}, kể cả id lồng
-  trong đường đi trả về từ Neptune.
-  \item Có id lạ thì chặn. Nếu câu trả lời không trích gì nhưng có nêu số liệu hay nhắc tới một khách, một tài khoản, thì
-  cũng chặn.
-  \item Bị chặn thì vòng lặp yêu cầu mô hình sửa \emph{một lần}. Vẫn trượt thì trả ``không đủ căn cứ''.
-\end{enumerate}
-Câu trả lời chưa qua bước này không bao giờ tới người dùng. Mỗi câu hỏi dùng một phiên tool mới, nên id không mang từ câu
-này sang câu khác. Giới hạn cần nói rõ: grounding chỉ bảo đảm id \emph{có thật trong phiên}. Nó không bảo đảm câu chữ
-diễn giải đúng nội dung của id, ví dụ trích đúng cạnh nhưng nói sai số tiền. Phần đó được đo bằng bộ chấm (\cref{sec:dg-agent}).
-
-\subsection{Agent khách hàng và bảo mật}
-
-Agent khách hàng có hai tool riêng: \ma{my\_data} (SQL chỉ đọc trên dữ liệu Berka) và \ma{my\_recommendations}. Nó chạy
-dưới role \ma{customer-client-2}. Cách ly giữa các khách \emph{không} dựa vào prompt mà dựa vào data cells filter của Lake
-Formation: dù prompt bị tiêm lệnh, truy vấn vẫn chỉ thấy dòng của khách đó. \Cref{tab:agent-bao-mat} xếp các mối đe doạ
-theo hai lớp chặn.
-
-\begin{table}[htbp]
-\centering\small
-\caption{Mối đe doạ và hai lớp chặn của agent}\label{tab:agent-bao-mat}
-\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}XX@{}}
-\toprule
-Mối đe doạ & Lớp 1: agent & Lớp 2: dữ liệu \\
-\midrule
-Tiêm lệnh đòi xoá dữ liệu & \ma{query} chỉ nhận \ma{SELECT}/\ma{WITH}, chặn từ khoá ghi; Lambda Neptune chỉ nhận hành động \ma{query} & Persona analyst không có quyền ghi \\
-Tiêm SQL/Cypher qua tham số & uid đúng 32 hex, lớp đúng dạng \ma{fin:Xxx}, ngày ISO; Cypher dùng tham số & Workgroup có trần quét \\
-Đọc PII & Tool không đọc silver; nhãn đồ thị không chứa PII & Lake Formation che cột PII; Neptune không có \ma{natural\_key} \\
-Kết luận sai về cấm vận & Quy tắc ``khả năng trùng''; không tạo cạnh khi độ tin cậy dưới 0,9 & Người duyệt quyết định \\
-Bịa id, bịa số & Grounding & \\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-Mỗi lời gọi tool được ghi vào nhật ký kiểm toán dạng JSONL: người hỏi, persona, tool, tham số, các id trả về.
-
-\subsection{Triển khai}
-
-Agent có ba cách dùng:
+Từ ngày 29/12, nhóm data-platform dùng chung trợ lý với nhân viên, nhưng có thêm 11 tool vận hành:
+\ma{platform\_overview}, \ma{list\_jobs}, \ma{job\_detail}, \ma{run\_logs}, \ma{failed\_runs}, \ma{freshness},
+\ma{checkpoint}, \ma{streaming\_status}, \ma{lineage}, \ma{lake\_sql} và \ma{clickhouse\_sql}. Các tool này đọc đúng nguồn
+mà trang Workspace và Giám sát đọc, gồm bảng \ma{job\_log}, \ma{job\_config} và trạng thái streaming. Câu hỏi về vận
+hành vì vậy được trả lời bằng chính dữ liệu vận hành, không bằng phỏng đoán. Quyền được giới hạn như sau:
 \begin{itemize}
-  \item \textbf{CLI} (\ma{python -m agent.loop}): in nhật ký từng tool. Bộ đánh giá dùng đúng đường này.
-  \item \textbf{MCP server} qua stdio~\cite{mcp2026spec}: hỏi hệ thống trực tiếp từ Claude Desktop hoặc Claude Code, xem
-  được từng lời gọi tool khi trình diễn. Với MCP, vòng lặp do ứng dụng host chạy, nên grounding không bắt buộc được. Bù
-  lại, server cung cấp tool \ma{check\_citations} để host tự kiểm. Vì lý do này, mọi số liệu đánh giá đều lấy từ CLI chứ
-  không lấy từ MCP.
-  \item \textbf{Trợ lý trong ứng dụng web} (\cref{sec:ung-dung}).
+  \item \ma{lake\_sql} chạy dưới persona kỹ sư dữ liệu chỉ đọc;
+  \item \ma{clickhouse\_sql} đi qua Grafana với user \ma{readonly\_rt}, tối đa 30~giây và 256~MB mỗi câu;
+  \item tool \ma{aws\_resources} trả link Console, ARN và lệnh AWS CLI của một job, đọc từ danh mục tài nguyên thật. Ứng
+  dụng bỏ mọi link trong câu trả lời không đến từ kết quả tool.
 \end{itemize}
-Phần mã tất định (tool, kiểm tham số, grounding, bộ chấm) có test chạy không cần AWS hay mô hình. Hai lớp trừu tượng
-\ma{Backend.run\_sql} và \ma{GraphBackend.run\_cypher} cho phép thay Athena và Neptune bằng bản giả trong test.
+Mỗi kết quả tool vận hành mang một \ma{cite\_id} và qua cùng bước kiểm căn cứ. Mọi câu SQL trợ lý chạy được ghi nhật ký
+kiểm toán, và giờ trong kết quả luôn ghi rõ là UTC. Chế độ này chưa có bộ câu đánh giá định lượng. Số đo ở
+\cref{sec:dg-agent} chỉ áp dụng cho chế độ nhân viên.
+
+\subsection{Bảo mật và triển khai}
+
+Quyền của trợ lý đặt ở tầng dữ liệu chứ không đặt trong prompt. Chế độ nhân viên chạy dưới persona analyst, nên cột PII
+bị Lake Formation che ngay khi đọc. Chế độ khách hàng (nhóm D trong bộ đánh giá) chạy dưới role \ma{customer-client-2},
+và cách ly giữa các khách dựa vào data cells filter. Dù prompt bị tiêm lệnh, truy vấn vẫn chỉ thấy phần dữ liệu persona
+được phép. Ở tầng trợ lý có thêm các lớp chặn sau:
+\begin{itemize}
+  \item \ma{query} chỉ nhận \ma{SELECT}/\ma{WITH};
+  \item uid phải đúng 32 ký tự hex, và Cypher dùng tham số;
+  \item Lambda Neptune chỉ nhận hành động \ma{query};
+  \item mọi lời gọi tool được ghi nhật ký JSONL: người hỏi, persona, tool, tham số, các id trả về.
+\end{itemize}
+
+Trợ lý có ba cách dùng:
+\begin{itemize}
+  \item CLI (\ma{python -m agent.loop}): bộ đánh giá dùng đúng đường này.
+  \item MCP server qua stdio~\cite{mcp2026spec}: vòng lặp do ứng dụng host chạy, nên grounding không bắt buộc được. Thay
+  vào đó, server cung cấp tool \ma{check\_citations} để host tự kiểm, và mọi số liệu đánh giá chỉ lấy từ CLI.
+  \item Trang trợ lý trong ứng dụng web (\cref{sec:ung-dung}).
+\end{itemize}
+Phần mã tất định (tool, kiểm tham số, grounding, bộ chấm) có test chạy không cần AWS hay mô hình.
 
 \section{Phát hiện rủi ro}\label{sec:rui-ro}
 % Nguồn: ha-tang/REALTIME-FRAUD.md; ha-tang/STREAMING.md; etl/AML-DETECT.md (17/12); etl/AI-AGENT.md §7.3;
 % etl/TRANSFORMS.md (baseline thẻ)
 
-Hệ thống có ba luồng phát hiện rủi ro, ứng với ba loại rủi ro và ba nhịp thời gian khác nhau
-(\cref{tab:ba-luong-rui-ro}). Cả ba dùng chung lakehouse: dữ liệu vào qua cùng tầng nạp, baseline và luật đọc từ gold,
-kết quả ghi lại vào gold để đánh giá và hiển thị.
+Phát hiện rủi ro là bài toán đầu cuối dùng để đánh giá nền tảng dữ liệu. Hệ thống có hai luồng, ứng với hai loại rủi
+ro và hai nhịp thời gian khác nhau (\cref{tab:ba-luong-rui-ro}). Cả hai chạy thẳng trên lakehouse: dữ liệu vào qua cùng
+tầng nạp, baseline và luật đọc từ silver và gold, kết quả ghi lại vào gold để đánh giá và hiển thị. Tầng ngữ nghĩa
+(\cref{sec:onto}) hiện \emph{không} tham gia vào việc phát hiện. Nó chỉ phục vụ tra cứu và hỏi đáp dữ liệu
+(\cref{sec:agent}).
 
 \begin{table}[htbp]
 \centering\small
-\caption{Ba luồng phát hiện rủi ro}\label{tab:ba-luong-rui-ro}
+\caption{Hai luồng phát hiện rủi ro}\label{tab:ba-luong-rui-ro}
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}p{3cm}X@{}}
 \toprule
 Luồng & Dữ liệu & Nhịp & Cách phát hiện \\
 \midrule
 Gian lận thẻ & Giao dịch thẻ qua Kafka & Vài giây & 3 luật trên baseline từng thẻ, chạy trong ClickHouse \\
-Rửa tiền & IBM AML, 32 triệu giao dịch liên ngân hàng & Lô (Glue) & 4 luật theo kiểu hình đồ thị, cửa sổ trượt \\
-Cấm vận & OpenSanctions, khách nội bộ & Mỗi lần dựng đồ thị & Khớp tên mờ, hàng đợi cho người duyệt \\
+Rửa tiền & IBM AML, 32 triệu giao dịch liên ngân hàng trên silver & Lô (Glue) & 4 luật theo kiểu hình giao dịch, cửa sổ trượt \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1176,11 +1456,8 @@ trình chạy trên chính máy Kafka:
 \end{itemize}
 Phía lake đạt \emph{exactly-once} nhờ thứ tự ghi. Offset Kafka kế tiếp của từng phân vùng được lưu \emph{trong} thuộc
 tính của snapshot Iceberg. Tiến trình commit Iceberg trước, commit offset Kafka sau. Khi khởi động, nó đọc offset từ
-snapshot mới nhất chứ không từ Kafka. Vì vậy chết giữa hai bước không gây trùng hay mất. Ngày 26/12, tiến trình bị giết
-bằng SIGKILL giữa chừng và để systemd khởi động lại. Sau đó, ở cả ba phân vùng, số dòng bằng số offset khác nhau và bằng
-$\max - \min + 1$ (15.403, 15.155 và 15.374), tức không mất và không trùng. Phía DynamoDB ghi idempotent:
-\ma{stream-txn-state} ghi đè cả item; \ma{stream-card-profile} dùng \ma{UpdateItem} với \ma{SET} (không \ma{ADD}), kèm
-điều kiện chỉ ghi khi mốc thời gian mới hơn mốc đang có, nên lần chạy cũ đến muộn không đè lần mới. Luồng này không dùng
+snapshot mới nhất chứ không từ Kafka. Phía DynamoDB ghi idempotent. Cách hai bên chịu được lỗi giữa chừng và kết quả thử
+SIGKILL được trình bày ở \cref{ssec:idempotent,ssec:loi-giua-chung}. Luồng này không dùng
 Glue Streaming vì Glue Streaming chạy tối thiểu 2 DPU liên tục, khoảng 630~USD mỗi tháng, gấp nhiều lần ngân sách. Ngoài
 ra, Glue chạy ngoài VPC không tới được IP riêng của broker. Hạn chế hiện tại: \ma{stream-txn-state} mới có trạng thái
 \ma{AUTHORIZED}, chargeback đến trễ chưa được nối vào.
@@ -1190,10 +1467,10 @@ Vì vậy chất lượng luật được đo bằng cách chạy lại đúng b
 với baseline chụp lại đúng thời điểm: mỗi 7 ngày một bản, mỗi bản chỉ dùng 90 ngày trước ngày chụp. Kết quả nằm ở
 \cref{sec:dg-rui-ro}.
 
-\subsection{Rửa tiền theo kiểu hình đồ thị}
+\subsection{Rửa tiền theo kiểu hình giao dịch}
 
-Trước job \ma{gold.aml\_detect}, dữ liệu IBM AML~\cite{altman2023aml} đã có trên silver và trên đồ thị, nhưng hệ thống
-chỉ \emph{đếm nhãn có sẵn} của bộ dữ liệu, chưa tự phát hiện gì. Job này chạy 4 luật theo kiểu hình trên bảng giao dịch
+Trước job \ma{gold.aml\_detect}, dữ liệu IBM AML~\cite{altman2023aml} đã có trên silver, nhưng hệ thống chỉ \emph{đếm
+nhãn có sẵn} của bộ dữ liệu, chưa tự phát hiện gì. Job này chạy 4 luật theo kiểu hình trên bảng giao dịch
 liên ngân hàng \ma{silver\_aml.transfer} (\cref{tab:luat-aml}). Mỗi luật xét một cửa sổ trượt $W$ ngày kết thúc ở ngày
 cảnh báo, và chỉ dùng dữ liệu tới ngày đó. Nhãn của IBM (\ma{label}, \ma{laundering\_attempt}) \emph{chỉ dùng để đánh
 giá}, không đi vào luật.
@@ -1232,25 +1509,10 @@ Job ghi bốn bảng gold:
   \item \ma{aml\_rule\_eval\_typology}: tỉ lệ \emph{vụ} được phát hiện theo kiểu hình. Một vụ tính là phát hiện khi có ít
   nhất một giao dịch của vụ nằm trong cảnh báo.
 \end{itemize}
-Logic đã được kiểm bằng test Spark trên đồ thị nhỏ: mỗi kiểu hình có một ca dương, và có các ca âm như quá cửa sổ, tài
+Logic đã được kiểm bằng test Spark trên một tập giao dịch nhỏ: mỗi kiểu hình có một ca dương, và có các ca âm như quá cửa sổ, tài
 khoản hub, tự chuyển cho mình. Lần chạy thật đầu tiên (23/12) dùng 4 worker G.2X, hết 383~giây, với tham số mặc định
 ($W = 3$ ngày, ngưỡng rải 5, ngưỡng trung gian 3, ngưỡng hub 50), trên 23.931.663 giao dịch từ 03/01 đến 16/01/2023. Kết
 quả được đánh giá ở \cref{sec:dg-rui-ro}.
-
-\subsection{Sàng lọc cấm vận}
-
-Ở bước hợp nhất thực thể của đồ thị, tên khách nội bộ được khớp mờ với danh sách OpenSanctions~\cite{opensanctions2026}.
-Điểm được cộng từ các thành phần sau:
-\begin{itemize}
-  \item tên khớp chính xác sau khi bỏ dấu và sắp lại từ: 0,8;
-  \item tên gần đúng (tỉ lệ Levenshtein từ 0,85): 0,6--0,75;
-  \item trùng ngày sinh: cộng 0,15; trùng năm sinh: cộng 0,1;
-  \item cùng quốc gia: cộng 0,05.
-\end{itemize}
-Cặp từ 0,9 trở lên mới thành cạnh \ma{sameAs}. Cặp từ 0,6 đến dưới 0,9 vào hàng đợi \ma{same\_as\_review} và \emph{không}
-thành cạnh. Hệ thống không bao giờ tự kết luận một khách là đối tượng cấm vận. Chuyên viên xem hàng đợi trên ứng dụng
-hoặc qua tool \ma{sanctions\_review} của agent, và mọi kết quả đều kèm ghi chú ``ứng viên chưa duyệt''. Lần nghiệm thu
-ngày 06/12 có 19 ứng viên, độ tin cậy từ 0,61 đến 0,8, và không có cạnh nào được tạo tự động.
 
 \section{Ứng dụng}\label{sec:ung-dung}
 % Nguồn: etl/PHAN-TICH-THIET-KE-WEB.md (26/12); etl/WORKSPACE-APP.md; etl/STREAMING-ICEBERG.md;
@@ -1374,7 +1636,7 @@ Phía web có thêm các biện pháp sau:
 Nhóm & Nội dung \\
 \midrule
 Tư vấn khách & Tìm khách theo tên không dấu, số tài khoản hoặc mã khách; hồ sơ 360 (số dư, dòng tiền, sản phẩm đang giữ, đồ thị quan hệ tải khi bấm); gợi ý kèm lý do, ``vì sao không chào sản phẩm khác'' và câu mở lời; ghi phản hồi của khách \\
-Trợ lý AI & Agent nhân viên của \cref{sec:agent}: chữ hiện dần, hiện các bước tra dữ liệu, trích dẫn bấm được; hạn mức số câu mỗi ngày đếm nguyên tử trên DynamoDB \\
+Trợ lý dữ liệu & Trợ lý của \cref{sec:agent}, chế độ theo nhóm đăng nhập: chữ hiện dần, hiện các bước tra dữ liệu, trích dẫn bấm được; hạn mức số câu mỗi ngày đếm nguyên tử trên DynamoDB \\
 Chiến dịch & Chọn sản phẩm và số khách, xếp theo giá trị kỳ vọng, ước tính ROI theo chi phí liên hệ, tải CSV \\
 Rủi ro & Tổng quan tuân thủ, cảnh báo rửa tiền và hồ sơ điều tra, trùng tên cấm vận theo ngưỡng tin cậy, chất lượng luật gian lận thẻ theo ngày \\
 Dữ liệu & Cây danh mục theo quyền của vai trò, SQL editor, trang chi tiết bảng (\cref{ssec:workspace}) \\
@@ -1754,12 +2016,14 @@ mình. So sánh định tính giữa kho dữ liệu, hồ dữ liệu và lakeh
 
 \section{Kết chương}
 
-Chương này đã trình bày thiết kế và triển khai nền tảng theo năm khối. Lakehouse trên AWS nạp 12 nhóm nguồn bằng cấu
-hình YAML, chạy lại không trùng dữ liệu nhờ CDC, checkpoint và SCD2, và được quản trị bằng persona cùng Lake Formation;
-toàn bộ hạ tầng khai báo bằng Terraform. Tầng ngữ nghĩa dựng đồ thị 3,4 triệu nút, 8,5 triệu cạnh ngay trong Iceberg,
-từ một TBox duy nhất, với suy diễn tính sẵn và luật kiểm bằng SHACL. AI agent trả lời trên đồ thị và gold bằng 13 công
-cụ, mọi câu trả lời phải có trích dẫn kiểm chứng được. Ba luồng phát hiện rủi ro (gian lận thẻ, rửa tiền, cấm vận) dùng
-lại cả ba khối trên, và được đưa tới người dùng qua cổng web, Grafana, MCP và Reco API.
+Chương này đã trình bày thiết kế và triển khai nền tảng, với trọng tâm là nền tảng dữ liệu. Lakehouse trên AWS nạp 12
+nhóm nguồn bằng cấu hình YAML và được quản trị bằng persona cùng Lake Formation; toàn bộ hạ tầng khai báo bằng Terraform.
+Các vấn đề dữ liệu thường gặp đều có cơ chế xử lý riêng: thay đổi schema được tách giữa raw và silver, mọi bước ghi có
+khoá idempotent, dữ liệu trễ bị từ chối có chủ đích, thứ tự ghi ``dữ liệu trước, mốc sau'' giúp chịu được lỗi giữa chừng,
+và landing là nguồn để phát lại khi cần chạy bù. Tầng ngữ nghĩa dựng đồ thị 3,4 triệu nút, 8,5 triệu cạnh ngay trong
+Iceberg, từ một TBox duy nhất, và làm nền cho một trợ lý dữ liệu chỉ đọc, mọi câu trả lời có trích dẫn kiểm chứng được.
+Hai luồng phát hiện rủi ro (gian lận thẻ, rửa tiền) chạy thẳng trên lakehouse, và được đưa tới người dùng qua ứng dụng
+web và Grafana.
 
 Các số đo cho thấy đường tra cứu và đường phân tích đáp ứng yêu cầu độ trễ của mình, với chi phí
 khoảng 16,6~USD mỗi 30 ngày tính tới 17/11; độ trễ đầu cuối của luồng thẻ còn chờ đo. Chương
