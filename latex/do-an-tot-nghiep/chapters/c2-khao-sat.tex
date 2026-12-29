@@ -1,5 +1,5 @@
 \chapter{Khảo sát và phân tích yêu cầu}\label{ch:khao-sat}
-% Nguồn: etl/sourcing/README.md §1–2; etl/sourcing/ingest-progress.md §2.1; repo ETL sourcing_etl/sources (49 entry);
+% Nguồn: etl/sourcing/README.md §1–2; etl/sourcing/ingest-progress.md §2.1; repo ETL sourcing_etl/sources (50 entry, 29/12);
 % etl/SAN-PHAM-CUOI.md §2, §5; etl/AI-AGENT.md §1; etl/BAO-CAO-KY-THUAT.md §1, §3b; phiếu giao nhiệm vụ
 
 Chương này khảo sát các kiến trúc lưu trữ và phân tích dữ liệu đang được dùng, từ đó xác định chỗ đứng của đề tài. Sau
@@ -117,7 +117,7 @@ Hạ tầng & Dựng tay & Terraform, CI/CD \\
 Đề tài không có dữ liệu thật của một ngân hàng. Thay vào đó, nền tảng dựng một \emph{ngân hàng giả lập} từ các bộ dữ liệu
 công khai. Mỗi bộ đóng vai một hệ thống nguồn và được đưa vào đúng kiểu truy cập mà hệ thống thật sẽ có: cơ sở dữ liệu
 quan hệ đọc theo CDC, luồng Kafka, tệp đối soát trên S3, tệp tải qua HTTP, REST API. \Cref{tab:nguon} liệt kê 12 nhóm
-nguồn với tổng cộng 49 entry cấu hình.
+nguồn với tổng cộng 50 entry cấu hình.
 
 \begin{table}[htbp]
 \centering\small
@@ -137,7 +137,7 @@ Tỷ giá & VCB (VND) và CNB (CZK) & REST API, tệp HTTP & 2 & Vài chục dò
 Bank Marketing~\cite{moro2014bank} & Chiến dịch gửi tiết kiệm qua điện thoại & Tệp HTTP & 2 & 45.211 và 41.188 dòng \\
 MBD-mini~\cite{mollaev2024mbd} & Khách và sản phẩm của một ngân hàng thật & Tệp HTTP & 5 & 100 nghìn khách $\times$ 12 tháng \\
 Santander~\cite{santander2016kaggle} & Sản phẩm khách nắm giữ theo tháng & Tệp S3 (Spark) & 1 & 13,6 triệu dòng \\
-OneDrive & Người dùng thả tệp CSV, Excel & Microsoft Graph & 1 & Vài tệp \\
+OneDrive & Người dùng thả tệp CSV, Excel & Microsoft Graph & 2 & Vài tệp \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -302,14 +302,14 @@ Luồng phát sinh & 3a. Một bất biến không đạt: kỹ sư tìm nguyên
 Tên use case & Vận hành job và giám sát nền tảng \\
 Tác nhân chính & Kỹ sư dữ liệu (nhóm \ma{data-platform}) \\
 Tác nhân phụ & Glue, Step Functions, Lambda trigger, DynamoDB \ma{job\_log}, watchdog \\
-Tiền điều kiện & Đã đăng nhập Cognito bằng mật khẩu và TOTP; thao tác ghi cần lần đăng nhập trong 15 phút gần nhất \\
+Tiền điều kiện & Đã đăng nhập Cognito bằng mật khẩu và TOTP; thao tác ghi cần lần chứng minh mã TOTP trong 4 giờ gần nhất \\
 Hậu điều kiện & Job chạy lại xong; thao tác được ghi vào log kiểm toán và CloudTrail kèm tên người \\
 Luồng sự kiện chính & 1. Kỹ sư mở trang Giám sát, thấy một sự cố đang mở (ví dụ silver tồn manifest chưa xử lý).\newline
 2. Kỹ sư mở trang job: các lần chạy, log Glue, cấu hình YAML đã đồng bộ, xu hướng chất lượng.\newline
 3. Kỹ sư bấm ``Chạy lại'' và xác nhận trong hộp thoại ghi rõ việc và đối tượng.\newline
 4. Hệ thống assume role kỹ sư dữ liệu kèm session policy chỉ đủ cho thao tác này, kích Lambda trigger.\newline
 5. Trang tự làm mới đến khi lần chạy kết thúc; watchdog đóng sự cố. \\
-Luồng phát sinh & 3a. Lần đăng nhập đã quá 15 phút: hệ thống trả lỗi \ma{stepup} và mời đăng nhập lại, sau đó quay về đúng trang.\newline
+Luồng phát sinh & 3a. Lần xác thực gần nhất đã quá 4 giờ: hệ thống trả lỗi \ma{stepup} và mở cửa sổ nhập mã TOTP, sau đó quay về đúng trang.\newline
 4a. Lần chạy lỗi: nhóm lỗi theo chữ ký hiện ở tab Lần chạy; kỹ sư có thể backfill các manifest còn tồn. \\
 \end{dactauc}
 
@@ -402,7 +402,7 @@ Chịu lỗi & Job chết giữa chừng không mất, không trùng dữ liệu
 Mở rộng & Thêm nguồn bằng một tệp YAML, không sửa mã; tăng quy mô bằng đổi cấu hình worker \\
 Độ trễ & Cảnh báo thẻ trong vài giây; tra gợi ý cho kênh số dưới 1 giây; truy vấn phân tích trong vài giây \\
 Chi phí & Toàn bộ môi trường dưới 80~USD/tháng; dịch vụ đắt (Neptune) chỉ bật theo phiên \\
-Vận hành & Phát hành và lùi phiên bản bằng một con trỏ; log tập trung trên CloudWatch; báo động khi job hoặc máy chủ lỗi; thao tác ghi phải xác thực lại trong 15 phút gần nhất và gắn tên người \\
+Vận hành & Phát hành và lùi phiên bản bằng một con trỏ; log tập trung trên CloudWatch; báo động khi job hoặc máy chủ lỗi; thao tác ghi phải xác thực lại bằng mã TOTP trong 4 giờ gần nhất và gắn tên người \\
 \bottomrule
 \end{tabularx}
 \end{table}

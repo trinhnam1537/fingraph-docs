@@ -22,7 +22,7 @@ Luồng giao dịch thẻ thời gian thực đi riêng, qua Redpanda và ClickH
 
 Tầng nạp theo ba nguyên tắc.
 
-Nguyên tắc thứ nhất: mỗi nguồn là một file YAML, không viết thêm mã Python. Hiện có bốn mươi chín entry. CI đồng bộ các file này vào một bảng cấu hình trên DynamoDB, nên thêm một nguồn chỉ là thêm một file và merge một lần.
+Nguyên tắc thứ nhất: mỗi nguồn là một file YAML, không viết thêm mã Python. Hiện có năm mươi entry. CI đồng bộ các file này vào một bảng cấu hình trên DynamoDB, nên thêm một nguồn chỉ là thêm một file và merge một lần.
 
 Nguyên tắc thứ hai: tầng thô không áp cấu trúc. Mỗi phản hồi từ nguồn được ghi nguyên văn thành một dòng JSON nén. Nguồn thêm trường mới thì job nạp không hỏng.
 
@@ -48,11 +48,11 @@ Có bốn cách ghi. SCD2 dùng cho thực thể đổi chậm như khách hàng
 
 Gold viết tay bằng PySpark theo mô hình chiều: có bảng sự thật khách hàng theo tháng, sự kiện sở hữu sản phẩm, cảnh báo rửa tiền, và các chiều như baseline chi tiêu của từng thẻ. Mọi cột tính đúng thời điểm: cột của tháng nào chỉ dùng giao dịch tới hết tháng đó, nên không có dữ liệu tương lai lọt vào. Gold ghi theo kiểu tính lại toàn bộ, nên chạy lại luôn an toàn.
 
-Iceberg được bảo trì mỗi Chủ nhật qua bốn bước: gom các tệp nhỏ, gom các tệp xoá, cho hết hạn snapshot cũ hơn bảy ngày nhưng luôn giữ ít nhất năm bản, và xoá các tệp mồ côi. Số dòng của mỗi bảng phải khớp trước và sau khi bảo trì, lệch là job báo lỗi. Lần chạy đầu ngày 7 tháng 12, khoảng chín mươi chín triệu dòng khớp tuyệt đối.
+Iceberg được bảo trì mỗi Chủ nhật qua bốn bước: gom các tệp nhỏ, gom các tệp xoá, cho hết hạn snapshot cũ hơn bảy ngày nhưng luôn giữ ít nhất năm bản, và xoá các tệp mồ côi. Số dòng của mỗi bảng phải khớp trước và sau khi bảo trì, lệch là job báo lỗi. Lần chạy đầu ngày 7 tháng 12, khoảng chín mươi chín triệu dòng khớp tuyệt đối. Riêng bảng staging của luồng thẻ được bảo trì mỗi đêm lúc hai giờ sáng, vì luồng ghi mỗi phút và sinh khoảng một nghìn bốn trăm tệp nhỏ mỗi ngày. Vì luồng vẫn ghi trong lúc gộp, job này so số dòng của từng snapshot gộp với snapshot cha, thay vì so tổng.
 
 ## Sáu. Phân quyền
 
-Muốn đọc được dữ liệu, một người phải qua ba lớp. Lớp một là nhóm IAM, quyết định ai được nhận role nào, và luôn bắt buộc xác thực hai lớp. Lớp hai là role, quyết định gọi được API nào. Lớp ba là Lake Formation, quyết định được chạm vào bảng, cột và dòng nào. Data engineer đọc được cột thông tin cá nhân. Analyst không thấy những cột đó. Persona lọc dòng chỉ thấy dòng của chính mình. Không ai giữ quyền quản trị thường trực, kể cả role chạy Terraform. Script kiểm phân quyền đạt mười bảy trên mười bảy mục.
+Muốn đọc được dữ liệu, một người phải qua ba lớp. Lớp một là nhóm IAM, quyết định ai được nhận role nào, và luôn bắt buộc xác thực hai lớp. Lớp hai là role, quyết định gọi được API nào. Lớp ba là Lake Formation, quyết định được chạm vào bảng, cột và dòng nào. Data engineer đọc được cột thông tin cá nhân. Analyst không thấy những cột đó. Persona lọc dòng chỉ thấy dòng của chính mình. Tài khoản cá nhân không giữ quyền trực tiếp, mọi quyền đi qua một role được nhận kèm xác thực hai lớp. Từ ngày 27 tháng 12, role data engineer được nâng thành quản trị Lake Formation để mở AWS Console từ ứng dụng không bị thiếu quyền, nhưng nó không tự đổi được danh sách quản trị và bị chặn hẳn khỏi bucket chứa state Terraform. Script kiểm phân quyền đạt mười bảy trên mười bảy mục.
 
 ## Bảy. Xử lý các vấn đề dữ liệu
 
@@ -98,7 +98,7 @@ Nếu job nạp chết sau khi ghi tệp mà trước khi tiến mốc, lần sa
 
 Ngày 26 tháng 12, luồng streaming bị giết đột ngột giữa chừng để thử. Ở cả ba phân vùng, số dòng ghi được đúng bằng số offset khác nhau, không mất dòng nào, không trùng dòng nào.
 
-Ngày 20 tháng 12 phát hiện máy Kafka chạy Spot đã bị AWS thu hồi. Máy mới được gắn lại ổ đĩa cũ, và topic, offset cùng Postgres vẫn còn nguyên.
+Ngày 20 tháng 12 phát hiện máy Kafka chạy Spot đã bị AWS thu hồi. Máy mới được gắn lại ổ đĩa cũ, và topic, offset cùng Postgres vẫn còn nguyên. Ngày 29 tháng 12 máy lại bị thu hồi. Lần này máy chưa được dựng lại vì phần demo streaming đã xong, còn ổ dữ liệu vẫn được giữ và chụp snapshot hằng ngày.
 
 ### Chạy bù và khôi phục
 

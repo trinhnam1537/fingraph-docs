@@ -8,7 +8,7 @@ Cloud Data Lakehouse, có tầng ngữ nghĩa dữ liệu làm nền cho một t
 bài toán phát hiện rủi ro để đánh giá nền tảng.
 
 Trọng tâm là nền tảng dữ liệu trên AWS. Dữ liệu lưu trên S3 theo định dạng Apache Iceberg, xử lý bằng Glue theo kiến trúc
-medallion, truy vấn bằng Athena, phân quyền theo vai trò bằng Lake Formation. Hạ tầng khai báo bằng Terraform. Tầng nạp được cấu hình hoá cho 12 nhóm nguồn với 49 entry. Mỗi loại sự cố dữ liệu có một
+medallion, truy vấn bằng Athena, phân quyền theo vai trò bằng Lake Formation. Hạ tầng khai báo bằng Terraform. Tầng nạp được cấu hình hoá cho 12 nhóm nguồn với 50 entry. Mỗi loại sự cố dữ liệu có một
 cơ chế riêng: tách lược đồ giữa tầng thô và silver, khoá idempotent ở mọi bước ghi, từ chối dữ liệu trễ có chủ đích, thứ
 tự ghi ``dữ liệu trước, mốc sau'', và chạy bù từ tầng thô có mốc để quay lui. Tầng ngữ nghĩa gồm ontology và đồ thị tri
 thức dựng ngay trong Iceberg. Trên đó, một trợ lý dữ liệu chỉ đọc trả lời câu hỏi tiếng Việt của nhân viên và của nhóm vận

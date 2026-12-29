@@ -13,7 +13,7 @@ tháng 12 năm 2026.
 Hệ thống gồm năm khối, xếp theo chiều dữ liệu chảy (\cref{fig:kien-truc}):
 
 \begin{enumerate}
-  \item \textbf{Nguồn.} 12 nhóm nguồn, khai trong 49 file YAML. Có cơ sở dữ liệu quan hệ (MariaDB công khai chứa bộ
+  \item \textbf{Nguồn.} 12 nhóm nguồn, khai trong 50 file YAML. Có cơ sở dữ liệu quan hệ (MariaDB công khai chứa bộ
   Berka, Postgres của core banking giả lập), file qua HTTP và S3 (OpenSanctions, IBM AML, PaySim, Santander, UCI Bank
   Marketing, MBD), API tỉ giá, thư mục OneDrive của người dùng và hai topic Kafka.
   \item \textbf{Nạp (sourcing).} Glue job kéo dữ liệu nguyên văn vào vùng \ma{landing/} của S3, ghi kèm một file
@@ -183,8 +183,16 @@ Phân quyền có ba lớp. Một người dùng phải qua cả ba thì mới �
 \end{enumerate}
 
 Lake Formation không nhận nhóm IAM làm principal. Vì vậy nhóm chỉ cấp quyền \ma{sts:AssumeRole}, còn quyền dữ liệu
-gắn vào role. Không người dùng nào giữ quyền quản trị thường trực. Tài khoản cá nhân chỉ được assume role
-\ma{TerraformAdmin} (kèm MFA), và từ ngày 18/11 role này cũng không còn đọc được dữ liệu (xem dưới).
+gắn vào role. Tài khoản cá nhân không giữ quyền nào trực tiếp: mọi quyền đến từ một role được assume kèm MFA, thường
+là \ma{TerraformAdmin}. Từ ngày 18/11, \ma{TerraformAdmin} không còn grant đọc bảng nào (xem dưới).
+
+Ngày 27/12 có hai thay đổi nới quyền, để mở AWS Console từ ứng dụng không còn báo thiếu quyền và để chỉ cần một mã MFA.
+Thứ nhất, role data engineer thành quản trị Lake Formation và có toàn quyền Step Functions, Glue, Athena trên tài nguyên
+của dự án. Role này vẫn không tự đổi được danh sách quản trị (\ma{PutDataLakeSettings} bị chặn), không tạo hay sửa
+định nghĩa job được (không có \ma{iam:PassRole}), và bị chặn tường minh trên bucket state Terraform. Danh sách quản trị
+Lake Formation hiện gồm data engineer, \ma{TerraformAdmin} và role CI. Thứ hai, \ma{TerraformAdmin} được phép assume các
+persona. Hệ quả cần nói rõ: người có MFA của \ma{TerraformAdmin} về nguyên tắc vẫn lấy được quyền đọc, qua persona hoặc
+qua quyền quản trị Lake Formation; mọi lần như vậy đều để lại dấu vết trên CloudTrail.
 \Cref{tab:persona} tóm tắt các persona.
 
 \begin{table}[htbp]
@@ -194,7 +202,7 @@ gắn vào role. Không người dùng nào giữ quyền quản trị thường
 \toprule
 Persona & Workgroup Athena (trần quét mỗi câu) & Quyền trên Lake Formation \\
 \midrule
-Data engineer & \ma{data-engineer} (10 GB) & \ma{ALL} mọi database và bảng, \ma{CREATE\_DATABASE}, vị trí \ma{landing/} và \ma{track-a/}. Đọc được cột PII \\
+Data engineer & \ma{data-engineer} (10 GB) & \ma{ALL} mọi database và bảng, \ma{CREATE\_DATABASE}, vị trí \ma{landing/} và \ma{track-a/}. Đọc được cột PII. Từ 27/12 là quản trị Lake Formation \\
 Analyst (DA/BA) & \ma{analyst} (5 GB) & \ma{SELECT} silver, gold, pre-train, onto. \textbf{Không thấy cột PII}. Tạo và ghi bảng trong \ma{track\_a\_gold} nhưng không \ma{DROP} được bảng của pipeline. Không có quyền IAM đọc thẳng S3 \\
 Khách hàng (\ma{customer-client-2}) & riêng từng khách (100 MB) & Data cells filter: chỉ dòng của mình trên 6 bảng Berka và bảng gợi ý; đọc toàn bộ bảng \ma{district} \\
 Role dịch vụ (Glue silver, transforms, agent) & & Đúng database mình ghi; transforms chỉ \ma{SELECT} trên silver \\
@@ -611,6 +619,12 @@ Merge-on-read và các lần ghi lại toàn bộ để lại nhiều file nhỏ
 \end{enumerate}
 \textbf{Số dòng mỗi bảng phải khớp trước và sau}, lệch là job báo lỗi.
 
+Bảng staging của luồng thẻ (\ma{stg\_stream.card\_events}) cần một chế độ riêng: luồng commit mỗi phút, sinh khoảng
+1.440 file nhỏ và chừng ấy snapshot mỗi ngày. Từ 27/12, job \ma{stream-iceberg-maint} chạy mỗi đêm lúc 02:00 giờ Việt Nam,
+giữ snapshot 1 ngày và gộp file về khoảng 64~MB. Vì luồng vẫn ghi trong lúc gộp, job không so tổng số dòng mà so số dòng
+của từng snapshot gộp với snapshot cha. Lần chạy thử đưa 1.275 file (29,2~MB) về 5 file (11,3~MB) trong 389~giây, tốn
+khoảng 0,1~USD mỗi ngày.
+
 \begin{table}[htbp]
 \centering\small
 \caption{Kết quả lần bảo trì đầu tiên (07/12)}\label{tab:bao-tri}
@@ -837,7 +851,9 @@ thực nghiệm ngày 26/12. Tiến trình \ma{stream-iceberg} bị giết bằn
 mất và không trùng. Câu kiểm này chạy được bất cứ lúc nào trên trang Dữ liệu của ứng dụng. Ngày 20/12 phát hiện máy
 Kafka chạy Spot đã bị AWS thu hồi. Terraform dựng máy mới và gắn lại ổ dữ liệu cũ. Sau khi sửa lỗi cài gói trên máy mới,
 luồng nạp đọc tiếp đúng offset đã lưu. Cờ bật
-streaming nằm trên chính ổ đó, nên máy mới tự về đúng trạng thái.
+streaming nằm trên chính ổ đó, nên máy mới tự về đúng trạng thái. Ngày 29/12 máy lại bị thu hồi. Vì phần demo
+streaming đã xong, máy chưa được dựng lại; ổ dữ liệu vẫn còn và vẫn được chụp snapshot hằng ngày, lần apply đầy đủ kế
+tiếp sẽ dựng máy mới và gắn lại ổ.
 
 \subsection{Chạy bù và khôi phục}\label{ssec:khoi-phuc}
 
@@ -1223,8 +1239,10 @@ Trợ lý là một vòng lặp gọi công cụ (tool use) theo kiểu ReAct~\c
 của SDK. Lý do là cần chen nhật ký và bước kiểm căn cứ vào giữa các lượt (\cref{fig:agent}). Mô hình dùng trong đánh giá
 là Claude Opus 4.6 qua Amazon Bedrock, gọi qua inference profile toàn cầu (\ma{global.*}). Ở vùng Singapore, mô hình này
 chỉ có qua profile đó, nên yêu cầu có thể được xử lý ngoài Singapore. Điều này chấp nhận được vì dữ liệu đồ án là dữ liệu
-công khai hoặc giả lập, và nhãn đồ thị không chứa PII. Từ ngày 29/12, trợ lý trong ứng dụng web gọi Claude Sonnet 4.6 để
-giảm chi phí. Mỗi lượt có tối đa 16.000 token đầu ra, và mỗi câu hỏi có tối đa 12 lượt.
+công khai hoặc giả lập, và nhãn đồ thị không chứa PII. Trợ lý dữ liệu trong ứng dụng web cũng dùng Opus 4.6. Ngày 29/12
+đã thử chuyển sang Sonnet 4.6 để giảm chi phí, nhưng trả về Opus 4.6 ngay trong ngày vì Sonnet trượt bước kiểm trích dẫn ở
+một câu demo; hai mô hình chưa được so trên cùng bộ câu. Trợ lý sử dụng hệ thống (\ma{/huong-dan}), chỉ hướng dẫn dùng
+ứng dụng và không đọc dữ liệu, gọi Claude Haiku 4.5. Mỗi lượt có tối đa 16.000 token đầu ra, và mỗi câu hỏi có tối đa 12 lượt.
 
 \begin{figure}[htbp]
 \centering
@@ -1318,10 +1336,12 @@ hành vì vậy được trả lời bằng chính dữ liệu vận hành, khô
 \begin{itemize}
   \item \ma{lake\_sql} chạy dưới persona kỹ sư dữ liệu chỉ đọc;
   \item \ma{clickhouse\_sql} đi qua Grafana với user \ma{readonly\_rt}, tối đa 30~giây và 256~MB mỗi câu;
-  \item tool \ma{aws\_resources} trả link Console, ARN và lệnh AWS CLI của một job, đọc từ danh mục tài nguyên thật. Ứng
+  \item tool \ma{aws\_resources} trả link Console, ARN và lệnh AWS CLI của một job, kể cả lịch EventBridge Scheduler
+  và rule EventBridge, đọc từ danh mục tài nguyên thật. Ứng
   dụng bỏ mọi link trong câu trả lời không đến từ kết quả tool.
 \end{itemize}
-Mỗi kết quả tool vận hành mang một \ma{cite\_id} và qua cùng bước kiểm căn cứ. Mọi câu SQL trợ lý chạy được ghi nhật ký
+Mỗi kết quả tool vận hành mang một \ma{cite\_id} và qua cùng bước kiểm căn cứ. Từ 29/12, giao diện không hiện mã
+trích dẫn nữa; máy chủ vẫn kiểm, và câu không qua kiểm thì hiện cảnh báo số liệu không khớp. Mọi câu SQL trợ lý chạy được ghi nhật ký
 kiểm toán, và giờ trong kết quả luôn ghi rõ là UTC. Chế độ này chưa có bộ câu đánh giá định lượng. Số đo ở
 \cref{sec:dg-agent} chỉ áp dụng cho chế độ nhân viên.
 
@@ -1637,9 +1657,11 @@ cả pipeline và giao diện.
 \end{itemize}
 
 \textbf{Xác thực lại trước thao tác ghi.} Mọi thao tác làm thay đổi hệ thống (chạy, dừng, tạm dừng job, sửa cấu hình,
-backfill, SQL ghi, bật tắt streaming, duyệt mô hình) chỉ được làm trong 15 phút sau một lần đăng nhập bằng mật khẩu và
-TOTP. Quá hạn, API trả 403 \ma{stepup}; giao diện mời đăng nhập lại với \ma{prompt=login} rồi đưa người dùng về đúng trang
-cũ. Trước khi gửi, giao diện luôn hiện hộp xác nhận ghi rõ việc và đối tượng.
+backfill, SQL ghi, bật tắt streaming, duyệt mô hình) chỉ được làm trong 4~giờ sau lần gần nhất người dùng chứng minh có
+mã TOTP: lúc đăng nhập Cognito, hoặc khi nhập mã 6 số ở cửa sổ xác thực lại. Máy chủ kiểm mã bằng
+\ma{VerifySoftwareToken}; sai 5 lần trong 5 phút thì bị chặn, và một mã đã dùng không dùng lại được trong 120 giây. Thời
+hạn này lúc đầu là 15 phút, rồi 60 phút, và 4 giờ từ 29/12. Quá hạn, API trả 403 \ma{stepup}, giao diện mở cửa sổ nhập mã
+rồi đưa người dùng về đúng trang cũ. Trước khi gửi, giao diện luôn hiện hộp xác nhận ghi rõ việc và đối tượng.
 
 \begin{table}[htbp]
 \centering\small
@@ -1648,12 +1670,12 @@ cũ. Trước khi gửi, giao diện luôn hiện hộp xác nhận ghi rõ vi�
 \toprule
 Phiên & Session policy cho phép & Thời hạn \\
 \midrule
-Xem & Glue, Step Functions đọc; đọc bảng job trên DynamoDB; log Glue; đọc kết quả lệnh SSM & 50 phút \\
-Thao tác & Thêm Lambda trigger, Glue start/stop, \ma{UpdateItem} chỉ trên các cột tạm dừng, SSM \ma{SendCommand} tới máy Kafka & 15 phút, gắn tên \\
-Sửa cấu hình & \ma{UpdateItem} bảng \ma{job\_config}, chỉ cột cấu hình và dấu sửa nóng & 15 phút, gắn tên \\
-SQL ghi & Workgroup Athena của kỹ sư dữ liệu; Glue tạo, sửa, xoá bảng; S3 lake ghi, xoá & 15 phút, gắn tên \\
-Backfill & Đọc manifest; khi chạy thêm Lambda trigger và ghi \ma{\_ops/backfill/} & 50 / 15 phút \\
-AWS Console & Chỉ xem, không có \ma{s3:GetObject} & 1 giờ, gắn tên \\
+Xem & Glue, Step Functions đọc; đọc bảng job trên DynamoDB; log Glue; đọc kết quả lệnh SSM & 1 giờ, phiên chung \\
+Thao tác & Thêm Lambda trigger, Glue start/stop, \ma{UpdateItem} chỉ trên các cột tạm dừng, SSM \ma{SendCommand} tới máy Kafka & 1 giờ, gắn tên \\
+Sửa cấu hình & \ma{UpdateItem} bảng \ma{job\_config}, chỉ cột cấu hình và dấu sửa nóng & 1 giờ, gắn tên \\
+SQL ghi & Workgroup Athena của kỹ sư dữ liệu; Glue tạo, sửa, xoá bảng; S3 lake ghi, xoá & 1 giờ, gắn tên \\
+Backfill & Đọc manifest; khi chạy thêm Lambda trigger và ghi \ma{\_ops/backfill/} & 1 giờ, gắn tên \\
+AWS Console & Đúng quyền của role data engineer (từ 27/12; trước đó chỉ xem) & 1 giờ, gắn tên \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1684,7 +1706,7 @@ Phía web có thêm các biện pháp sau:
 Nhóm & Nội dung \\
 \midrule
 Tư vấn khách & Tìm khách theo tên không dấu, số tài khoản hoặc mã khách; hồ sơ 360 (số dư, dòng tiền, sản phẩm đang giữ, đồ thị quan hệ tải khi bấm); gợi ý kèm lý do, ``vì sao không chào sản phẩm khác'' và câu mở lời; ghi phản hồi của khách \\
-Trợ lý dữ liệu & Trợ lý của \cref{sec:agent}, chế độ theo nhóm đăng nhập: chữ hiện dần, hiện các bước tra dữ liệu, trích dẫn bấm được; hạn mức số câu mỗi ngày đếm nguyên tử trên DynamoDB \\
+Trợ lý dữ liệu & Trợ lý của \cref{sec:agent}, chế độ theo nhóm đăng nhập: chữ hiện dần, hiện các bước tra dữ liệu, trích dẫn được máy chủ kiểm (từ 29/12 không hiện trên giao diện); hạn mức số câu mỗi ngày đếm nguyên tử trên DynamoDB \\
 Chiến dịch & Chọn sản phẩm và số khách, xếp theo giá trị kỳ vọng, ước tính ROI theo chi phí liên hệ, tải CSV \\
 Rủi ro & Tổng quan tuân thủ, cảnh báo rửa tiền và hồ sơ điều tra, trùng tên cấm vận theo ngưỡng tin cậy, chất lượng luật gian lận thẻ theo ngày \\
 Dữ liệu & Cây danh mục theo quyền của vai trò, SQL editor, trang chi tiết bảng (\cref{ssec:workspace}) \\
@@ -1977,7 +1999,8 @@ khoảng 61~giây ở sourcing và 2~phút ở silver (\cref{sec:sourcing}), t�
 Độ trễ của luồng thẻ gồm hai đoạn. Từ ClickHouse nhận giao dịch đến khi có cảnh báo, hai luật dựa trên materialized view
 mất khoảng 2~giây, luật \ma{VELOCITY\_2H} chạy mỗi phút (\cref{tab:luat-the}). Đoạn từ Kafka đến ClickHouse chưa đo được,
 vì thời điểm giao dịch là đồng hồ của bộ mô phỏng, có thể chạy nhanh hơn giờ thật. Cột \ma{kafka\_ts} lấy thời điểm
-Kafka nhận tin đã được thêm ngày 12/12 để đo đoạn này.
+Kafka nhận tin đã được thêm ngày 12/12 để đo đoạn này. Từ 26/12, dashboard Grafana có hàng ``Độ trễ luồng'' (p50,
+p95 từ Kafka tới ClickHouse, trễ phát hiện theo luật, consumer lag), nhưng số đo chưa được ghi lại thành bảng.
 \todo{Bật streaming, chạy stream-latency.ps1 30 phút, điền p50/p95/p99 Kafka→ClickHouse và độ trễ phát hiện theo luật.}
 
 \subsection{So sánh cấu hình Glue}
@@ -2020,7 +2043,7 @@ theo từng chiều tăng trưởng, kèm giới hạn đã gặp.
 \toprule
 Chiều & Cơ chế & Bằng chứng & Giới hạn \\
 \midrule
-Số nguồn & Thêm một file YAML, cùng bộ điều phối (\cref{sec:sourcing}) & 12 nhóm nguồn, 49 entry, 1.126 lượt nạp, 84,7 triệu bản ghi tới 18/11 & Nguồn nhỏ vẫn mất khoảng 1~phút khởi động job \\
+Số nguồn & Thêm một file YAML, cùng bộ điều phối (\cref{sec:sourcing}) & 12 nhóm nguồn, 50 entry, 1.126 lượt nạp, 84,7 triệu bản ghi tới 18/11 & Nguồn nhỏ vẫn mất khoảng 1~phút khởi động job \\
 Khối lượng một nguồn & Chọn engine theo cỡ: Python Shell 0,0625~DPU cho nguồn nhỏ, Spark khi trên khoảng 1 triệu dòng & Từ 77 dòng (\ma{berka\_district}) tới 31,9 triệu dòng (\ma{aml\_transfer}: 507~s, 69,6 nghìn dòng/s, khoảng 0,31~USD) & Chọn cỡ máy vẫn bằng tay \\
 Tài nguyên mỗi lần chạy & \ma{runtime.size} S/M/L/XL trong YAML; trigger đè \ma{WorkerType}, \ma{NumberOfWorkers} cho từng lần chạy, không tạo job mới; trần 20 worker & IBM AML HI-Medium (khoảng 32 triệu giao dịch): nạp khoảng 4~phút với 5 $\times$ G.1X; đồ thị từ 0,27 lên 3,4 triệu nút chỉ đổi cấu hình worker & Chưa đo cùng dữ liệu với nhiều cỡ (\cref{tab:glue-cau-hinh}) \\
 Độ song song khi đọc & JDBC chia phân đoạn, số phân đoạn bằng $\lceil$COUNT / 500.000$\rceil$; số task bằng (worker $-$ 1) $\times$ vCPU & Berka \ma{trans} 1,06 triệu dòng đọc 8 phân đoạn & Số file hoặc phân đoạn ít hơn số task thì thêm worker không nhanh hơn \\

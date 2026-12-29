@@ -6,7 +6,7 @@
 Đồ án đã xây dựng một nền tảng phân tích dữ liệu ngân hàng trên AWS theo kiến trúc lakehouse, kết hợp một tầng ngữ nghĩa
 làm nền cho trợ lý dữ liệu và cung cấp đặc trưng quan hệ cho phát hiện rủi ro, và dùng bài toán phát hiện rủi ro để đánh giá. Kết quả như sau.
 
-\textbf{Lakehouse trên AWS.} Nền tảng nạp 12 nhóm nguồn bằng 49 tệp cấu hình, qua sáu loại reader và hai chế độ CDC, vào
+\textbf{Lakehouse trên AWS.} Nền tảng nạp 12 nhóm nguồn bằng 50 tệp cấu hình, qua sáu loại reader và hai chế độ CDC, vào
 S3 rồi chuẩn hoá thành bảng Iceberg ở tầng silver và gold. Persona IAM và Lake Formation
 đặt quyền ở tầng lưu trữ; script kiểm đạt 17/17 mục. Toàn bộ hạ tầng gồm 16 module Terraform, phát hành qua CI/CD với
 credential ngắn hạn. Chi phí thực tế khoảng 16,6~USD mỗi 30 ngày tính tới 17/11, dưới ngân sách 80~USD/tháng.
