@@ -1958,6 +1958,38 @@ liệu vào đã lớn lên: đồ thị có khoảng 0,27 triệu nút ngày 06
 mở rộng quy mô ở đây chỉ cần đổi cấu hình worker trong YAML, không phải viết lại mã (\cref{tab:profile}): cùng một
 job đã chạy được từ 0,27 đến 3,4 triệu nút. Muốn kết luận về khả năng mở rộng ngang cần chạy cùng một bộ dữ liệu với nhiều cấu hình.
 
+\subsection{Khả năng mở rộng}\label{ssec:mo-rong}
+% Nguồn: etl/sourcing/spark-sourcing.md (cỡ máy, phân đoạn), etl/sourcing/ingest-progress.md (quy mô nguồn, 02-11),
+% etl/PERF.md, tab:thong-luong, tab:glue-cau-hinh, sec:onto (Neptune).
+
+Hệ thống không có một bài đo tải riêng. \Cref{tab:mo-rong} gom các bằng chứng về mở rộng đã có từ lịch sử chạy thật,
+theo từng chiều tăng trưởng, kèm giới hạn đã gặp.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Khả năng mở rộng theo từng chiều tăng trưởng}\label{tab:mo-rong}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.4cm}@{}}
+\toprule
+Chiều & Cơ chế & Bằng chứng & Giới hạn \\
+\midrule
+Số nguồn & Thêm một file YAML, cùng bộ điều phối (\cref{sec:sourcing}) & 12 nhóm nguồn, 49 entry, 1.126 lượt nạp, 84,7 triệu bản ghi tới 18/11 & Nguồn nhỏ vẫn mất khoảng 1~phút khởi động job \\
+Khối lượng một nguồn & Chọn engine theo cỡ: Python Shell 0,0625~DPU cho nguồn nhỏ, Spark khi trên khoảng 1 triệu dòng & Từ 77 dòng (\ma{berka\_district}) tới 31,9 triệu dòng (\ma{aml\_transfer}: 507~s, 69,6 nghìn dòng/s, khoảng 0,31~USD) & Chọn cỡ máy vẫn bằng tay \\
+Tài nguyên mỗi lần chạy & \ma{runtime.size} S/M/L/XL trong YAML; trigger đè \ma{WorkerType}, \ma{NumberOfWorkers} cho từng lần chạy, không tạo job mới; trần 20 worker & IBM AML HI-Medium (khoảng 32 triệu giao dịch): nạp khoảng 4~phút với 5 $\times$ G.1X; đồ thị từ 0,27 lên 3,4 triệu nút chỉ đổi cấu hình worker & Chưa đo cùng dữ liệu với nhiều cỡ (\cref{tab:glue-cau-hinh}) \\
+Độ song song khi đọc & JDBC chia phân đoạn, số phân đoạn bằng $\lceil$COUNT / 500.000$\rceil$; số task bằng (worker $-$ 1) $\times$ vCPU & Berka \ma{trans} 1,06 triệu dòng đọc 8 phân đoạn & Số file hoặc phân đoạn ít hơn số task thì thêm worker không nhanh hơn \\
+Truy vấn & Athena, DynamoDB on-demand, Lambda: trả theo lượng dùng, không giữ máy & Toàn đồ thị 8,4 triệu cạnh p50 1,9~s; Santander 13,6 triệu dòng p50 1,9~s (\cref{tab:truy-van}) & Hồ sơ 360 có p95 6,1~s \\
+Đồ thị điều tra & Neptune bật theo phiên, nạp hàng loạt từ bản xuất & Vùng IBM AML: 14,3 triệu bản ghi nạp trong 2.338~s, khớp tuyệt đối & Máy 4~GB RAM: phải giảm độ song song khi nạp, đếm theo từng nhãn \\
+Luồng thẻ & Topic 3 phân vùng, mỗi phân vùng một offset riêng & Khoảng 2 giao dịch/giây, không mất, không trùng sau SIGKILL (\cref{ssec:loi-giua-chung}) & Một máy Spot t3.medium; chưa đo ở tải cao hơn \\
+Ngân sách & Lấy mẫu theo hash tài khoản để thu nhỏ bộ dữ liệu & Chọn IBM AML HI-Medium thay vì bản Large (khoảng 180 triệu giao dịch, 16~GB CSV) & Chi phí tháng 12 dự báo 97\% ngân sách \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Kết luận rút ra được: khối lượng dữ liệu tăng khoảng bốn trăm nghìn lần, từ 77 dòng tới 31,9 triệu dòng một bảng, vẫn
+dùng chung một mã nạp và một mã silver. Mở rộng tài nguyên là một trường cấu hình, không phải sửa mã. Điểm nghẽn hiện tại
+không nằm ở phần serverless mà ở các máy chạy liên tục (máy nguồn Kafka, máy Neptune nhỏ) và ở ngân sách. Điều chưa
+chứng minh được là mở rộng ngang theo số worker trên cùng một bộ dữ liệu. Bước tiếp theo là chạy \ma{aml\_transfer} với
+các cỡ S, M, L, sau đó bật Glue auto scaling để số worker chỉ còn là trần.
+
 \subsection{Chi phí}
 
 Theo Cost Explorer, tổng chi phí từ 01/09 đến 17/11/2026 là 43,10~USD, khoảng 16,6~USD cho mỗi 30 ngày, thấp hơn nhiều
