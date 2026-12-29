@@ -1348,6 +1348,30 @@ vì `kafka_enabled = true`. Muốn giữ luồng tắt lâu dài thì đặt `ka
 14 file cấu hình ClickHouse/Grafana trên S3 bị xoá, bật lại thì Terraform tải lên lại). Muốn bật lại streaming: apply đầy
 đủ (refresh) để dựng máy, rồi `sudo /opt/fingraph/bin/streaming.sh start` qua SSM.
 
+### Dựng lại máy Kafka sau lần thu hồi spot 12-29, bật lại streaming, chạy 8 job corebank (12-29, 18:5xZ), ĐÃ apply
+
+Làm từ worktree `d:\hust_materials\worktrees\wt-infra-kafka` ở `origin/main` (fe51d1a), **`core.autocrlf=false`**: plan không
+còn ghi lại 8 file `aws_s3_object.realtime` thành CRLF như lần 12-03.
+
+```powershell
+$env:AWS_PROFILE = "fingraph-mcp"
+terraform -chdir=terraform/envs/dev plan -target='module.kafka.aws_instance.kafka[0]' -target='module.kafka.aws_volume_attachment.data[0]' -out=kafka.plan
+terraform -chdir=terraform/envs/dev apply kafka.plan     # 2 tao, 0 doi, 0 xoa
+# sau khi cloud-init xong (khoang 5 phut):
+aws ssm send-command --instance-ids <id> --document-name AWS-RunShellScript `
+  --parameters 'commands=["/opt/fingraph/bin/streaming.sh start","/opt/fingraph/bin/streaming.sh status"]'
+```
+
+| Kết quả | |
+|---|---|
+| Instance mới | `i-0df1da70cc3e827f9` (t3.medium spot, one-time), gắn lại `vol-0614bbf05b095af9e` ở `/dev/sdf`. cloud-init xong 19:00:33Z |
+| Container | redpanda, clickhouse, corebank-db (healthy), grafana, console: Up. Topic và consumer group còn nguyên trên ổ dữ liệu |
+| Streaming | `streaming.sh start` 19:01:38Z: `cards-stream`, `stream-iceberg`, `stream-dynamo.timer`, `kafka-sink.timer` active; ingest ClickHouse bật. `stream-iceberg` tiếp từ offset `{0: 404763, 1: 410995, 2: 392584}` |
+| Corebank | `corebank_district` (chạy chờ kết quả) SUCCEEDED 19:04Z: Postgres nguồn trên máy mới kết nối được. 7 entry còn lại kích qua Lambda trigger: **8/8 SUCCESS** (account 6.041, card 45, client 132, disp 65, district 77, loan 215, standing_order 6.471, trans 25.298 bản ghi), 8 job silver `slv-corebank_*` tự chạy sau: SUCCEEDED |
+| kafka-sink | `cards_authorizations` lô đầu sau khi dựng máy (19:06:54Z): SUCCESS, 819 tin |
+
+**Chi phí:** máy Kafka chạy khoảng 0,6 USD/ngày. Tắt luồng (giữ máy): `streaming.sh stop`. Tắt hẳn: `kafka_enabled = false`.
+
 ### Chạy toàn bộ sourcing một lần bằng lịch EventBridge (12-29, 18:26 UTC = 01:26 giờ VN 12-30), lấy minh chứng slide
 
 Kiểm trước (12-29, 18:15Z): 49 entry trong repo, 38 entry `enabled: true`, chưa entry nào bật lịch. Bỏ ra 9 entry chắc
