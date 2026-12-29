@@ -1282,6 +1282,33 @@ Kiểm 12-26 03:56Z: `mv_consumer_lag` Scheduled, lần đầu ghi 3 partition `
 
 **MCP.** Xem mục 8 (12-26: chuyển sang AWS MCP Server).
 
+### Trợ lý AI trong app dùng model rẻ hơn (12-29), ĐÃ merge + deploy
+
+ETL PR #89 (CI và Deploy dev xanh). Từ 12-29 trợ lý dữ liệu (`/tro-ly`) gọi Sonnet 4.6, trợ lý sử dụng (`/huong-dan`)
+gọi Haiku 4.5. Trước đó cả hai đều gọi Opus 4.6 qua Bedrock (`bedrock-runtime`, IAM role của EC2).
+
+| Trợ lý | Model ID | Giá niêm yết Anthropic, USD / 1 triệu token vào / ra |
+|---|---|---|
+| Dữ liệu | `global.anthropic.claude-sonnet-4-6` | 3 / 15 (Opus 4.6 là 5 / 25) |
+| Sử dụng | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 1 / 5 |
+
+Giá Bedrock tính riêng, xem trang giá Bedrock. Đánh giá agent (`agent/eval`) vẫn chạy Opus 4.6 để số liệu đồ án lặp lại được.
+
+**Đổi model không cần sửa code:** đặt biến môi trường `FINGRAPH_AI_MODEL` / `FINGRAPH_HELP_MODEL` cho container app, rồi deploy lại.
+Haiku 4.5 không nhận adaptive thinking / effort; `agent.loop.model_params` tự bỏ hai tham số này.
+
+**Kiểm quyền gọi model** (profile `fingraph-mcp`, mỗi model một câu ngắn):
+```bash
+python - <<'PY'
+import anthropic
+c = anthropic.AnthropicBedrock(aws_profile="fingraph-mcp", aws_region="ap-southeast-1")
+for m in ["global.anthropic.claude-sonnet-4-6", "global.anthropic.claude-haiku-4-5-20251001-v1:0"]:
+    print(m, c.messages.create(model=m, max_tokens=20, messages=[{"role": "user", "content": "ping"}]).content[0].text)
+PY
+```
+Kết quả 12-29: Sonnet 4.6, Haiku 4.5 và Opus 4.6 gọi được. Sonnet 5.5 và Haiku 5.5 trả 403 "not available for this account";
+muốn dùng phải xin quyền model trong Bedrock console.
+
 ### Bật lại luồng streaming thẻ, kiểm Neptune (12-28, 14:51Z), ĐÃ chạy
 
 - `sudo /opt/fingraph/bin/streaming.sh start` qua SSM trên `i-0f1064eac4a064a7e`. Kết quả:
