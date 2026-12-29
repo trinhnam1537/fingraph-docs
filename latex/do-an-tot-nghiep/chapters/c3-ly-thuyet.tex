@@ -70,8 +70,41 @@ gian~\cite{kimball2013toolkit}:
 Trên Iceberg, SCD loại 2 được làm bằng một câu \ma{MERGE} duy nhất, tức một commit: vừa đóng phiên bản cũ vừa chèn phiên
 bản mới.
 
+\subsection{Ngữ nghĩa giao nhận và tính idempotent}
+
+Trong một hệ phân tán, một thông điệp hay một lần chạy có thể được giao theo ba mức đảm bảo. \emph{Nhiều nhất một lần}
+(at-most-once) nghĩa là có thể mất nhưng không bao giờ lặp. \emph{Ít nhất một lần} (at-least-once) nghĩa là không mất
+nhưng có thể lặp. \emph{Đúng một lần} (exactly-once) là điều người dùng muốn, nhưng gần như không dịch vụ đám mây nào hứa
+trực tiếp. Phần lớn dịch vụ sự kiện và hàng đợi trên AWS, kể cả EventBridge, chỉ hứa ít nhất một lần: cùng một sự kiện
+``job chạy xong'' có thể đến hai lần. Một job cũng có thể chết sau khi đã ghi dữ liệu nhưng trước khi kịp báo thành công,
+rồi được chạy lại.
+
+Cách thông dụng để có kết quả đúng một lần trên nền ít nhất một lần là làm cho mọi bước ghi \textbf{idempotent}: chạy một
+bước hai lần với cùng đầu vào cho đúng kết quả như chạy một lần. Có vài kỹ thuật hay dùng:
+\begin{itemize}
+  \item gắn cho mỗi lần ghi một \emph{khoá idempotent} (mã lần chạy, mã tệp, offset) và bỏ qua lần ghi có khoá đã thấy;
+  \item dùng \ma{MERGE} theo khoá nghiệp vụ thay vì \ma{INSERT}, để dòng đã có thì được cập nhật chứ không bị chèn thêm;
+  \item ghi đè trọn một phân vùng hay một bảng thay vì ghi thêm vào nó;
+  \item ghi dữ liệu trước, rồi mới lưu mốc tiến độ (checkpoint). Nếu lỗi xảy ra giữa hai bước, lần chạy sau đọc lại từ
+        mốc cũ và ghi lại cùng dữ liệu, mà nhờ các kỹ thuật trên không sinh bản trùng. Nếu làm ngược lại, mốc đã tiến mà dữ
+        liệu chưa ghi, phần đó sẽ mất vĩnh viễn.
+\end{itemize}
+Với luồng Kafka, cách mạnh nhất là lưu offset đã đọc \emph{trong cùng một giao dịch} với dữ liệu, ví dụ ghi offset vào
+siêu dữ liệu của snapshot Iceberg. Khi đó dữ liệu và mốc hoặc cùng có, hoặc cùng không.
+
+\subsection{Chất lượng dữ liệu}
+
+Kiểm chất lượng dữ liệu là đặt ra các kỳ vọng có thể kiểm tự động trên mỗi lô dữ liệu: cột khoá không rỗng, khoá không
+trùng, giá trị nằm trong miền cho phép, số dòng không thấp bất thường so với các lần trước. Một kỳ vọng có thể ở mức
+\emph{chặn} (lô vi phạm không được ghi, job báo lỗi) hoặc mức \emph{cảnh báo} (vẫn ghi nhưng ghi nhận vi phạm). Chọn mức
+nào là đánh đổi giữa độ tươi và độ đúng: chặn quá chặt thì một lỗi nhỏ ở nguồn làm cả bảng đứng lại, cảnh báo quá lỏng
+thì dữ liệu sai đi thẳng vào báo cáo. Lịch sử kết quả kiểm theo thời gian cũng là một tín hiệu vận hành, vì nguồn thường
+xuống cấp dần trước khi hỏng hẳn.
+
 \textbf{Áp dụng.} Tầng nạp ghi dữ liệu thô vào \ma{landing/} (bronze), tầng silver dùng Iceberg v2 với merge-on-read và
-ba writer SCD2, SCD4a, simple; bảo trì chạy hằng tuần (\cref{sec:sourcing,sec:silver,sec:gold}).
+ba writer SCD2, SCD4a, simple; bảo trì chạy hằng tuần (\cref{sec:sourcing,sec:silver,sec:gold}). Các kỹ thuật
+idempotent ở trên là cơ sở của \cref{sec:van-de-du-lieu}, nơi mỗi loại sự cố dữ liệu được xử lý bằng một tổ hợp của
+chúng.
 
 \section{Các dịch vụ AWS sử dụng}\label{sec:aws}
 
@@ -104,6 +137,14 @@ Cognito, CloudFront, ECR & Đăng nhập người dùng, phân phối HTTPS, kho
 \bottomrule
 \end{tabularx}
 \end{table}
+
+\textbf{Apache Spark và Glue.} Spark là engine xử lý dữ liệu phân tán. Một chương trình Spark có một tiến trình
+\emph{driver} lập kế hoạch và nhiều \emph{executor} chạy song song trên các phần (partition) của dữ liệu. Các phép biến
+đổi được ghi lại thành một đồ thị kế hoạch và chỉ thực thi khi có một hành động cần kết quả, nhờ đó Spark tối ưu được cả
+chuỗi trước khi chạy. Phép tốn kém nhất là \emph{shuffle}, khi dữ liệu phải được chia lại giữa các executor theo khoá, ví
+dụ để nối hai bảng hay khử trùng. Glue là dịch vụ chạy Spark không cần quản lý cụm: người dùng chọn loại và số worker, Glue
+dựng cụm khi job bắt đầu, tính tiền theo DPU-giờ, và tắt cụm khi xong. Glue cũng có loại job Python Shell chạy một tiến
+trình Python trên một phần nhỏ của DPU, hợp với nguồn nhỏ mà dựng cả cụm Spark là lãng phí.
 
 Hai cơ chế cần nói rõ vì \cref{ch:thiet-ke} dựa nhiều vào chúng. \textbf{Assume role}: một danh tính IAM có thể đổi tạm
 sang một role khác nếu chính sách tin cậy của role đó cho phép, kèm điều kiện như phải có MFA; phiên nhận được có thời

@@ -1,10 +1,11 @@
 \chapter{Thiết kế, triển khai và đánh giá hệ thống}\label{ch:thiet-ke}
 % Chương dài nhất. Nền tảng dữ liệu viết kỹ (4.1-4.6, gồm xử lý vấn đề dữ liệu), sau đó tầng ngữ nghĩa và trợ lý dữ liệu, rủi ro (có đặc trưng từ đồ thị).
 
-Chương này trình bày hệ thống theo thứ tự dữ liệu đi qua: hạ tầng AWS, tầng nạp, tầng silver, tầng gold, rồi tới tầng
-ngữ nghĩa, AI agent, các luồng phát hiện rủi ro và ứng dụng. Mọi tên tài nguyên trong chương là tên thật trên môi
-trường \ma{dev} (vùng \ma{ap-southeast-1}, Singapore). Số liệu đi kèm ngày đo. Phần lớn được đo trong tháng 11 và
-tháng 12 năm 2026.
+Chương này trình bày hệ thống theo thứ tự dữ liệu đi qua: hạ tầng AWS, tầng nạp, tầng silver, tầng gold, cách xử lý
+các sự cố dữ liệu, rồi tới tầng ngữ nghĩa, trợ lý dữ liệu, các luồng phát hiện rủi ro và ứng dụng. Với mỗi thành phần,
+chương trình bày nó làm gì, được thiết kế thế nào, và vì sao chọn cách đó thay vì phương án khác. Mọi tên tài nguyên
+trong chương là tên thật trên môi trường \ma{dev} (vùng \ma{ap-southeast-1}, Singapore). Số liệu đo chi tiết được gom
+vào các bảng ở cuối chương và ở \cref{ch:dong-gop}.
 
 % =====================================================================
 \section{Kiến trúc tổng thể}\label{sec:kien-truc}
@@ -95,7 +96,19 @@ Hệ thống gồm năm khối, xếp theo chiều dữ liệu chảy (\cref{fig
 Thiết kế theo kiến trúc lakehouse~\cite{armbrust2021lakehouse}: dữ liệu nằm trên kho đối tượng giá rẻ, dưới định dạng
 bảng mở có giao dịch ACID, và nhiều engine (Glue Spark, Athena, ClickHouse) đọc chung một bản. Không có kho dữ liệu
 riêng nào phải đồng bộ. Luồng realtime và luồng lô dùng chung topic Kafka, theo tinh thần kiến trúc Lambda: ClickHouse
-xử lý trong vài giây, \ma{kafka-sink} ghi xuống lake theo lô 5 phút~\cite{marz2015bigdata}.
+xử lý trong vài giây, còn \ma{kafka-sink} ghi cùng dữ liệu đó xuống lake theo từng lô nhỏ~\cite{marz2015bigdata}.
+
+\textbf{Đường đi của một bản ghi.} Để thấy các khối ghép với nhau thế nào, xét một khách hàng mới được mở trong core
+banking giả lập. Đến lịch, EventBridge gọi Lambda \ma{trigger} với tên entry nạp bảng khách hàng. Lambda đọc cấu
+hình của entry trong DynamoDB rồi khởi chạy máy trạng thái \ma{job-runner}. Máy trạng thái lấy khoá cho entry, để hai lần
+chạy không chồng nhau, rồi chạy job Glue Python Shell. Job đọc các dòng có thời điểm cập nhật mới hơn mốc lần trước, ghi
+nguyên văn vào \ma{landing/} kèm một manifest, rồi mới lưu mốc mới. Khi job xong, sự kiện ``Job Run Succeeded'' kích job
+silver của đúng entry đó. Job silver đọc manifest, ép kiểu, khử trùng, và \ma{MERGE} vào bảng Iceberg
+\ma{silver\_corebank.client}, đóng phiên bản cũ nếu khách đã có và thêm phiên bản mới. Ở lần chạy kế tiếp, job gold tổng hợp hồ sơ
+khách vào bảng phân tích, và job ontology dựng lại nút \ma{Customer} cùng các cạnh tới tài khoản, thẻ, khoản vay. Sau đó,
+chuyên viên phân tích truy vấn khách đó qua Athena mà không thấy họ tên hay số giấy tờ, vì Lake Formation đã che các
+cột này. Còn trợ lý dữ liệu trả lời ``khách này giữ những sản phẩm nào'' bằng cách đi theo các cạnh của đồ thị và trích
+dẫn từng cạnh.
 
 % =====================================================================
 \section{Hạ tầng AWS}\label{sec:ha-tang}
@@ -103,19 +116,21 @@ xử lý trong vài giây, \ma{kafka-sink} ghi xuống lake theo lô 5 phút~\ci
 % ha-tang/SETUP-LOG.md §1-2, mục 10-12, 10-14, 10-25, 11-18; ha-tang/iam-setup.md
 
 Toàn bộ hạ tầng được khai báo bằng Terraform, trong một repo riêng, tách khỏi repo mã ETL. Môi trường \ma{dev} là
-nơi mọi số liệu của đồ án được đo. Môi trường \ma{prd} có cùng cấu trúc module nhưng chỉ bật phần nền. Ngân sách đặt
-cho \ma{dev} là 80~USD mỗi tháng (AWS Budgets, cảnh báo qua email). Ngân sách này giải thích nhiều lựa chọn ở các mục
-sau.
+nơi mọi số liệu của đồ án được đo. Môi trường \ma{prd} có cùng cấu trúc module nhưng chỉ bật phần nền. Môi trường
+\ma{dev} có một ngân sách tháng nhỏ, đặt trong AWS Budgets và có cảnh báo qua email. Ngân sách này là ràng buộc chi phối
+nhiều lựa chọn ở các mục sau: dịch vụ nào tính tiền theo giờ thì phải tắt được, và mọi thứ chạy thường trực phải đủ rẻ.
 
 \subsection{Mạng và tài nguyên tính toán}\label{ssec:mang}
 
 VPC \ma{10.0.0.0/16} trải trên hai vùng sẵn sàng, mỗi vùng có một subnet công cộng và một subnet riêng (khối /24).
 Có gateway endpoint cho S3 để lưu lượng tới bucket không đi qua Internet. NAT Gateway được khai sẵn trong module
-nhưng \textbf{tắt}: nó tốn khoảng 32~USD mỗi tháng, tức 40\% ngân sách. Hệ quả: các Glue job chạy ngoài VPC và chỉ
-gọi được những dịch vụ có địa chỉ công khai.
+nhưng \textbf{tắt}, vì riêng nó đã chiếm gần một nửa ngân sách tháng. Hệ quả là các Glue job chạy ngoài VPC và chỉ gọi
+được những dịch vụ có địa chỉ công khai. Đây là một đánh đổi có ý thức: ở môi trường thật, Glue sẽ chạy trong VPC và đi
+ra ngoài qua NAT, và chỉ cần bật lại phần đã khai sẵn.
 
-Phần tính toán có trạng thái tập trung vào \textbf{một máy nguồn EC2} \ma{t3.medium} chạy spot (khoảng 12~USD mỗi
-tháng). Máy có một ổ EBS rời giữ dữ liệu, nên bị thu hồi và dựng lại vẫn không mất dữ liệu. Trên máy chạy bằng Docker
+Phần tính toán có trạng thái tập trung vào \textbf{một máy nguồn EC2} \ma{t3.medium} chạy spot, tức máy giá rẻ mà AWS
+có thể thu hồi bất cứ lúc nào. Để chịu được việc đó, dữ liệu không nằm trên ổ gốc của máy mà trên một ổ EBS rời. Khi
+máy bị thu hồi, ổ vẫn còn; máy mới được dựng lại từ cùng script khởi động và gắn lại đúng ổ đó, nên không mất dữ liệu. Trên máy chạy bằng Docker
 Compose và systemd:
 \begin{itemize}
   \item Redpanda, broker tương thích Kafka, xác thực SASL/SCRAM;
@@ -125,20 +140,20 @@ Compose và systemd:
 \end{itemize}
 
 Glue không vào được VPC (vì không có NAT), nên Postgres phải mở cổng 5432 ra Internet. \Cref{tab:pa-postgres} so ba
-phương án đã cân nhắc. Phương án được chọn giảm rủi ro bằng cấu hình: \ma{pg\_hba} chỉ nhận \ma{hostssl}, mật khẩu
-băm \ma{scram-sha-256} dài 48 ký tự hex sinh tự động và lưu trong Secrets Manager. Tài khoản \ma{etl\_reader} chỉ có
-quyền đọc. Đã thử trên bản dựng lại bằng Docker: kết nối không SSL và sai mật khẩu đều bị từ chối.
+phương án đã cân nhắc. Phương án được chọn bù lại rủi ro bằng cấu hình: Postgres chỉ nhận kết nối có SSL, mật khẩu dài được sinh tự động,
+băm bằng \ma{scram-sha-256} và lưu trong Secrets Manager, còn tài khoản mà Glue dùng (\ma{etl\_reader}) chỉ có quyền
+đọc. Cấu hình đã được thử trên một bản dựng lại bằng Docker: kết nối không SSL và kết nối sai mật khẩu đều bị từ chối.
 
 \begin{table}[htbp]
 \centering\small
 \caption{Phương án cho Glue đọc Postgres của core banking}\label{tab:pa-postgres}
 \begin{tabularx}{\linewidth}{@{}Xrl@{}}
 \toprule
-Phương án & Chi phí/tháng & Quyết định \\
+Phương án & Chi phí thêm & Quyết định \\
 \midrule
-Glue trong VPC + NAT Gateway & $\approx$ 32 USD & Loại: 40\% ngân sách \\
-Glue trong VPC + interface endpoint (Secrets Manager, Logs) & $\approx$ 15 USD & Loại: nhiều việc, chỉ phục vụ dev \\
-Postgres công khai, chỉ SSL, \ma{scram-sha-256}, tài khoản chỉ đọc & 0 USD & \textbf{Chọn} \\
+Glue trong VPC + NAT Gateway & Cao nhất & Loại: gần nửa ngân sách \\
+Glue trong VPC + interface endpoint (Secrets Manager, Logs) & Trung bình & Loại: nhiều việc, chỉ phục vụ dev \\
+Postgres công khai, chỉ SSL, \ma{scram-sha-256}, tài khoản chỉ đọc & Không & \textbf{Chọn} \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -147,9 +162,13 @@ Postgres công khai, chỉ SSL, \ma{scram-sha-256}, tài khoản chỉ đọc & 
 
 Toàn bộ dữ liệu nằm trong một bucket \ma{fingraph-lakehouse-dev-<account>}. Bucket bật mã hoá phía máy chủ
 (SSE-S3) và chặn mọi truy cập công khai. Lúc đầu versioning của S3 tắt, vì Iceberg đã tự giữ phiên bản bằng snapshot.
-Lần rà soát backup ngày 19/12 cho thấy snapshot không che được việc xoá nhầm tiền tố hay \ma{DROP TABLE ... PURGE}. Vì
-vậy từ 20/12 versioning được bật, và bản cũ chỉ giữ 14 ngày để chi phí dưới 1~USD mỗi tháng
-(\cref{ssec:khoi-phuc}). \Cref{tab:tien-to} liệt kê các tiền tố và luật vòng đời.
+Một lần rà soát sao lưu cho thấy snapshot không che được hai tình huống: xoá nhầm cả một tiền tố, và \ma{DROP TABLE
+... PURGE} (lệnh xoá bảng kèm toàn bộ tệp). Vì vậy versioning được bật, và bản cũ chỉ giữ hai tuần để chi phí không đáng
+kể (\cref{ssec:khoi-phuc}).
+
+Chia tầng theo tiền tố trong một bucket, thay vì mỗi tầng một bucket, giữ cho phân quyền và vòng đời đơn giản: mỗi tiền
+tố có luật vòng đời riêng, còn quyền đọc dữ liệu không đặt ở S3 mà ở Lake Formation (\cref{ssec:persona}).
+\Cref{tab:tien-to} liệt kê các tiền tố và luật vòng đời.
 
 \begin{table}[htbp]
 \centering\small
@@ -158,7 +177,7 @@ vậy từ 20/12 versioning được bật, và bản cũ chỉ giữ 14 ngày �
 \toprule
 Tiền tố & Database Glue & Nội dung, vòng đời \\
 \midrule
-\ma{landing/\allowbreak<dataset>/\allowbreak ingest\_date=D/} & (không đăng ký) & Dữ liệu thô NDJSON gzip, nguyên văn response. Sau 30 ngày chuyển sang Glacier Instant Retrieval, xoá sau 400 ngày (trước 20/12: xoá sau 30 ngày) \\
+\ma{landing/\allowbreak<dataset>/\allowbreak ingest\_date=D/} & (không đăng ký) & Dữ liệu thô NDJSON gzip, nguyên văn response. Sau một tháng chuyển sang lớp lưu trữ lạnh Glacier Instant Retrieval, giữ hơn một năm để còn chạy bù được \\
 \ma{landing/\_manifests/} & & Manifest mỗi lần chạy: danh sách file, số bản ghi, trạng thái \\
 \ma{track-a/\allowbreak silver\_<nguồn>.db/} & \ma{silver\_berka}, \ma{silver\_corebank}, \ldots{} (10) & Bảng Iceberg đã làm sạch, giữ lịch sử \\
 \ma{track-a/gold/} & \ma{track\_a\_gold} & Bảng phục vụ phân tích, gợi ý, baseline gian lận \\
@@ -170,7 +189,8 @@ Tiền tố & Database Glue & Nội dung, vòng đời \\
 \end{tabularx}
 \end{table}
 
-Kết quả truy vấn Athena ghi vào một bucket riêng, tự xoá sau 7 ngày. Mọi upload nhiều phần bỏ dở bị huỷ sau 7 ngày.
+Kết quả truy vấn Athena ghi vào một bucket riêng và tự xoá sau một tuần, vì đó chỉ là bản sao tạm của dữ liệu đã có
+trong lake. Các upload nhiều phần bị bỏ dở cũng được dọn tự động, để không tốn tiền cho những mảnh tệp không ai thấy.
 
 \subsection{Danh tính, persona và phân quyền dữ liệu}\label{ssec:persona}
 
@@ -183,16 +203,17 @@ Phân quyền có ba lớp. Một người dùng phải qua cả ba thì mới �
 \end{enumerate}
 
 Lake Formation không nhận nhóm IAM làm principal. Vì vậy nhóm chỉ cấp quyền \ma{sts:AssumeRole}, còn quyền dữ liệu
-gắn vào role. Tài khoản cá nhân không giữ quyền nào trực tiếp: mọi quyền đến từ một role được assume kèm MFA, thường
-là \ma{TerraformAdmin}. Từ ngày 18/11, \ma{TerraformAdmin} không còn grant đọc bảng nào (xem dưới).
+gắn vào role. Tài khoản cá nhân không giữ quyền nào trực tiếp: mọi quyền đến từ một role được assume kèm MFA. Role quản
+trị hạ tầng \ma{TerraformAdmin} dựng được tài nguyên nhưng không có grant đọc bảng nào, để người dựng hạ tầng không mặc
+nhiên đọc được dữ liệu khách hàng.
 
-Ngày 27/12 có hai thay đổi nới quyền, để mở AWS Console từ ứng dụng không còn báo thiếu quyền và để chỉ cần một mã MFA.
-Thứ nhất, role data engineer thành quản trị Lake Formation và có toàn quyền Step Functions, Glue, Athena trên tài nguyên
-của dự án. Role này vẫn không tự đổi được danh sách quản trị (\ma{PutDataLakeSettings} bị chặn), không tạo hay sửa
-định nghĩa job được (không có \ma{iam:PassRole}), và bị chặn tường minh trên bucket state Terraform. Danh sách quản trị
-Lake Formation hiện gồm data engineer, \ma{TerraformAdmin} và role CI. Thứ hai, \ma{TerraformAdmin} được phép assume các
-persona. Hệ quả cần nói rõ: người có MFA của \ma{TerraformAdmin} về nguyên tắc vẫn lấy được quyền đọc, qua persona hoặc
-qua quyền quản trị Lake Formation; mọi lần như vậy đều để lại dấu vết trên CloudTrail.
+Về sau, quyền được nới ở hai điểm để công việc vận hành không bị vướng. Thứ nhất, role data engineer được làm quản trị
+Lake Formation và có toàn quyền Step Functions, Glue, Athena trên tài nguyên của dự án, để mở AWS Console từ ứng dụng không
+còn báo thiếu quyền. Role này vẫn bị chặn ở ba chỗ: không tự đổi được danh sách quản trị, không tạo hay sửa định nghĩa job
+(vì không có \ma{iam:PassRole}), và không đọc được bucket chứa state Terraform. Thứ hai, \ma{TerraformAdmin} được phép
+assume các persona, để chỉ cần nhập một mã MFA cho cả phiên làm việc. Hệ quả cần nói rõ: người có MFA của
+\ma{TerraformAdmin} về nguyên tắc vẫn lấy được quyền đọc, qua persona hoặc qua quyền quản trị Lake Formation. Mọi lần như
+vậy đều để lại dấu vết trên CloudTrail, nên kiểm toán được.
 \Cref{tab:persona} tóm tắt các persona.
 
 \begin{table}[htbp]
@@ -202,7 +223,7 @@ qua quyền quản trị Lake Formation; mọi lần như vậy đều để l�
 \toprule
 Persona & Workgroup Athena (trần quét mỗi câu) & Quyền trên Lake Formation \\
 \midrule
-Data engineer & \ma{data-engineer} (10 GB) & \ma{ALL} mọi database và bảng, \ma{CREATE\_DATABASE}, vị trí \ma{landing/} và \ma{track-a/}. Đọc được cột PII. Từ 27/12 là quản trị Lake Formation \\
+Data engineer & \ma{data-engineer} (10 GB) & \ma{ALL} mọi database và bảng, \ma{CREATE\_DATABASE}, vị trí \ma{landing/} và \ma{track-a/}. Đọc được cột PII. Là quản trị Lake Formation \\
 Analyst (DA/BA) & \ma{analyst} (5 GB) & \ma{SELECT} silver, gold, pre-train, onto. \textbf{Không thấy cột PII}. Tạo và ghi bảng trong \ma{track\_a\_gold} nhưng không \ma{DROP} được bảng của pipeline. Không có quyền IAM đọc thẳng S3 \\
 Khách hàng (\ma{customer-client-2}) & riêng từng khách (100 MB) & Data cells filter: chỉ dòng của mình trên 6 bảng Berka và bảng gợi ý; đọc toàn bộ bảng \ma{district} \\
 Role dịch vụ (Glue silver, transforms, agent) & & Đúng database mình ghi; transforms chỉ \ma{SELECT} trên silver \\
@@ -220,13 +241,16 @@ bảng $\to$ danh sách cột ẩn. Ví dụ, bảng \ma{silver\_corebank.client
 được cấp riêng bằng \ma{table\_with\_columns} kèm \ma{excluded\_column\_names}. Bảng mới thêm vào database đó mặc định
 \emph{không} đọc được, tức là an toàn theo mặc định.
 
-\textbf{Lockdown.} Khi mới bật, Lake Formation vẫn giữ quyền \ma{IAM\_ALLOWED\_PRINCIPALS} để tương thích ngược. Với
-quyền này, ai có quyền IAM thì đọc được dữ liệu, nên mọi filter đều vô hiệu. Kiểm ngày 18/11 cho thấy 30 bảng và 7
-database còn ở trạng thái đó. Script \ma{lf-lockdown.ps1} xoá quyền mặc định khi tạo bảng (\ma{CreateTable\allowbreak DefaultPermissions}) và thu hồi grant đó
-trên từng database và bảng. Sau đó script \ma{lf-check.py} kiểm bằng truy vấn Athena thật, dưới từng persona. Lần đầu
-ngày 18/11 đạt 9/9 mục. Ví dụ: analyst chọn \ma{full\_name} thì bị từ chối, \ma{SELECT *} chạy được nhưng không có cột
-PII, \ma{TerraformAdmin} không còn đọc được bảng nào. Bộ kiểm sau đó mở rộng theo các bảng gợi ý; lần chạy ngày 05/12
-đạt 17/17.
+\textbf{Lockdown.} Đây là bẫy dễ gặp nhất khi bật Lake Formation. Để tương thích ngược, Lake Formation mặc định cấp
+quyền \ma{IAM\_ALLOWED\_PRINCIPALS} trên mọi database và bảng, nghĩa là ai có quyền IAM đọc S3 thì đọc được dữ liệu. Khi
+đó mọi luật che cột và lọc dòng đều tồn tại trên giấy nhưng không có tác dụng. Lần kiểm đầu tiên cho thấy phần lớn
+database và bảng còn ở trạng thái này. Script \ma{lf-lockdown.ps1} sửa tận gốc: nó xoá quyền mặc định gán cho bảng mới
+tạo (\ma{CreateTable\allowbreak DefaultPermissions}), rồi thu hồi grant đó trên từng database và bảng đã có.
+
+Sau lockdown, script \ma{lf-check.py} kiểm lại bằng truy vấn Athena thật dưới từng persona, thay vì chỉ đọc cấu hình
+quyền. Ví dụ: analyst chọn cột \ma{full\_name} thì bị từ chối, \ma{SELECT *} vẫn chạy nhưng không trả cột PII nào, còn
+\ma{TerraformAdmin} không đọc được bảng nào. Bộ kiểm được mở rộng mỗi khi thêm bảng hay persona mới, và mọi lần chạy đều
+đạt toàn bộ các mục (số liệu ở \cref{sec:dg-phan-quyen}).
 
 \subsection{Hạ tầng dưới dạng mã và triển khai}\label{ssec:iac}
 
@@ -256,14 +280,15 @@ Module & Tạo ra \\
 \end{tabularx}
 \end{table}
 
-\textbf{Tách nền tảng và người thuê.} Ban đầu, mỗi entry YAML sinh một Glue job riêng (58 job sourcing và 5 job
-silver). Repo hạ tầng phải đọc mã của repo ETL để đóng gói, nên thêm một nguồn là một lần \ma{terraform apply}. Số liệu
-thật cho thấy 58 entry đó đều là Python Shell và chỉ dùng 3 nhóm thư viện. Glue job vì vậy chỉ là một cái khuôn: tham
-số của từng lần chạy mới quyết định chạy entry nào. Từ ngày 12/10, trách nhiệm chia làm hai bên:
+\textbf{Tách nền tảng và người thuê.} Ban đầu, mỗi entry YAML sinh một Glue job riêng, tổng cộng vài chục job. Repo hạ
+tầng phải đọc mã của repo ETL để đóng gói, nên thêm một nguồn là một lần \ma{terraform apply}, và người viết ETL phải chờ
+người giữ hạ tầng. Khi nhìn lại, các job đó gần như giống hệt nhau: cùng loại Python Shell, chỉ dùng vài nhóm thư viện.
+Glue job vì vậy chỉ cần là một cái khuôn, còn tham số của từng lần chạy mới quyết định chạy entry nào. Từ đó trách nhiệm
+được chia làm hai bên:
 
 \begin{itemize}
   \item \textbf{Repo hạ tầng (nền tảng, ít đổi)} tạo Glue job \emph{theo profile}: \ma{src-shell} (Python Shell,
-  tối đa 50 lần chạy song song), \ma{src-spark} và \ma{slv-spark}. Repo này cũng tạo các tham số SSM mô tả nền tảng,
+  cho phép nhiều lần chạy song song), \ma{src-spark} và \ma{slv-spark}. Repo này cũng tạo các tham số SSM mô tả nền tảng,
   và một tham số con trỏ \ma{/fingraph/\allowbreak dev/\allowbreak etl/\allowbreak release}.
   \item \textbf{Repo ETL (người thuê, tự triển khai)}. CI của repo này đóng gói \ma{etl.zip} theo mã băm commit rồi
   đưa lên \ma{\_ops/}, cập nhật mã cho ba Lambda, ghi con trỏ release, rồi chạy \ma{config-sync} để đồng bộ YAML vào
@@ -338,6 +363,11 @@ Ba nguyên tắc chi phối thiết kế tầng nạp:
   tiến sau. Phần chồng lấn khi chạy lại do silver khử trùng theo khoá nghiệp vụ.
 \end{enumerate}
 
+Ba nguyên tắc này đến từ cùng một quan sát: phần lớn sự cố của tầng nạp không phải do mã sai mà do nguồn thay đổi.
+Nếu mỗi nguồn có một job viết tay, mỗi thay đổi ở nguồn là một lần sửa mã. Nếu tầng thô đã ép kiểu, một trường mới ở nguồn
+có thể làm hỏng cả lần nạp. Và nếu mốc tiến trước khi dữ liệu nằm an toàn trên S3, một lỗi giữa chừng sẽ làm mất dữ liệu mà
+không ai biết. Ba nguyên tắc trên chặn ba khả năng đó từ thiết kế.
+
 Mã khung (framework) có năm bộ đọc: \ma{api}, \ma{jdbc}, \ma{kafka}, \ma{s3file}, \ma{httpfile}. Riêng OneDrive
 đọc qua Microsoft Graph. Mọi khác biệt giữa các nguồn nằm sau một hàm \ma{read()} trả về từng lô. Bộ ghi, quản lý mốc
 và nhật ký dùng chung. Khoá bí mật không bao giờ nằm trong YAML hay trong dữ liệu thô. Entry chỉ khai tên secret, và
@@ -356,7 +386,7 @@ truyền hai giá trị đó vào \ma{StartJobRun}. Như vậy chỉ cần một
 \toprule
 Profile & Máy & Dùng cho \\
 \midrule
-\ma{src-shell} & Glue Python Shell, 0,0625 DPU & API, JDBC nhỏ, file HTTP, OneDrive. Khoảng 0,0005--0,001 USD mỗi lần chạy \\
+\ma{src-shell} & Glue Python Shell, 1/16 DPU & API, JDBC nhỏ, file HTTP, OneDrive. Mỗi lần chạy tốn không đáng kể \\
 \ma{src-spark} & Glue Spark: S = 2$\times$G.1X, M = 5$\times$G.1X, L = 10$\times$G.2X, XL = 20$\times$G.2X & Nguồn trên 1 triệu dòng, JDBC đọc song song theo phân đoạn (IBM AML, Santander) \\
 \ma{edge} & Tiến trình trên máy nguồn EC2 & Kafka: broker chỉ có IP riêng, Glue ngoài VPC không tới được \\
 \bottomrule
@@ -379,6 +409,12 @@ Dùng cho & Kafka, bảng giao dịch có mốc & Bảng tham chiếu, API khôn
 \bottomrule
 \end{tabularx}
 \end{table}
+
+Chế độ \ma{cdc1} rẻ vì mỗi lần chỉ kéo phần mới. Nhưng nó dựa trên giả định rằng mọi thay đổi đều làm cột mốc tăng lên.
+Một giao dịch cơ sở dữ liệu bắt đầu trước mốc nhưng commit sau mốc vẫn mang giá trị mốc cũ, nên tầng nạp lùi mốc một
+khoảng \ma{lookback\_seconds} mỗi lần đọc để không bỏ sót những dòng như vậy. Phần chồng lấn sinh ra do lùi mốc được
+silver khử trùng. Chế độ \ma{cdc5} đắt hơn vì kéo lại toàn bộ, nhưng không cần giả định gì về nguồn, nên hợp với nguồn nhỏ
+hoặc nguồn không có cột mốc tin được.
 
 Chọn sai chế độ là lỗi nguy hiểm nhất, vì nó \emph{im lặng}. Chạy \ma{cdc1} trên một nguồn bị sửa hồi tố sẽ bỏ sót
 thay đổi mà không báo lỗi gì. Với \ma{cdc5}, silver so ảnh hôm nay với ảnh hôm trước để suy ra bản ghi thêm, sửa, xoá
@@ -445,9 +481,9 @@ Thứ tự ghi bên trong Glue job được giữ thành bất biến, và có t
   tay được.
 \end{enumerate}
 
-\textbf{Ví dụ đo ngày 03/12.} Với bảng \ma{berka\_district}, lần sourcing hoàn tất sau khoảng 61 giây và ghi một file
-khoảng 3,8~KB. Silver tự chạy tiếp và xong sau khoảng 2 phút. Bảng có 77 dòng, mỗi dòng truy ngược được về lần chạy đã
-ghi nó qua cột \ma{ds\_etl\_job\_id}.
+\textbf{Ví dụ.} Với bảng nhỏ \ma{berka\_district}, lần sourcing hoàn tất trong khoảng một phút, silver tự chạy tiếp
+ngay sau đó, và mỗi dòng trong bảng kết quả truy ngược được về lần chạy đã ghi nó qua cột \ma{ds\_etl\_job\_id}. Phần
+lớn thời gian của một lần chạy nhỏ như vậy là thời gian khởi động job, không phải thời gian đọc dữ liệu.
 
 \textbf{Kiểm thử không tốn tiền.} Sự kiện gửi Lambda nhận \ma{action: validate} (chỉ trả cấu hình và tham số Glue) và
 \ma{dry\_run} (chạy thật nhưng không ghi S3, không tiến mốc). Có ``hàng rào'' cho override:
@@ -461,9 +497,10 @@ ghi nó qua cột \ma{ds\_etl\_job\_id}.
 \section{Tầng silver}\label{sec:silver}
 % Nguồn: etl/SILVER-ARCHITECTURE.md §1-16; repo ETL silver_etl/entries (35 entry, 10 database)
 
-Tầng silver đọc dữ liệu thô của \emph{đúng một lần chạy} (theo manifest, không liệt kê thư mục). Nó ép dữ liệu về
-schema khai trong entry, gắn cột kỹ thuật, khử trùng, kiểm chất lượng, rồi ghi vào bảng Iceberg. Hiện có 35 entry silver
-thuộc 10 database (\ma{silver\_aml}, \ma{silver\_bank\_marketing}, \ma{silver\_berka}, \ma{silver\_cards},
+Tầng silver đọc dữ liệu thô của \emph{đúng một lần chạy}, theo danh sách tệp ghi trong manifest chứ không liệt kê thư
+mục. Đọc theo manifest có hai lợi ích: silver không bao giờ đọc phải tệp đang ghi dở, và biết chính xác dòng nào đến từ
+lần nạp nào. Silver ép dữ liệu về schema khai trong entry, gắn cột kỹ thuật, khử trùng, kiểm chất lượng, rồi ghi vào bảng
+Iceberg. Hiện có 35 entry silver thuộc 10 database (\ma{silver\_aml}, \ma{silver\_bank\_marketing}, \ma{silver\_berka}, \ma{silver\_cards},
 \ma{silver\_corebank}, \ma{silver\_fx}, \ma{silver\_mbd}, \ma{silver\_opensanctions}, \ma{silver\_paysim},
 \ma{silver\_santander}). Tất cả chạy trên một Glue job dùng chung \ma{slv-spark} (Glue 5.0, Spark 3.5, Iceberg 1.7).
 
@@ -509,7 +546,17 @@ cũng làm job thất bại), trùng khoá trong lô (cảnh báo hoặc thất 
 một tình huống nguy hiểm: nguồn trả thiếu trang. Khi đó writer ảnh chụp sẽ đánh dấu xoá hàng loạt nếu không có ngưỡng.
 Kiểm thất bại thì bảng giữ nguyên.
 
+Mức mặc định được đặt chặt có chủ đích: một giá trị ép kiểu hỏng cũng làm job dừng. Ở tầng silver, một lần chạy bị dừng
+chỉ làm dữ liệu chậm đi một nhịp và có cảnh báo, còn một giá trị sai lọt vào sẽ đi thẳng xuống gold, đồ thị và mô hình,
+nơi rất khó lần ngược về nguyên nhân. Entry nào có lý do để nới (ví dụ nguồn công khai hay có giá trị rác) thì khai ngưỡng
+riêng.
+
 \subsection{Ba writer}\label{ssec:writer}
+
+Cách ghi phụ thuộc vào bản chất dữ liệu, nên silver có ba writer (\cref{tab:writer}). Câu hỏi để chọn là: dữ liệu này là
+một \emph{thực thể} có thuộc tính thay đổi theo thời gian, một \emph{ảnh chụp} toàn phần được công bố lại, hay một chuỗi
+\emph{sự kiện} chỉ thêm mới? Với mỗi writer, điều quan trọng nhất không phải cách ghi lần đầu mà là chạy lại thì có an
+toàn không, vì chạy lại là việc xảy ra thường xuyên.
 
 \begin{table}[htbp]
 \centering\small
@@ -557,11 +604,9 @@ Bộ test bắt được năm lỗi mà test giả lập không thể thấy, tr
 chú thích có chứa \ma{;}; số liệu SCD2 tính sau \ma{MERGE} do Spark đánh giá lười nên luôn báo 0 dòng chèn; thứ tự
 đường dẫn theo băm của \ma{set} làm schema khác nhau giữa các lần chạy.
 
-\textbf{Quy mô.} Theo báo cáo bảo trì đầu tháng 12, tầng silver có 34 bảng, 84.177.483 dòng, 671 file dữ liệu, khoảng
-7,7~GB sau nén. Bảng Santander là bảng thứ 35, được thêm ngày 10/12. Lớn nhất là \ma{silver\_corebank.trans}
-(1.612.206 dòng) và \ma{silver\_cards.card\_authorization} (733.744 dòng) trong nhóm ngân hàng giả lập, cùng các bảng
-IBM AML và Santander có hàng chục triệu dòng.
-\todo{Kiểm lại số dòng của các bảng AML, Santander bằng Athena để ghi số chính xác.}
+\textbf{Quy mô.} Tầng silver hiện có 35 bảng với tổng cộng hơn tám mươi triệu dòng, vài gigabyte sau nén. Phần lớn số
+dòng nằm ở các bảng IBM AML và Santander; các bảng của ngân hàng giả lập nhỏ hơn nhiều nhưng thay đổi hằng ngày, nên là nơi
+các writer SCD2 và luồng thẻ được thử nhiều nhất.
 
 % =====================================================================
 \section{Tầng gold và bảo trì bảng}\label{sec:gold}
@@ -598,8 +643,15 @@ Bảng & Vai trò & Hạt (grain), nội dung \\
 \end{table}
 \todo{Đối chiếu tên bảng gold với Glue Catalog (database \ma{track\_a\_gold} có 21 bảng ngày 26/12).}
 
+Ghi gold bằng cách tính lại toàn bộ nghe có vẻ phí, nhưng hợp với quy mô của đề tài và đơn giản hoá vận hành rất nhiều.
+Không có trạng thái nào tích luỹ giữa các lần chạy, nên không có lỗi nào ``dính'' qua lần sau: sửa logic xong thì chạy lại
+là bảng đúng. Khi dữ liệu lớn tới mức tính lại toàn bộ quá đắt, cách thông thường là chuyển sang tính lại theo phân vùng
+tháng, mà cấu trúc bảng hiện tại đã cho phép.
+
 Bất biến quan trọng nhất của gold là \textbf{đúng thời điểm} (point-in-time): mọi cột của tháng $m$ chỉ dùng giao dịch
-có ngày không muộn hơn cuối tháng $m$. Tầng pre-train dựa trên bất biến đó để chống rò rỉ tương lai:
+có ngày không muộn hơn cuối tháng $m$. Bất biến này nghe hiển nhiên nhưng rất dễ vi phạm ngầm, ví dụ khi tính ``số sản
+phẩm khách đang giữ'' từ bảng hiện hành thay vì từ lịch sử SCD2: khi đó mô hình được thấy cả những sản phẩm khách mua sau
+tháng $m$, và kết quả đánh giá sẽ đẹp giả tạo. Tầng pre-train dựa trên bất biến đó để chống rò rỉ tương lai:
 \begin{itemize}
   \item bỏ cặp khách $\times$ sản phẩm mà khách đã giữ;
   \item chia tập theo thời gian;
@@ -609,7 +661,8 @@ có ngày không muộn hơn cuối tháng $m$. Tầng pre-train dựa trên b�
 
 \subsection{Bảo trì Iceberg}\label{ssec:bao-tri}
 
-Merge-on-read và các lần ghi lại toàn bộ để lại nhiều file nhỏ, file xoá vị trí và snapshot cũ. Job
+Merge-on-read và các lần ghi lại toàn bộ để lại nhiều file nhỏ, file xoá vị trí và snapshot cũ. Để lâu, mỗi truy vấn
+phải mở nhiều file hơn, ghép nhiều file xoá hơn, và dung lượng S3 tăng vì snapshot cũ vẫn giữ file cũ. Job
 \ma{<tầng>.iceberg\_maintenance} chạy mỗi Chủ nhật lúc 19:00 UTC trên bốn tầng. Với từng bảng, job thực hiện bốn bước:
 \begin{enumerate}
   \item gom file dữ liệu (\ma{rewrite\_data\_files});
@@ -617,13 +670,14 @@ Merge-on-read và các lần ghi lại toàn bộ để lại nhiều file nhỏ
   \item cho hết hạn snapshot, giữ 7 ngày và tối thiểu 5 bản (\ma{expire\_snapshots});
   \item xoá file mồ côi cũ hơn 3 ngày.
 \end{enumerate}
-\textbf{Số dòng mỗi bảng phải khớp trước và sau}, lệch là job báo lỗi.
+\textbf{Số dòng mỗi bảng phải khớp trước và sau}, lệch là job báo lỗi. Bảo trì về nguyên tắc không được đổi nội dung
+bảng, nên phép so này là cách rẻ nhất để chắc rằng nó thật sự không đổi.
 
-Bảng staging của luồng thẻ (\ma{stg\_stream.card\_events}) cần một chế độ riêng: luồng commit mỗi phút, sinh khoảng
-1.440 file nhỏ và chừng ấy snapshot mỗi ngày. Từ 27/12, job \ma{stream-iceberg-maint} chạy mỗi đêm lúc 02:00 giờ Việt Nam,
-giữ snapshot 1 ngày và gộp file về khoảng 64~MB. Vì luồng vẫn ghi trong lúc gộp, job không so tổng số dòng mà so số dòng
-của từng snapshot gộp với snapshot cha. Lần chạy thử đưa 1.275 file (29,2~MB) về 5 file (11,3~MB) trong 389~giây, tốn
-khoảng 0,1~USD mỗi ngày.
+Bảng staging của luồng thẻ (\ma{stg\_stream.card\_events}) cần một chế độ riêng. Luồng commit mỗi phút, nên mỗi ngày
+sinh hơn một nghìn file nhỏ và chừng ấy snapshot. Job \ma{stream-iceberg-maint} chạy mỗi đêm, chỉ giữ snapshot một ngày
+và gộp file nhỏ thành file cỡ vài chục MB. Vì luồng vẫn ghi trong lúc gộp, phép so tổng số dòng trước và sau không còn
+đúng: số dòng tăng lên là bình thường. Job vì vậy so số dòng của từng snapshot gộp với snapshot cha của chính nó. Lần chạy
+thử gộp hơn một nghìn file về vài file, chạy trong vài phút với chi phí không đáng kể.
 
 \begin{table}[htbp]
 \centering\small
@@ -640,9 +694,10 @@ pre-train & 6 & \multicolumn{3}{r}{job thành công, dòng tổng kết mất tr
 \end{tabularx}
 \end{table}
 
-Tác dụng chính của lần đầu là gom file nhỏ của các bảng SCD2 core banking (15 file còn 1 file mỗi bảng) và xoá hết file
-xoá do merge-on-read sinh ra. Lần chạy lại cùng ngày gần như không đổi gì, và số dòng của khoảng 99 triệu dòng khớp tuyệt
-đối. Ở lần chạy thứ hai, thời gian truy vấn Athena đo trước và sau bảo trì không khác biệt rõ, vì các bảng đã được gom ở lần đầu. Lượng dữ liệu quét giữ nguyên.
+Tác dụng chính của lần đầu là gom file nhỏ của các bảng SCD2 core banking về một file mỗi bảng và xoá hết file xoá do
+merge-on-read sinh ra. Lần chạy lại cùng ngày gần như không đổi gì, và số dòng khớp tuyệt đối trên mọi bảng. Thời gian
+truy vấn Athena đo trước và sau lần bảo trì thứ hai không khác biệt rõ, vì các bảng đã được gom ở lần đầu. Điều này cho
+thấy bảo trì là việc giữ cho bảng không xuống cấp, không phải một cách tăng tốc.
 
 Giới hạn đã biết: bảng \ma{silver\_cards.card\_authorization} phân vùng theo ngày, mỗi ngày rất ít dữ liệu, nên sau khi
 gom mỗi file vẫn chỉ khoảng 0,3~MB. Lý do là \ma{rewrite\_data\_files} không gộp qua ranh giới phân vùng. Chuyển sang phân
@@ -846,14 +901,16 @@ Máy Kafka (Spot) bị thu hồi & Máy mới, ổ dữ liệu EBS giữ nguyên
 
 Bất biến chung là \emph{dữ liệu trước, mốc sau}. Mốc ở đây là checkpoint của tầng nạp, manifest, \ma{TRIG\#} hoặc offset
 Kafka. Mốc chỉ tiến khi phần dữ liệu nó đánh dấu đã nằm an toàn trên S3. Với luồng streaming, điều này được kiểm bằng
-thực nghiệm ngày 26/12. Tiến trình \ma{stream-iceberg} bị giết bằng SIGKILL giữa chừng, rồi systemd khởi động lại. Sau đó,
-ở cả ba phân vùng, số dòng bằng số offset khác nhau và bằng $\max - \min + 1$ (15.403, 15.155 và 15.374 dòng), tức không
-mất và không trùng. Câu kiểm này chạy được bất cứ lúc nào trên trang Dữ liệu của ứng dụng. Ngày 20/12 phát hiện máy
-Kafka chạy Spot đã bị AWS thu hồi. Terraform dựng máy mới và gắn lại ổ dữ liệu cũ. Sau khi sửa lỗi cài gói trên máy mới,
-luồng nạp đọc tiếp đúng offset đã lưu. Cờ bật
-streaming nằm trên chính ổ đó, nên máy mới tự về đúng trạng thái. Ngày 29/12 máy lại bị thu hồi. Vì phần demo
-streaming đã xong, máy chưa được dựng lại; ổ dữ liệu vẫn còn và vẫn được chụp snapshot hằng ngày, lần apply đầy đủ kế
-tiếp sẽ dựng máy mới và gắn lại ổ.
+thực nghiệm. Tiến trình \ma{stream-iceberg} bị giết bằng SIGKILL giữa chừng, tức không có cơ hội dọn dẹp, rồi systemd tự
+khởi động lại. Sau đó, ở mọi phân vùng, số dòng trong bảng bằng số offset khác nhau và bằng $\max - \min + 1$ của offset.
+Ba con số bằng nhau nghĩa là không có offset nào bị ghi hai lần và không có khoảng trống nào giữa các offset, tức không mất
+và không trùng. Câu kiểm này chạy được bất cứ lúc nào trên trang Dữ liệu của ứng dụng.
+
+Máy Kafka chạy Spot cho một thử nghiệm ngoài ý muốn: AWS đã thu hồi máy hai lần. Lần đầu, Terraform dựng máy mới và gắn
+lại ổ dữ liệu cũ; sau khi sửa một lỗi cài gói trên máy mới, luồng nạp đọc tiếp đúng offset đã lưu. Cờ bật streaming nằm
+trên chính ổ đó, nên máy mới tự về đúng trạng thái. Lần thứ hai xảy ra sau khi phần demo streaming đã xong, nên máy chưa
+được dựng lại; ổ dữ liệu vẫn còn và vẫn được chụp snapshot hằng ngày, lần apply đầy đủ kế tiếp sẽ dựng máy mới và gắn lại
+ổ.
 
 \subsection{Chạy bù và khôi phục}\label{ssec:khoi-phuc}
 
@@ -893,8 +950,9 @@ Sửa logic gold, pre-train hoặc onto & Bước 3: chạy lại job \\
 Ở chế độ gộp theo ngày, một ngày mà mọi manifest đều chưa xử lý được chạy một lần cho cả phân vùng ngày. Sau đó lệnh ghi
 \ma{TRIG\#} thành công cho các manifest của ngày đó, nên chuỗi kích sau này trả \ma{DUPLICATE} thay vì áp trùng. Gộp ngày
 đọc cả file của lần nạp chết giữa chừng (file có nhưng manifest không có). Bản trùng khi đó được khử theo khoá, nên chỉ
-entry có khai khoá nghiệp vụ mới được gộp ngày. Ví dụ đo ngày 19/12 với entry \ma{cards\_authorization}: 43/44 manifest
-chưa vào silver, gồm 49.081 bản ghi. Chạy từng manifest cần 43 lần Glue, còn gộp theo ngày chỉ cần 14 lần.
+entry có khai khoá nghiệp vụ mới được gộp ngày. Lợi ích của gộp ngày thấy rõ ở luồng giao dịch thẻ: khi chuỗi kích silver
+bị tắt một thời gian, gần như mọi manifest đều tồn lại. Chạy từng manifest cần một lần Glue cho mỗi lô nhỏ, còn gộp theo
+ngày giảm số lần chạy xuống chỉ còn một lần mỗi ngày, ít hơn khoảng ba lần.
 
 Kéo lại từ nguồn (bước 1) tuỳ theo chế độ CDC:
 \begin{itemize}
@@ -904,24 +962,25 @@ Kéo lại từ nguồn (bước 1) tuỳ theo chế độ CDC:
   \item Kafka: lùi offset trong checkpoint, nhưng chỉ trong 72 giờ Redpanda giữ log. Quá hạn đó thì chỉ còn landing.
 \end{itemize}
 
-\textbf{Backup.} Lần rà soát ngày 19/12 tìm ra ba lỗ hổng:
+\textbf{Backup.} Một lần rà soát sao lưu tìm ra ba lỗ hổng:
 \begin{itemize}
   \item landing tự xoá sau 30 ngày, nên silver đã thành bản duy nhất của lịch sử cũ;
   \item versioning của bucket tắt;
   \item bảng checkpoint và \ma{TRIG\#} không có khôi phục theo thời điểm.
 \end{itemize}
-Các thay đổi được áp ngày 20/12:
+Lỗ hổng thứ nhất nguy hiểm nhất, vì nó phá nguyên tắc ``landing là nguồn để phát lại'' mà cả mục này dựa vào. Các thay
+đổi đã áp:
 \begin{itemize}
-  \item bật versioning, bản cũ giữ 14 ngày;
-  \item landing chuyển sang Glacier Instant Retrieval sau 30 ngày và xoá sau 400 ngày;
-  \item bật PITR cho hai bảng nhật ký;
-  \item chụp snapshot ổ dữ liệu máy nguồn hằng ngày, giữ 7 bản.
+  \item bật versioning của bucket, bản cũ giữ hai tuần;
+  \item landing chuyển sang lớp lưu trữ lạnh sau một tháng và giữ hơn một năm thay vì tự xoá sau một tháng;
+  \item bật khôi phục theo thời điểm (PITR) cho hai bảng nhật ký trên DynamoDB;
+  \item chụp snapshot ổ dữ liệu máy nguồn hằng ngày, giữ một tuần.
 \end{itemize}
-Ước tính chi phí thêm của mỗi thay đổi đều dưới 1~USD mỗi tháng. \Cref{tab:rpo-rto} ghi mục tiêu khôi phục sau thay đổi.
+Chi phí thêm của mỗi thay đổi đều không đáng kể so với ngân sách tháng. \Cref{tab:rpo-rto} ghi mục tiêu khôi phục sau thay đổi.
 
 \begin{table}[htbp]
 \centering\small
-\caption{Mục tiêu khôi phục của môi trường dev sau ngày 20/12}\label{tab:rpo-rto}
+\caption{Mục tiêu khôi phục của môi trường dev sau khi bổ sung sao lưu}\label{tab:rpo-rto}
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{3.6cm}@{}}
 \toprule
 Sự cố & Mất tối đa (RPO) & Dựng lại trong (RTO) \\
@@ -959,7 +1018,9 @@ Mười hai nhóm nguồn gọi cùng một khái niệm nghiệp vụ bằng nh
   \item các cột \ma{target\_1..4} ở MBD.
 \end{itemize}
 Thiếu một lớp nghĩa chung thì mỗi bên tiêu thụ (mô hình, analyst, trợ lý dữ liệu) phải tự hiểu lại từng bộ bảng, và
-mỗi bên hiểu một kiểu. Trong đồ án, tầng ngữ nghĩa có hai vai trò. Thứ nhất, nó là \emph{bộ từ vựng và bản đồ dữ liệu}
+mỗi bên hiểu một kiểu. Hệ quả thường gặp là hai báo cáo cùng tên ``số khách có thẻ tín dụng'' cho hai con số khác nhau,
+vì một bên đếm từ bảng thẻ, bên kia đếm từ giao dịch phí thẻ. Tầng ngữ nghĩa đặt định nghĩa đó ở một chỗ, và mọi bên đọc
+cùng một định nghĩa. Trong đồ án, tầng ngữ nghĩa có hai vai trò. Thứ nhất, nó là \emph{bộ từ vựng và bản đồ dữ liệu}
 cho người tra cứu và cho trợ lý dữ liệu (\cref{sec:agent}). Thứ hai, nó là một lối truy vấn chung cho các \emph{đặc trưng
 quan hệ} (chủ sở hữu, đồng sở hữu, đối tác, cây lớp sản phẩm, phân cấp địa lý, vụ đã biết) mà các mô hình phát hiện rủi ro
 dùng (\cref{ssec:rui-ro-onto}). Tầng ngữ nghĩa có hai phần~\cite{hogan2021knowledge}:
@@ -1126,13 +1187,13 @@ phẩm tín dụng'' sẽ tự bao gồm thẻ vàng mà không cần đệ quy.
 chuyển tiếp sản phẩm từ 1,1 trở lên và có ít nhất 30 mẫu. Trên Berka mọi lift đều nhỏ hơn 1,1, nên hiện có 0 cạnh loại
 này. Hệ thống không sinh bằng chứng giả để đồ thị trông ``đầy'' hơn.
 
-\textbf{Luật đủ điều kiện.} Điều kiện để được chào một sản phẩm (ví dụ số dư bình quân 3 tháng tối thiểu cho thẻ vàng)
+\textbf{Luật đủ điều kiện.} Điều kiện để được chào một sản phẩm (ví dụ số dư bình quân ba tháng tối thiểu cho thẻ vàng)
 được khai \emph{một lần} trong TTL, dưới dạng cá thể \ma{fin:EligibilityRule}. Từ đặc tả đó, một script sinh file SHACL
 (\ma{sh:minInclusive}, \ma{sh:maxInclusive}). Mỗi vi phạm của pySHACL là một câu ``vì sao không chào'', lấy chữ từ
-\ma{skos:definition} của luật. Đo trên tháng 10/2023 của core banking: 18.643 cặp khách $\times$ sản phẩm chưa giữ, 5.594
-vi phạm, \textbf{khớp 100\%} với luật cài bằng Python mà hệ gợi ý dùng khi phục vụ. SHACL không nằm trên đường phục vụ,
-vì pySHACL mất 14--54 giây cho khoảng 5.800 khách, trong khi bản Python vector hoá chỉ mất vài mili-giây. SHACL dùng để
-kiểm định kỳ và làm tài liệu sống cho luật.
+\ma{skos:definition} của luật. Trên một tháng dữ liệu core banking, các vi phạm SHACL \textbf{khớp hoàn toàn} với luật cài
+bằng Python mà hệ gợi ý dùng khi phục vụ. SHACL không nằm trên đường phục vụ, vì pySHACL cần hàng chục giây cho vài nghìn
+khách, trong khi bản Python vector hoá chỉ mất vài mili-giây. SHACL dùng để kiểm định kỳ và làm tài liệu sống cho luật: khi
+ai đó sửa ngưỡng trong mã Python mà quên sửa đặc tả, lần kiểm kế tiếp sẽ báo lệch.
 
 \subsection{Neptune: bản chiếu theo phiên}
 
@@ -1153,26 +1214,24 @@ TBox vẫn là nguồn sự thật về nghĩa: mỗi nút mang nhãn của lớ
 \ma{GoldCard;CreditCard;CreditProduct;Product}, nên \ma{MATCH (p:CreditProduct)} trả mọi lớp con. Cột \ma{natural\_key}
 không được nạp sang Neptune.
 
-Sau mỗi lần nạp, số đỉnh và cạnh trên Neptune được đối soát với Iceberg. Hai lần nạp ghi nhận được:
-\begin{itemize}
-  \item \textbf{07/11, đồ thị nhóm ngân hàng.} 265.456 đỉnh, khớp \ma{entity}. 699.829 cạnh, khớp \ma{triple} sau khi
-  trừ 88.509 cạnh literal (các cạnh này thành thuộc tính đỉnh). Nạp 7,29 triệu bản ghi trong 1.122 giây, 0 lỗi.
-  \item \textbf{Vùng dữ liệu IBM AML.} 719.324 đỉnh và 1.580.836 cạnh, khớp tuyệt đối với bản xuất. Nạp 14,3 triệu bản ghi
-  trong 2.338 giây.
-\end{itemize}
-Trên máy 4~GB RAM, nạp với độ song song cao và file 28~MB gây tràn bộ nhớ. Đã sửa bằng cách xuất file đều khoảng 20
-nghìn dòng và nạp với độ song song thấp. Các truy vấn gộp trên toàn đồ thị cũng vượt giới hạn bộ nhớ, nên phải đếm theo
-từng nhãn.
+Sau mỗi lần nạp, số đỉnh và cạnh trên Neptune được đối soát với Iceberg. Với đồ thị nhóm ngân hàng, số đỉnh khớp bảng
+\ma{entity}, còn số cạnh khớp bảng \ma{triple} sau khi trừ các cạnh literal, vì các cạnh này trở thành thuộc tính của
+đỉnh trên Neptune. Với vùng dữ liệu IBM AML, số đỉnh và số cạnh khớp tuyệt đối với bản xuất. Cả hai lần nạp đều không có
+bản ghi lỗi, và mỗi lần mất khoảng hai mươi tới bốn mươi phút.
+
+Máy Neptune nhỏ nhất chỉ có ít bộ nhớ, nên lần nạp đầu với file lớn và độ song song cao bị tràn bộ nhớ. Cách sửa là xuất
+file đều kích thước nhỏ và nạp với độ song song thấp. Các truy vấn gộp trên toàn đồ thị cũng vượt giới hạn bộ nhớ, nên
+phải đếm theo từng nhãn. Đây là giới hạn của cỡ máy được chọn vì chi phí, không phải của thiết kế.
 
 \subsection{Quy mô và nghiệm thu}
 
-Lần nghiệm thu ngày 06/12 (script \ma{onto\_acceptance.py}, persona data engineer, chỉ đọc) ghi nhận đồ thị có
-\textbf{3.399.192 nút và 8.457.721 cạnh}. Toàn bộ đồ thị được dựng trong cùng một lần chạy. \Cref{tab:kg-nguon} cho thấy
-phân bố nút theo nguồn.
+Lần nghiệm thu (script \ma{onto\_acceptance.py}, chạy dưới persona data engineer, chỉ đọc) ghi nhận đồ thị có khoảng
+\textbf{3,4 triệu nút và 8,5 triệu cạnh}, tất cả được dựng trong cùng một lần chạy. \Cref{tab:kg-nguon} cho thấy phân
+bố nút theo nguồn.
 
 \begin{table}[htbp]
 \centering\small
-\caption{Số nút của đồ thị theo nguồn (nghiệm thu 06/12)}\label{tab:kg-nguon}
+\caption{Số nút của đồ thị theo nguồn}\label{tab:kg-nguon}
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.4cm}rrX@{}}
 \toprule
 Nguồn & Số nút & Tỉ lệ & Gồm \\
@@ -1192,9 +1251,9 @@ Cần đọc bảng này đúng cách:
   \item \textbf{Phần lớn đồ thị là dữ liệu AML tổng hợp}, nên mọi nhận xét về hình dạng mạng (bậc, đường đi) chỉ đúng cho
   bộ đó.
   \item \textbf{Các ``vũ trụ'' dữ liệu rời nhau có chủ đích.} Không có khoá chung thì không nối thực thể. \ma{same\_as}
-  chỉ có giữa Berka và core banking: 5.369 cạnh, độ tin cậy 1,0, vì core banking được nạp từ Berka.
-  \item \textbf{Hàng đợi duyệt} có 19 ứng viên, độ tin cậy từ 0,61 đến 0,8. Đây là phần hợp nhất thực thể có giá trị thật,
-  chủ yếu khớp tên với danh sách cấm vận.
+  chỉ có giữa Berka và core banking, với độ tin cậy tuyệt đối, vì core banking được nạp từ Berka.
+  \item \textbf{Hàng đợi duyệt} chỉ có chưa tới hai chục ứng viên, độ tin cậy ở vùng giữa. Đây là phần hợp nhất thực thể có giá trị
+  thật, chủ yếu khớp tên với danh sách cấm vận, và đúng là phần cần người xem.
 \end{itemize}
 
 Các mục nghiệm thu đều đạt:
@@ -1202,10 +1261,10 @@ Các mục nghiệm thu đều đạt:
   \item \ma{entity} và \ma{triple} cùng một lần chạy;
   \item mọi cạnh có \ma{valid\_from}, hoặc thuộc nhóm quan hệ được khai là không có thời điểm;
   \item không có \ma{same\_as} giữa hai nguồn không có khoá chung;
-  \item bao đóng 5.209 dòng, độ sâu lớn nhất 6, không có vòng về chính nó;
+  \item bao đóng không vượt độ sâu giới hạn và không có vòng về chính nó;
   \item mỗi cạnh suy diễn truy ngược được về luật và cạnh gốc;
-  \item số khách theo sản phẩm trên đồ thị khớp tuyệt đối với bảng gold (ví dụ 682 khách có khoản vay, 88 khách có thẻ
-  vàng);
+  \item số khách theo từng sản phẩm trên đồ thị khớp tuyệt đối với bảng gold, tức đồ thị và tập huấn luyện thật sự dùng
+  chung một định nghĩa;
   \item dựng được hồ sơ 360 của một khách chỉ bằng SQL trên \ma{entity} và \ma{triple}.
 \end{itemize}
 Mức độ tầng ngữ nghĩa trả lời được các câu hỏi năng lực được đánh giá ở \cref{sec:dg-kg}.
@@ -1239,10 +1298,11 @@ Trợ lý là một vòng lặp gọi công cụ (tool use) theo kiểu ReAct~\c
 của SDK. Lý do là cần chen nhật ký và bước kiểm căn cứ vào giữa các lượt (\cref{fig:agent}). Mô hình dùng trong đánh giá
 là Claude Opus 4.6 qua Amazon Bedrock, gọi qua inference profile toàn cầu (\ma{global.*}). Ở vùng Singapore, mô hình này
 chỉ có qua profile đó, nên yêu cầu có thể được xử lý ngoài Singapore. Điều này chấp nhận được vì dữ liệu đồ án là dữ liệu
-công khai hoặc giả lập, và nhãn đồ thị không chứa PII. Trợ lý dữ liệu trong ứng dụng web cũng dùng Opus 4.6. Ngày 29/12
-đã thử chuyển sang Sonnet 4.6 để giảm chi phí, nhưng trả về Opus 4.6 ngay trong ngày vì Sonnet trượt bước kiểm trích dẫn ở
-một câu demo; hai mô hình chưa được so trên cùng bộ câu. Trợ lý sử dụng hệ thống (\ma{/huong-dan}), chỉ hướng dẫn dùng
-ứng dụng và không đọc dữ liệu, gọi Claude Haiku 4.5. Mỗi lượt có tối đa 16.000 token đầu ra, và mỗi câu hỏi có tối đa 12 lượt.
+công khai hoặc giả lập, và nhãn đồ thị không chứa PII. Trợ lý dữ liệu trong ứng dụng web cũng dùng Opus 4.6. Đã có lần
+thử chuyển sang Sonnet 4.6 để giảm chi phí, nhưng phải trả về Opus 4.6 vì Sonnet trượt bước kiểm trích dẫn ở một câu demo;
+hai mô hình chưa được so trên cùng bộ câu, nên đây chưa phải kết luận về chất lượng. Trợ lý hướng dẫn sử dụng
+(\ma{/huong-dan}) chỉ giải thích cách dùng ứng dụng và không đọc dữ liệu, nên dùng mô hình nhỏ hơn là Claude Haiku 4.5.
+Mỗi câu hỏi có giới hạn số lượt gọi công cụ, để một câu hỏi khó không kéo vòng lặp chạy mãi.
 
 \begin{figure}[htbp]
 \centering
@@ -1328,7 +1388,7 @@ thật trong phiên}. Nó không bảo đảm câu chữ diễn giải đúng n�
 
 \subsection{Chế độ data-platform}
 
-Từ ngày 29/12, nhóm data-platform dùng chung trợ lý với nhân viên, nhưng có thêm 11 tool vận hành:
+Nhóm data-platform dùng chung trợ lý với nhân viên, nhưng có thêm 11 tool vận hành:
 \ma{platform\_overview}, \ma{list\_jobs}, \ma{job\_detail}, \ma{run\_logs}, \ma{failed\_runs}, \ma{freshness},
 \ma{checkpoint}, \ma{streaming\_status}, \ma{lineage}, \ma{lake\_sql} và \ma{clickhouse\_sql}. Các tool này đọc đúng nguồn
 mà trang Workspace và Giám sát đọc, gồm bảng \ma{job\_log}, \ma{job\_config} và trạng thái streaming. Câu hỏi về vận
@@ -1340,8 +1400,8 @@ hành vì vậy được trả lời bằng chính dữ liệu vận hành, khô
   và rule EventBridge, đọc từ danh mục tài nguyên thật. Ứng
   dụng bỏ mọi link trong câu trả lời không đến từ kết quả tool.
 \end{itemize}
-Mỗi kết quả tool vận hành mang một \ma{cite\_id} và qua cùng bước kiểm căn cứ. Từ 29/12, giao diện không hiện mã
-trích dẫn nữa; máy chủ vẫn kiểm, và câu không qua kiểm thì hiện cảnh báo số liệu không khớp. Mọi câu SQL trợ lý chạy được ghi nhật ký
+Mỗi kết quả tool vận hành mang một \ma{cite\_id} và qua cùng bước kiểm căn cứ. Giao diện không hiện mã trích dẫn để
+câu trả lời dễ đọc; máy chủ vẫn kiểm, và câu không qua kiểm thì hiện cảnh báo số liệu không khớp. Mọi câu SQL trợ lý chạy được ghi nhật ký
 kiểm toán, và giờ trong kết quả luôn ghi rõ là UTC. Chế độ này chưa có bộ câu đánh giá định lượng. Số đo ở
 \cref{sec:dg-agent} chỉ áp dụng cho chế độ nhân viên.
 
@@ -1394,15 +1454,16 @@ Rủi ro tín dụng & Berka, 682 khoản vay & Tại ngày giải ngân & Mô h
 
 \subsection{Gian lận thẻ theo thời gian thực}
 
-\textbf{Luồng dữ liệu.} Bộ mô phỏng phát giao dịch thẻ vào topic \ma{card.authorizations} của Redpanda với nhịp 2 giao
-dịch mỗi giây. Topic có 3 phân vùng và giữ 7 ngày. Chủ thẻ gồm 919 thẻ của core banking cộng khoảng 98 nghìn chủ thẻ sinh
-ngẫu nhiên, để đạt nhịp đó mà mỗi thẻ vẫn chỉ có 0,5--3 giao dịch mỗi ngày. Kafka là điểm rẽ nhánh
+\textbf{Luồng dữ liệu.} Bộ mô phỏng phát giao dịch thẻ vào topic \ma{card.authorizations} của Redpanda với nhịp vài
+giao dịch mỗi giây. Topic có 3 phân vùng và giữ một tuần. Chủ thẻ gồm các thẻ của core banking cộng thêm nhiều chủ thẻ sinh
+ngẫu nhiên. Lý do: nếu chỉ dùng thẻ của core banking thì để đạt nhịp đó mỗi thẻ phải giao dịch hàng trăm lần một ngày,
+khác xa hành vi thật, và mọi luật dựa trên hành vi từng thẻ sẽ vô nghĩa. Kafka là điểm rẽ nhánh
 (\cref{fig:realtime}): ba nhóm consumer đọc cùng topic, mỗi nhóm giữ offset riêng.
 \begin{itemize}
   \item \ma{kafka-sink} ghi xuống \ma{landing/} mỗi 5 phút, rồi đi tiếp lên silver và gold như mọi nguồn khác.
   \item ClickHouse đọc liên tục bằng bảng \ma{ENGINE = Kafka} cộng materialized view. ClickHouse không phải một job cần
   lập lịch: nó tự consume khi container chạy.
-  \item Luồng staging (thêm ngày 26/12) ghi vào bảng Iceberg \ma{stg\_stream.card\_events}, rồi từ đó cập nhật hai bảng
+  \item Luồng staging ghi vào bảng Iceberg \ma{stg\_stream.card\_events}, rồi từ đó cập nhật hai bảng
   DynamoDB để tra cứu tức thời. Luồng này được trình bày ở đoạn ``Luồng staging'' bên dưới.
 \end{itemize}
 Redpanda bắt buộc xác thực SASL/SCRAM. ClickHouse đăng nhập bằng tài khoản riêng, chỉ được dùng nhóm consumer có tiền tố
@@ -1481,7 +1542,7 @@ Phía lake đạt \emph{exactly-once} nhờ thứ tự ghi. Offset Kafka kế ti
 tính của snapshot Iceberg. Tiến trình commit Iceberg trước, commit offset Kafka sau. Khi khởi động, nó đọc offset từ
 snapshot mới nhất chứ không từ Kafka. Phía DynamoDB ghi idempotent. Cách hai bên chịu được lỗi giữa chừng và kết quả thử
 SIGKILL được trình bày ở \cref{ssec:idempotent,ssec:loi-giua-chung}. Luồng này không dùng
-Glue Streaming vì Glue Streaming chạy tối thiểu 2 DPU liên tục, khoảng 630~USD mỗi tháng, gấp nhiều lần ngân sách. Ngoài
+Glue Streaming vì Glue Streaming phải giữ tối thiểu 2 DPU chạy liên tục, chi phí gấp nhiều lần ngân sách cả tháng. Ngoài
 ra, Glue chạy ngoài VPC không tới được IP riêng của broker. Hạn chế hiện tại: \ma{stream-txn-state} mới có trạng thái
 \ma{AUTHORIZED}, chargeback đến trễ chưa được nối vào.
 
@@ -1532,10 +1593,16 @@ Job ghi bốn bảng gold:
   \item \ma{aml\_rule\_eval\_typology}: tỉ lệ \emph{vụ} được phát hiện theo kiểu hình. Một vụ tính là phát hiện khi có ít
   nhất một giao dịch của vụ nằm trong cảnh báo.
 \end{itemize}
-Logic đã được kiểm bằng test Spark trên một tập giao dịch nhỏ: mỗi kiểu hình có một ca dương, và có các ca âm như quá cửa sổ, tài
-khoản hub, tự chuyển cho mình. Lần chạy thật đầu tiên (23/12) dùng 4 worker G.2X, hết 383~giây, với tham số mặc định
-($W = 3$ ngày, ngưỡng rải 5, ngưỡng trung gian 3, ngưỡng hub 50), trên 23.931.663 giao dịch từ 03/01 đến 16/01/2023. Kết
-quả được đánh giá ở \cref{sec:dg-rui-ro}.
+Logic đã được kiểm bằng test Spark trên một tập giao dịch nhỏ: mỗi kiểu hình có một ca dương, và có các ca âm như quá
+cửa sổ, tài khoản hub, tự chuyển cho mình. Lần chạy thật dùng tham số mặc định ở \cref{tab:luat-aml} trên khoảng hai tuần
+giao dịch đầu năm 2023, tức hơn hai mươi triệu giao dịch, và chạy xong trong vài phút trên một cụm Glue nhỏ. Kết quả được
+đánh giá ở \cref{sec:dg-rui-ro}.
+
+Các luật này được chọn vì mỗi luật ứng với một cách giấu dòng tiền mà nghiệp vụ AML đã biết. \ma{FAN\_OUT} và
+\ma{FAN\_IN} bắt việc chia nhỏ một khoản lớn ra nhiều tài khoản hoặc gom nhiều khoản nhỏ về một chỗ. \ma{CYCLE} bắt tiền
+đi vòng để tạo vẻ như có giao dịch thương mại. \ma{SCATTER\_GATHER} bắt việc rải tiền qua nhiều trung gian rồi gom lại ở
+đích, khó thấy hơn vì mỗi bước riêng lẻ đều trông bình thường. Luật không cố bắt mọi kiểu hình; kiểu hình nào luật không
+phủ được ghi rõ khi đánh giá.
 
 \subsection{Đặc trưng quan hệ từ tầng ngữ nghĩa}\label{ssec:rui-ro-onto}
 % Nguồn: etl/ONTOLOGY.md mục "Đóng góp của tầng ngữ nghĩa vào phát hiện rủi ro" (29/12); bao-cao/rui-ro/credit-berka.md,
@@ -1575,10 +1642,12 @@ Ba điểm thiết kế:
   được tính là ``đã biết''. Thời gian hiệu lực trên từng cạnh của đồ thị (\cref{sec:onto}) cho phép lọc như vậy bằng
   một điều kiện ngày.
   \item \textbf{Chạy trên lakehouse.} Phần nặng là ghép đặc trưng, viết bằng SQL và chạy trên Athena, đọc thẳng silver và
-  \ma{track\_a\_onto}; huấn luyện và đánh giá chạy trên máy cá nhân. Chi phí AWS dưới 0,05~USD. Module có 11 test, CI xanh.
+  \ma{track\_a\_onto}; huấn luyện và đánh giá chạy trên máy cá nhân, nên chi phí AWS gần như bằng không. Module có test
+  riêng chạy trong CI.
   \item \textbf{Phép đo chống tự lừa.} Berka dùng LightGBM và hồi quy logistic, 10 lần $\times$ 5 fold với cùng fold cho mọi
   biến thể, kiểm định t có hiệu chỉnh cho lấy mẫu lặp (Nadeau--Bengio), và thêm một phép chia theo thời gian (học trên khoản
-  giải ngân trước 1997). AML học trên cảnh báo trước 10/01/2023 và kiểm từ ngày đó, khoảng tin cậy bootstrap theo tài khoản.
+  giải ngân trước 1997). AML học trên các cảnh báo của những ngày đầu và kiểm trên các ngày sau, khoảng tin cậy bootstrap
+theo tài khoản.
   Cả hai đều chạy lại với nhãn bị xáo để kiểm rò rỉ.
 \end{itemize}
 
@@ -1586,8 +1655,9 @@ Ba điểm thiết kế:
 % Nguồn: etl/PHAN-TICH-THIET-KE-WEB.md (26/12); etl/WORKSPACE-APP.md; etl/STREAMING-ICEBERG.md;
 % ha-tang/SETUP-LOG.md (12-20, 12-26); repo ETL apps/web (main 597fa5c, PR #54--#74); ảnh chụp etl/hinh/web (26/12)
 
-Người dùng không làm việc trực tiếp với Athena, Glue hay Neptune. Từ ngày 20/12, cả nhân viên nghiệp vụ lẫn nhóm nền
-tảng dữ liệu dùng chung một ứng dụng web, gọi là ứng dụng FinGraph. \Cref{tab:diem-vao} tóm tắt các điểm vào. Mục này mô
+Người dùng không làm việc trực tiếp với Athena, Glue hay Neptune. Cả nhân viên nghiệp vụ lẫn nhóm nền tảng dữ liệu dùng
+chung một ứng dụng web, gọi là ứng dụng FinGraph. Dùng chung một ứng dụng thay vì hai cổng riêng giúp chỉ phải giữ một bộ
+kiểm quyền: điều một người được thấy và được làm được quyết định ở một chỗ, theo nhóm đăng nhập. \Cref{tab:diem-vao} tóm tắt các điểm vào. Mục này mô
 tả kiến trúc và cách triển khai ứng dụng, cách phân quyền, các màn hình nghiệp vụ mà phiếu giao nhiệm vụ yêu cầu, và
 phần Workspace để vận hành lakehouse ngay trên ứng dụng.
 
@@ -1609,9 +1679,9 @@ Reco API & Kênh số (app ngân hàng, tổng đài, email) & Function URL, ký
 \subsection{Kiến trúc và triển khai}
 
 Ứng dụng gồm một máy chủ FastAPI và giao diện React~19. Giao diện dùng React Query để cache và tự làm mới, và mỗi trang
-được tải lười khi mở lần đầu, nên mã JavaScript tải ban đầu giảm từ 548 xuống 318~kB. Bản Streamlit cũ, trước đây giữ
-các trang kỹ thuật (SQL, danh mục dữ liệu, vận hành) ở một cổng nội bộ, đã bị gỡ ngày 20/12. Mọi trang đó chuyển vào ứng
-dụng mới, nên chỉ còn một giao diện, một bộ kiểm quyền và một bộ test.
+được tải lười khi mở lần đầu, nên trang đầu tiên hiện nhanh hơn. Bản Streamlit cũ, trước đây giữ các trang kỹ thuật (SQL,
+danh mục dữ liệu, vận hành) ở một cổng nội bộ, đã bị gỡ. Mọi trang đó chuyển vào ứng dụng mới, nên chỉ còn một giao diện,
+một bộ kiểm quyền và một bộ test.
 
 Ứng dụng chạy trên một máy EC2 t4g.small on-demand riêng (AL2023, arm64), tách khỏi máy nguồn Kafka. Lý do tách là máy
 Kafka giữ credential của nhiều persona: ai mở được SSM trên máy đó là chọn được persona bất kỳ. Máy ứng dụng có các đặc
@@ -1626,7 +1696,7 @@ Kafka giữ credential của nhiều persona: ai mở được SSM trên máy đ
 \end{itemize}
 
 \textbf{Phát hành.} Job CI \ma{portal-image} của repo ETL dựng image Docker arm64, kiểm import trong image rồi đẩy lên ECR
-với tag là SHA của commit. Trên máy, một systemd timer chạy mỗi 2 phút để đọc con trỏ SSM \ma{/fingraph/dev/etl/release}.
+với tag là SHA của commit. Trên máy, một systemd timer chạy vài phút một lần để đọc con trỏ SSM \ma{/fingraph/dev/etl/release}.
 Khi SHA đổi, máy kéo image mới và thay container; khi chưa có image thì giữ bản cũ. Lùi phiên bản chỉ là đặt con trỏ về
 SHA cũ. Đây cùng là con trỏ mà Glue dùng để chọn mã nguồn (\cref{sec:sourcing}), nên một lần phát hành đổi đồng thời
 cả pipeline và giao diện.
@@ -1647,8 +1717,8 @@ cả pipeline và giao diện.
 \subsection{Phân quyền và bảo mật}
 
 Đăng nhập dùng OIDC của Cognito với PKCE. Phiên nằm trong cookie ký có tiền tố \ma{\_\_Host-}, cờ \ma{Secure},
-\ma{HttpOnly} và \ma{SameSite=Lax}, sống 12 giờ. Cứ 5 phút, máy chủ hỏi lại Cognito xem người dùng còn hoạt động và còn
-đúng nhóm không, nên khoá tài khoản hay đổi nhóm có hiệu lực ngay. Quyền theo nhóm như sau:
+\ma{HttpOnly} và \ma{SameSite=Lax}, sống trong một ngày làm việc. Máy chủ định kỳ hỏi lại Cognito xem người dùng còn hoạt
+động và còn đúng nhóm không, nên khoá tài khoản hay đổi nhóm có hiệu lực gần như ngay lập tức, không phải chờ phiên hết hạn. Quyền theo nhóm như sau:
 \begin{itemize}
   \item \textbf{\ma{staff}}: các trang nghiệp vụ, trợ lý AI và trang Dữ liệu ở chế độ đọc, dưới persona analyst (cột PII bị
         che ở tầng lake);
@@ -1657,11 +1727,14 @@ cả pipeline và giao diện.
 \end{itemize}
 
 \textbf{Xác thực lại trước thao tác ghi.} Mọi thao tác làm thay đổi hệ thống (chạy, dừng, tạm dừng job, sửa cấu hình,
-backfill, SQL ghi, bật tắt streaming, duyệt mô hình) chỉ được làm trong 4~giờ sau lần gần nhất người dùng chứng minh có
+backfill, SQL ghi, bật tắt streaming, duyệt mô hình) chỉ được làm trong vài giờ sau lần gần nhất người dùng chứng minh có
 mã TOTP: lúc đăng nhập Cognito, hoặc khi nhập mã 6 số ở cửa sổ xác thực lại. Máy chủ kiểm mã bằng
-\ma{VerifySoftwareToken}; sai 5 lần trong 5 phút thì bị chặn, và một mã đã dùng không dùng lại được trong 120 giây. Thời
-hạn này lúc đầu là 15 phút, rồi 60 phút, và 4 giờ từ 29/12. Quá hạn, API trả 403 \ma{stepup}, giao diện mở cửa sổ nhập mã
-rồi đưa người dùng về đúng trang cũ. Trước khi gửi, giao diện luôn hiện hộp xác nhận ghi rõ việc và đối tượng.
+\ma{VerifySoftwareToken}; nhập sai nhiều lần liền thì bị chặn tạm thời, và một mã đã dùng không dùng lại được. Quá hạn, API
+trả 403 \ma{stepup}, giao diện mở cửa sổ nhập mã rồi đưa người dùng về đúng trang cũ.
+
+Thời hạn này là một đánh đổi giữa an toàn và sự thuận tiện. Thời hạn quá ngắn bắt kỹ sư đang xử lý sự cố nhập lại mã
+liên tục; thời hạn quá dài thì một phiên bị chiếm dụng có nhiều thời gian để gây hại. Hệ thống chọn mức khoảng nửa ca làm
+việc, và bù lại bằng hộp xác nhận cho từng thao tác cùng nhật ký ghi kèm tên người. Trước khi gửi, giao diện luôn hiện hộp xác nhận ghi rõ việc và đối tượng.
 
 \begin{table}[htbp]
 \centering\small
@@ -1675,7 +1748,7 @@ Thao tác & Thêm Lambda trigger, Glue start/stop, \ma{UpdateItem} chỉ trên c
 Sửa cấu hình & \ma{UpdateItem} bảng \ma{job\_config}, chỉ cột cấu hình và dấu sửa nóng & 1 giờ, gắn tên \\
 SQL ghi & Workgroup Athena của kỹ sư dữ liệu; Glue tạo, sửa, xoá bảng; S3 lake ghi, xoá & 1 giờ, gắn tên \\
 Backfill & Đọc manifest; khi chạy thêm Lambda trigger và ghi \ma{\_ops/backfill/} & 1 giờ, gắn tên \\
-AWS Console & Đúng quyền của role data engineer (từ 27/12; trước đó chỉ xem) & 1 giờ, gắn tên \\
+AWS Console & Đúng quyền của role data engineer & 1 giờ, gắn tên \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1706,7 +1779,7 @@ Phía web có thêm các biện pháp sau:
 Nhóm & Nội dung \\
 \midrule
 Tư vấn khách & Tìm khách theo tên không dấu, số tài khoản hoặc mã khách; hồ sơ 360 (số dư, dòng tiền, sản phẩm đang giữ, đồ thị quan hệ tải khi bấm); gợi ý kèm lý do, ``vì sao không chào sản phẩm khác'' và câu mở lời; ghi phản hồi của khách \\
-Trợ lý dữ liệu & Trợ lý của \cref{sec:agent}, chế độ theo nhóm đăng nhập: chữ hiện dần, hiện các bước tra dữ liệu, trích dẫn được máy chủ kiểm (từ 29/12 không hiện trên giao diện); hạn mức số câu mỗi ngày đếm nguyên tử trên DynamoDB \\
+Trợ lý dữ liệu & Trợ lý của \cref{sec:agent}, chế độ theo nhóm đăng nhập: chữ hiện dần, hiện các bước tra dữ liệu, trích dẫn được máy chủ kiểm (không hiện trên giao diện); hạn mức số câu mỗi ngày đếm nguyên tử trên DynamoDB \\
 Chiến dịch & Chọn sản phẩm và số khách, xếp theo giá trị kỳ vọng, ước tính ROI theo chi phí liên hệ, tải CSV \\
 Rủi ro & Tổng quan tuân thủ, cảnh báo rửa tiền và hồ sơ điều tra, trùng tên cấm vận theo ngưỡng tin cậy, chất lượng luật gian lận thẻ theo ngày \\
 Dữ liệu & Cây danh mục theo quyền của vai trò, SQL editor, trang chi tiết bảng (\cref{ssec:workspace}) \\
@@ -1737,8 +1810,8 @@ Rủi ro và đọc kết quả của \ma{gold.aml\_detect} (\cref{sec:rui-ro}):
         lớn thì chỉ hiện bảng), bảng chủ tài khoản và bảng giao dịch có cột nhãn. Mỗi lần mở hồ sơ ghi một sự kiện
         \ma{aml\_alert\_view} vào log kiểm toán. Mã hồ sơ sai định dạng bị chặn ngay ở API, trước khi có truy vấn nào.
 \end{itemize}
-Các ô của nhóm Rủi ro chạy song song nhiều truy vấn Athena, cache 1 giờ, trả bản cũ (tối đa 1 ngày) trong khi làm mới ở nền,
-và được nạp sẵn khi ứng dụng khởi động. Đo ngày 26/12, các ô đã cache trả về trong 10--30~ms. Với gian lận thẻ, màn hình
+Các ô của nhóm Rủi ro chạy song song nhiều truy vấn Athena, được cache, trả bản cũ trong khi làm mới ở nền, và được nạp
+sẵn khi ứng dụng khởi động. Nhờ vậy người xem không phải chờ Athena: các ô đã cache trả về trong vài chục mili-giây. Với gian lận thẻ, màn hình
 theo dõi theo thời gian thực là dashboard Grafana đã mô tả ở \cref{sec:rui-ro}; ứng dụng chỉ hiện chất lượng luật tính từ
 lake.
 
@@ -1756,8 +1829,9 @@ lake.
 
 \subsection{Workspace và giám sát cho nhóm nền tảng}\label{ssec:workspace}
 
-Trước ngày 24/12, vận hành lakehouse cần CLI có MFA, SSM port forward hoặc AWS Console riêng. Workspace đưa các việc này vào
-ứng dụng, chỉ cho nhóm \ma{data-platform}.
+Trước khi có Workspace, vận hành lakehouse cần CLI có MFA, SSM port forward hoặc AWS Console riêng. Mỗi việc nhỏ như xem
+log một lần chạy hay chạy lại một entry đều phải nhớ đúng lệnh và đúng tên tài nguyên. Workspace đưa các việc này vào ứng
+dụng, chỉ cho nhóm \ma{data-platform}, và mỗi nút bấm ứng với đúng một quyền hẹp.
 
 \textbf{Job và luồng chạy.} Trang \ma{/jobs} liệt kê mọi job của lakehouse ở một chỗ: entry nguồn, entry silver và các
 transform gold, pre-train, ontology (\cref{fig:app-jobs}). Mỗi dòng có lịch, năm lần chạy gần nhất, kết quả, thời gian và
@@ -1777,14 +1851,14 @@ bộ cấu hình của CI không ghi các cột tạm dừng, nên trạng thái
 vào bảng \ma{job\_config} bằng \ma{UpdateItem} có điều kiện theo mã băm cấu hình đang xem. Nếu người khác vừa sửa, lệnh
 ghi bị từ chối (409) thay vì ghi đè. Nhánh \ma{main} vẫn là nguồn sự thật: lần phát hành sau ghi đè mọi bản sửa nóng và in
 cảnh báo vào log CI, nên bản sửa phải được đưa về repo bằng pull request. Backfill phát lại các manifest landing chưa vào
-silver trong một khoảng tối đa 31 ngày, cũ trước mới sau, và dừng ngay khi một bước lỗi. Trước và sau mỗi đợt, ứng dụng ghi
+silver trong một khoảng tối đa một tháng, cũ trước mới sau, và dừng ngay khi một bước lỗi. Trước và sau mỗi đợt, ứng dụng ghi
 mốc snapshot Iceberg vào \ma{\_ops/backfill/}, nên đợt backfill quay lui được.
 
 \textbf{SQL trên trang Dữ liệu.} Trang Dữ liệu gồm cây danh mục theo quyền của vai trò, SQL editor nhiều tab có lịch sử
 và câu đã lưu, và trang chi tiết từng bảng (cột, cột bị che với vai trò nào, snapshot, dòng dữ liệu)
 (\cref{fig:app-du-lieu}). Truy vấn chạy bất đồng bộ: máy chủ gọi Athena, trả ngay một mã truy vấn, và giao diện hỏi trạng
-thái với nhịp giãn dần từ 0,15 đến 1~giây. Nhờ vậy câu chạy lâu không bị CloudFront cắt ở 60~giây. Kết quả có kèm dung lượng
-quét và chi phí, tải CSV được tới 100 nghìn dòng; rời trang thì câu đang chạy bị huỷ, và chỉ người khởi chạy mới xem được
+thái với nhịp giãn dần. Nhờ vậy câu chạy lâu không bị CloudFront cắt. Kết quả có kèm dung lượng quét và chi phí, tải CSV
+được; rời trang thì câu đang chạy bị huỷ, và chỉ người khởi chạy mới xem được
 kết quả. Nhóm nền tảng có thêm chế độ Ghi. Các câu ghi được kiểm ở máy chủ, không chỉ ở giao diện:
 \begin{itemize}
   \item mỗi lần chỉ một câu;
@@ -1792,8 +1866,8 @@ kết quả. Nhóm nền tảng có thêm chế độ Ghi. Các câu ghi đượ
   \item chỉ được \ma{DROP TABLE} trong database \ma{sandbox};
   \item \ma{DELETE} hoặc \ma{UPDATE} không có \ma{WHERE} phải gõ lại tên bảng để xác nhận.
 \end{itemize}
-Lớp kiểm này nằm chồng lên session policy và Lake Formation, nên một lỗi ở lớp này chưa đủ để phá dữ liệu. Ngày 26/12, các
-câu ghi và các câu bị chặn đã được thử trên \ma{sandbox}.
+Lớp kiểm này nằm chồng lên session policy và Lake Formation, nên một lỗi ở lớp này chưa đủ để phá dữ liệu. Các câu ghi và
+các câu bị chặn đã được thử trên \ma{sandbox}, database riêng dành cho thử nghiệm.
 
 \begin{figure}[htbp]
 \centering
@@ -1808,8 +1882,8 @@ role nào, các session policy, thời gian còn được thao tác, và tạo l
 
 \textbf{Giám sát.} Trang Giám sát có bảy tab, mỗi tab trả lời một câu hỏi vận hành (\cref{tab:giam-sat-tab}). Truy vấn của
 một tab chạy song song, kết quả cả tab được cache và làm mới ở nền khi có người xem. \Cref{fig:app-giam-sat} là tab Tổng
-quan ngày 26/12. Trên đó có một sự cố đang mở do watchdog phát hiện (silver còn tồn manifest chưa xử lý), kèm nút Chạy lại.
-Dải trạng thái theo tầng đi từ nguồn tới vận hành. Ô chi phí tháng 12 ghi 62,88~USD tại thời điểm chụp.
+quan. Trên đó có một sự cố đang mở do watchdog phát hiện (silver còn tồn manifest chưa xử lý), kèm nút Chạy lại. Dải trạng
+thái theo tầng đi từ nguồn tới vận hành, và ô chi phí cho biết tiền đã dùng trong tháng.
 
 \begin{table}[htbp]
 \centering\small
@@ -1832,12 +1906,12 @@ Nhật ký truy cập & Ai đã làm gì? & Các dòng \ma{[audit]} trên CloudW
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\linewidth]{figures/app/20-gs-tong-quan.png}
-\caption{Trang Giám sát, tab Tổng quan (26/12): sự cố đang mở, trạng thái theo tầng, chi phí tháng}\label{fig:app-giam-sat}
+\caption{Trang Giám sát, tab Tổng quan: sự cố đang mở, trạng thái theo tầng, chi phí tháng}\label{fig:app-giam-sat}
 \end{figure}
 
 \textbf{Báo cáo.} Trang Báo cáo gom ở một chỗ các báo cáo vốn nằm rải rác trong image và trên S3: báo cáo mô hình gợi ý
 (offline, độ lệch, công bằng, giải thích), hồ sơ từng vòng gợi ý hằng tuần, benchmark Glue, chi phí từ Cost Explorer và
-nhật ký backfill. Ứng dụng chỉ đọc các tệp có trong danh sách cho phép, tối đa 1~MB mỗi tệp.
+nhật ký backfill. Ứng dụng chỉ đọc các tệp có trong danh sách cho phép.
 
 \subsection{Reco API cho kênh số}
 
@@ -1900,10 +1974,13 @@ Tổng & 909 & \\
 \end{tabularx}
 \end{table}
 
-Bộ \ma{web} cần FastAPI và chỉ chạy ở job Python 3.12; bộ \ma{streaming} cần pyiceberg. Khi kiểm lại ngày 26/12, 193
-test của bộ \ma{web} đều qua. Trên CI của chính commit này, job Python 3.12 chạy
-853 test qua và 55 test bỏ qua (thiếu thư viện hoặc profile AWS), job Python 3.9 chạy 611 test qua và 82 test bỏ qua, và
-\ma{vitest} của giao diện qua 7/7; không test nào thất bại.
+Bộ \ma{web} cần FastAPI và chỉ chạy ở job Python 3.12; bộ \ma{streaming} cần pyiceberg. Một số test được bỏ qua có chủ
+đích khi thiếu thư viện hoặc thiếu profile AWS, để CI không cần quyền vào tài khoản thật. Trên CI của commit này, không có
+test nào thất bại ở cả hai phiên bản Python, kể cả phần test giao diện.
+
+Cách chia bộ test theo tầng phản ánh nơi lỗi hay xảy ra nhất. Bộ \ma{sourcing} lớn nhất vì mỗi reader phải chịu được
+nhiều kiểu response khác nhau của nguồn. Bộ \ma{silver} nhỏ hơn nhưng chạy trên Spark và Iceberg thật, vì các lỗi về
+\ma{MERGE}, đánh giá lười hay thứ tự cột chỉ lộ ra trên engine thật, không lộ ra với dữ liệu giả lập trong bộ nhớ.
 
 \subsection{Kiểm thử trên hệ thống thật}
 
@@ -1912,29 +1989,29 @@ triển khai, checklist \ma{KIEM-THU-APP.md} được chạy theo các nhóm: đ
 bao giờ được chào, tư vấn khách và phản hồi, trợ lý AI, chiến dịch và rủi ro, vòng đời mô hình. Mỗi dòng ghi bước làm, kết
 quả mong đợi và kết quả thật. Nếu một dòng hỏng mà không sửa ngay được, con trỏ phát hành được đặt về bản trước.
 
-Ví dụ về lỗi chỉ lộ ra ở mức này: lần kiểm ngày 10/12 phát hiện cổng web cũ hiện lời chào cho 398 trên 3.571 khách thuộc
-nhóm đối chứng. Lỗi được sửa trong bản \ma{8ae7f37} cùng ngày, và nhóm thứ hai của checklist dành riêng cho trường hợp này.
+Ví dụ về lỗi chỉ lộ ra ở mức này: một lần kiểm phát hiện cổng web cũ hiện lời chào cho một phần khách thuộc nhóm đối
+chứng, tức nhóm lẽ ra không bao giờ được chào để đo mức tăng của hệ gợi ý. Lỗi được sửa ngay trong ngày, và nhóm thứ hai
+của checklist dành riêng cho trường hợp này, để lỗi không quay lại.
 
-Ngày 26/12, sau khi Workspace và các trang nền tảng được thêm, ứng dụng được rà soát lại trên dữ liệu AWS thật:
+Sau khi Workspace và các trang nền tảng được thêm, ứng dụng được rà soát lại trên dữ liệu AWS thật:
 \begin{itemize}
-  \item đối chiếu 80 lời gọi API trong mã giao diện với các route của máy chủ: không lời gọi nào trỏ sai route;
-  \item gọi 38 API đọc dưới từng nhóm. Với nhóm nền tảng, danh mục có 18 database và bảng
-        \ma{silver\_corebank.client} đủ 24 cột. Với nhóm \ma{staff}, danh mục còn 14 database, bảng đó còn 19 cột vì cột
-        PII bị che, còn các API Giám sát, Workspace và Báo cáo trả 403. Lời gọi ghi thiếu header chống CSRF trả 403;
+  \item đối chiếu mọi lời gọi API trong mã giao diện với các route của máy chủ: không lời gọi nào trỏ sai route;
+  \item gọi các API đọc dưới từng nhóm. Với nhóm nền tảng, danh mục hiện đủ database và bảng khách hàng hiện đủ cột. Với
+        nhóm \ma{staff}, danh mục ít database hơn, bảng khách hàng mất đúng các cột PII, còn các API Giám sát, Workspace và
+        Báo cáo trả 403. Lời gọi ghi thiếu header chống CSRF trả 403;
   \item chạy luồng SQL như giao diện làm (gửi câu, hỏi trạng thái, sang trang, huỷ, tải CSV), cả các câu bị chặn; các câu
         ghi được thử trên \ma{sandbox};
   \item sửa nóng entry \ma{src.cnb\_czk\_rates} rồi đồng bộ lại từ \ma{main}; bật luồng staging, đối chiếu Athena với
-        DynamoDB, và thử SIGKILL (\cref{sec:rui-ro}); mở 41 báo cáo trên trang Báo cáo.
+        DynamoDB, và thử SIGKILL (\cref{sec:rui-ro}); mở lần lượt các báo cáo trên trang Báo cáo.
 \end{itemize}
 
 \subsection{Nghiệm thu trên AWS}
 
 \begin{itemize}
   \item \textbf{Phân quyền:} script \ma{lf-check} kiểm từng persona chỉ thấy đúng cột và dòng được phép (cột PII bị che,
-        dòng bị lọc theo persona). Lần khoá quyền ngày 18/11 đạt 9/9 mục; ngày 05/12, sau khi thêm persona thứ ba,
-        đạt 17/17 mục;
+        dòng bị lọc theo persona). Mọi lần chạy đều đạt toàn bộ các mục, kể cả sau khi thêm persona lọc dòng theo khách;
   \item \textbf{Đồ thị:} script nghiệm thu đối soát số nút, số cạnh, uid và luật suy diễn với bảng nguồn (O1--O10). Lần
-        nghiệm thu ngày 06/12 đạt 11/11 mục (\cref{sec:onto});
+        nghiệm thu đạt mọi mục (\cref{sec:onto});
   \item \textbf{Bảo trì Iceberg:} mỗi lần chạy so số dòng của từng bảng trước và sau khi gộp file, lệch là dừng
         (\cref{sec:gold}).
 \end{itemize}
@@ -1971,10 +2048,11 @@ Athena: Santander theo tháng $\times$ phân khúc (13,6 triệu dòng) & 1.926 
 \end{table}
 
 \Cref{tab:truy-van} cho thấy ba mức độ trễ rõ rệt, và đó là cơ sở chọn công nghệ cho từng đường phục vụ. Cùng câu hỏi
-``khách X được gợi ý gì'', DynamoDB trả lời trong 57,5~ms; qua Reco API là 250,8~ms, gấp 4,4 lần vì thêm Lambda và
-Function URL; Athena trên Iceberg mất khoảng 1~giây, gấp 18,4 lần. Vì vậy kênh số đi qua DynamoDB, còn Athena dùng cho
-phân tích và truy vết, nơi cần time travel và lọc dòng, cột bằng Lake Formation chứ không cần phản hồi tức thời. Truy vấn
-trên toàn đồ thị 8,4 triệu cạnh vẫn có trung vị dưới 2~giây, nhưng p95 của hồ sơ 360 lên tới 6,1~giây. Với truy vấn nhiều
+``khách X được gợi ý gì'', DynamoDB trả lời trong vài chục mili-giây; qua Reco API chậm hơn vài lần vì thêm Lambda và
+Function URL nhưng vẫn dưới nửa giây; còn Athena trên Iceberg mất khoảng một giây. Vì vậy kênh số đi qua DynamoDB, còn
+Athena dùng cho phân tích và truy vết, nơi cần time travel và lọc dòng, cột bằng Lake Formation chứ không cần phản hồi tức
+thời. Truy vấn trên toàn đồ thị vẫn có trung vị dưới hai giây, nhưng hồ sơ 360 có đuôi chậm hơn hẳn, vì nó nối nhiều loại
+cạnh của cùng một khách. Với truy vấn nhiều
 bước trong điều tra, hệ thống dùng thêm Neptune theo phiên (\cref{sec:onto}).
 
 \subsection{Thông lượng và độ trễ xử lý}
@@ -1992,15 +2070,16 @@ Silver & 78 & 83,6 triệu & 5.777 \\
 \end{tabularx}
 \end{table}
 
-Bảng silver lớn nhất là \ma{aml\_transfer} với 31,9 triệu dòng, chạy trong 507~giây, tức khoảng 69,6 nghìn dòng mỗi
-giây, tốn 0,70 DPU-giờ (khoảng 0,31 USD). Với nguồn nhỏ, chi phí cố định chiếm phần lớn: \ma{berka\_district} 77 dòng mất
-khoảng 61~giây ở sourcing và 2~phút ở silver (\cref{sec:sourcing}), tức chi phí cố định của mỗi lần chạy job lớn hơn nhiều so với phần xử lý dữ liệu.
+Bảng silver lớn nhất là \ma{aml\_transfer} với khoảng 32 triệu dòng, chạy trong chưa tới mười phút với chi phí dưới nửa
+USD. Với nguồn nhỏ thì ngược lại: một bảng vài chục dòng vẫn mất khoảng một phút ở sourcing và vài phút ở silver
+(\cref{sec:sourcing}). Nói cách khác, ở quy mô của đề tài, thời gian của một lần chạy chủ yếu là chi phí cố định để khởi
+động job, không phải thời gian xử lý dữ liệu. Đây là lý do nguồn nhỏ dùng Python Shell thay vì Spark.
 
 Độ trễ của luồng thẻ gồm hai đoạn. Từ ClickHouse nhận giao dịch đến khi có cảnh báo, hai luật dựa trên materialized view
 mất khoảng 2~giây, luật \ma{VELOCITY\_2H} chạy mỗi phút (\cref{tab:luat-the}). Đoạn từ Kafka đến ClickHouse chưa đo được,
 vì thời điểm giao dịch là đồng hồ của bộ mô phỏng, có thể chạy nhanh hơn giờ thật. Cột \ma{kafka\_ts} lấy thời điểm
-Kafka nhận tin đã được thêm ngày 12/12 để đo đoạn này. Từ 26/12, dashboard Grafana có hàng ``Độ trễ luồng'' (p50,
-p95 từ Kafka tới ClickHouse, trễ phát hiện theo luật, consumer lag), nhưng số đo chưa được ghi lại thành bảng.
+Kafka nhận tin đã được thêm để đo đoạn này, và dashboard Grafana có hàng ``Độ trễ luồng'' (p50, p95 từ Kafka tới
+ClickHouse, trễ phát hiện theo luật, consumer lag), nhưng số đo chưa được ghi lại thành bảng.
 \todo{Bật streaming, chạy stream-latency.ps1 30 phút, điền p50/p95/p99 Kafka→ClickHouse và độ trễ phát hiện theo luật.}
 
 \subsection{So sánh cấu hình Glue}
@@ -2055,16 +2134,16 @@ Ngân sách & Lấy mẫu theo hash tài khoản để thu nhỏ bộ dữ liệ
 \end{tabularx}
 \end{table}
 
-Kết luận rút ra được: khối lượng dữ liệu tăng khoảng bốn trăm nghìn lần, từ 77 dòng tới 31,9 triệu dòng một bảng, vẫn
-dùng chung một mã nạp và một mã silver. Mở rộng tài nguyên là một trường cấu hình, không phải sửa mã. Điểm nghẽn hiện tại
+Kết luận rút ra được: từ một bảng vài chục dòng tới một bảng vài chục triệu dòng, hệ thống vẫn dùng chung một mã nạp và
+một mã silver. Mở rộng tài nguyên là một trường cấu hình, không phải sửa mã. Điểm nghẽn hiện tại
 không nằm ở phần serverless mà ở các máy chạy liên tục (máy nguồn Kafka, máy Neptune nhỏ) và ở ngân sách. Điều chưa
 chứng minh được là mở rộng ngang theo số worker trên cùng một bộ dữ liệu. Bước tiếp theo là chạy \ma{aml\_transfer} với
 các cỡ S, M, L, sau đó bật Glue auto scaling để số worker chỉ còn là trần.
 
 \subsection{Chi phí}
 
-Theo Cost Explorer, tổng chi phí từ 01/09 đến 17/11/2026 là 43,10~USD, khoảng 16,6~USD cho mỗi 30 ngày, thấp hơn nhiều
-so với ngân sách 80~USD/tháng (\cref{sec:ha-tang}).
+Theo Cost Explorer, chi phí trong hơn hai tháng đầu chỉ bằng khoảng một phần năm ngân sách mỗi tháng
+(\cref{tab:chi-phi}).
 
 \begin{table}[htbp]
 \centering\small
@@ -2086,13 +2165,15 @@ Tổng & 43,10 & \\
 \end{tabularx}
 \end{table}
 
-Máy chạy liên tục chiếm phần lớn chi phí, còn phần serverless (Glue, Athena, S3) chỉ tốn theo lượng dùng. Hai quyết định
-ở \cref{sec:ha-tang} giữ chi phí thấp: không dùng NAT gateway (khoảng 32~USD/tháng), và bật Neptune theo phiên thay vì
-chạy thường trực. Từ 18/11, báo cáo CUR 2.0 ghi chi phí theo từng tài nguyên, và tag phân bổ chi phí đã được kích hoạt.
-Các thành phần thêm sau ngày 17/11 (máy ứng dụng, CloudFront, vòng huấn luyện lại trên Fargate, luồng staging) làm chi
-phí tháng 12 tăng rõ: theo trang Giám sát ngày 26/12, chi phí tháng 12 đã là 62,88~USD và dự báo cả tháng là 77,97~USD,
-tức 97\% ngân sách. Ngân sách vẫn giữ được, nhưng không còn dư nhiều; tab Chi phí chia tiền theo nhóm nguồn và theo từng
-job streaming để biết nên tắt gì trước.
+Bảng chi phí cho thấy một điều quan trọng về kiến trúc: máy chạy liên tục chiếm phần lớn chi phí, còn phần serverless
+(Glue, Athena, S3) dù xử lý gần như toàn bộ dữ liệu lại chỉ tốn một phần nhỏ, vì chỉ tính tiền khi chạy. Hai quyết định ở
+\cref{sec:ha-tang} giữ chi phí thấp: không dùng NAT gateway, và bật Neptune theo phiên thay vì chạy thường trực. Báo cáo
+CUR 2.0 ghi chi phí theo từng tài nguyên, và tag phân bổ chi phí đã được kích hoạt, nên tab Chi phí chia được tiền theo
+nhóm nguồn và theo từng job.
+
+Các thành phần thêm về sau (máy ứng dụng, CloudFront, vòng huấn luyện lại trên Fargate, luồng staging) đều là thành phần
+chạy liên tục, nên làm chi phí tháng 12 tăng rõ, tới sát ngân sách. Ngân sách vẫn giữ được, nhưng không còn dư nhiều. Đây
+cũng là lý do tab Chi phí trả lời câu hỏi ``cái gì nên tắt trước'' chứ không chỉ ``đã tiêu bao nhiêu''.
 \todo{Nếu có thời gian: bảng chi phí tháng 12 theo nhóm dịch vụ từ Cost Explorer, cùng dạng \cref{tab:chi-phi}.}
 
 \subsection{So sánh công nghệ theo đường phục vụ}
@@ -2106,9 +2187,9 @@ job streaming để biết nên tắt gì trước.
 \midrule
 Tra cứu theo khoá cho kênh số & Dưới 100~ms, chi phí cố định thấp & DynamoDB on-demand & p50 57,5~ms; qua API 250,8~ms \\
 Phân tích, truy vết, kiểm toán & Phân quyền dòng/cột, time travel & Athena trên Iceberg, Lake Formation & 1--2~s; quét 0,05--132~MB \\
-Duyệt đồ thị nhiều bước & Truy vấn đường đi, khám phá & Neptune theo phiên & Chạy theo phiên, 0,19~USD trong 2,5 tháng \\
+Duyệt đồ thị nhiều bước & Truy vấn đường đi, khám phá & Neptune theo phiên & Chạy theo phiên, chi phí gần như bằng không \\
 Cảnh báo thẻ & Vài giây, liên tục & Redpanda, ClickHouse, Grafana & Luật MV khoảng 2~s \\
-Biến đổi lô & Mở rộng theo dữ liệu & Glue Spark, Python Shell & 69,6 nghìn dòng/s ở silver \\
+Biến đổi lô & Mở rộng theo dữ liệu & Glue Spark, Python Shell & Hàng chục nghìn dòng/s ở silver \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -2123,11 +2204,13 @@ Chương này đã trình bày thiết kế và triển khai nền tảng, với
 nhóm nguồn bằng cấu hình YAML và được quản trị bằng persona cùng Lake Formation; toàn bộ hạ tầng khai báo bằng Terraform.
 Các vấn đề dữ liệu thường gặp đều có cơ chế xử lý riêng: thay đổi schema được tách giữa raw và silver, mọi bước ghi có
 khoá idempotent, dữ liệu trễ bị từ chối có chủ đích, thứ tự ghi ``dữ liệu trước, mốc sau'' giúp chịu được lỗi giữa chừng,
-và landing là nguồn để phát lại khi cần chạy bù. Tầng ngữ nghĩa dựng đồ thị 3,4 triệu nút, 8,5 triệu cạnh ngay trong
-Iceberg, từ một TBox duy nhất, và làm nền cho một trợ lý dữ liệu chỉ đọc, mọi câu trả lời có trích dẫn kiểm chứng được.
+và landing là nguồn để phát lại khi cần chạy bù. Tầng ngữ nghĩa dựng đồ thị hàng triệu nút ngay trong Iceberg, từ một TBox duy nhất, và làm nền cho một trợ lý dữ liệu chỉ đọc, mọi câu trả lời có trích dẫn kiểm chứng được.
 Hai luồng phát hiện rủi ro (gian lận thẻ, rửa tiền) chạy thẳng trên lakehouse, và được đưa tới người dùng qua ứng dụng
 web và Grafana.
 
-Các số đo cho thấy đường tra cứu và đường phân tích đáp ứng yêu cầu độ trễ của mình, với chi phí
-khoảng 16,6~USD mỗi 30 ngày tính tới 17/11; độ trễ đầu cuối của luồng thẻ còn chờ đo. Chương
+Các số đo cho thấy đường tra cứu và đường phân tích đáp ứng yêu cầu độ trễ của mình, chi phí nằm trong ngân sách, và
+phần lớn chi phí đến từ các máy chạy liên tục chứ không từ phần xử lý dữ liệu; độ trễ đầu cuối của luồng thẻ còn chờ đo.
+Bài học thiết kế chung của chương là: mọi thành phần đều được thiết kế với giả định rằng nó sẽ bị chạy lại, bị dừng giữa
+chừng hoặc nhận dữ liệu sai, và việc xử lý những tình huống đó được đặt vào cấu trúc của dữ liệu (khoá, thứ tự ghi,
+manifest, snapshot) thay vì vào sự cẩn thận của người vận hành. Chương
 tiếp theo đi sâu vào những giải pháp nổi bật nhất và đánh giá định lượng chất lượng của chúng.

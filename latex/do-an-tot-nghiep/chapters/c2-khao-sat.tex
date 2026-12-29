@@ -22,10 +22,17 @@ riêng:
         thường đến trễ nhiều ngày.
 \end{itemize}
 
-Các nguồn đó lại thay đổi liên tục: lược đồ đổi không báo trước, dữ liệu đến trễ, có lúc trả thiếu, có lúc bị sửa hồi tố.
-Một nền tảng gom chúng về phải giữ được dữ liệu đúng qua mọi sự cố đó, và chạy lại được bất cứ lúc nào mà không làm trùng.
-Các bài toán rủi ro phụ thuộc trực tiếp vào điều này. Phát hiện rửa tiền cần đi theo dòng tiền qua hàng chục triệu giao
-dịch; phát hiện gian lận thẻ cần so một giao dịch mới với hành vi lịch sử của chính thẻ đó. Ngoài ra, khi nhân viên muốn hỏi dữ liệu bằng ngôn ngữ tự nhiên, câu
+Các nguồn này khác nhau ở ba điểm mà một nền tảng gom dữ liệu phải xử lý được. Thứ nhất là \emph{giao thức}: có nguồn là
+cơ sở dữ liệu quan hệ phải đọc qua JDBC, có nguồn là luồng sự kiện, có nguồn là tệp thả vào một thư mục, có nguồn là API
+trả JSON. Thứ hai là \emph{cách thay đổi}: bảng khách hàng bị sửa tại chỗ, sổ giao dịch chỉ thêm dòng mới, còn danh sách
+cấm vận được công bố lại toàn bộ mỗi ngày. Thứ ba là \emph{quy mô và nhịp}: từ vài chục dòng tỉ giá mỗi ngày tới hàng chục
+triệu giao dịch, từ một lần mỗi tháng tới liên tục từng giây.
+
+Các nguồn đó cũng thay đổi theo thời gian: lược đồ đổi không báo trước, dữ liệu đến trễ, có lúc trả thiếu, có lúc bị sửa
+hồi tố. Một nền tảng gom chúng về phải giữ được dữ liệu đúng qua mọi sự cố đó, và chạy lại được bất cứ lúc nào mà không làm
+trùng. Các bài toán rủi ro phụ thuộc trực tiếp vào điều này. Phát hiện rửa tiền cần đi theo dòng tiền qua một khối lượng
+giao dịch rất lớn; phát hiện gian lận thẻ cần so một giao dịch mới với hành vi lịch sử của chính thẻ đó. Nếu lịch sử bị
+trùng hoặc thiếu, mô hình sẽ học sai và cảnh báo sai. Ngoài ra, khi nhân viên muốn hỏi dữ liệu bằng ngôn ngữ tự nhiên, câu
 trả lời phải chỉ ra được nó dựa trên bản ghi nào, vì ngân hàng là ngành bị kiểm toán.
 
 Ba yêu cầu đó (tích hợp nhiều nguồn với chi phí hợp lý và chịu được sự cố dữ liệu, có mô hình nghiệp vụ dùng chung để
@@ -74,12 +81,30 @@ chuyển tiền liên ngân hàng là cùng một khái niệm, hay ``thẻ tín
 dữ liệu giải quyết một phần cho từng mảng báo cáo, nhưng không biểu diễn được quan hệ nhiều bước như chuỗi chuyển tiền
 hay quan hệ sở hữu.
 
+\textbf{Vì sao lakehouse phù hợp với ngân hàng.} Ngoài chi phí, lakehouse có ba đặc điểm hợp với yêu cầu của ngành ngân
+hàng. Một là lịch sử phiên bản: mỗi lần ghi tạo một snapshot, nên kiểm toán viên có thể hỏi ``bảng này trông thế nào vào
+ngày báo cáo'' và nhận đúng câu trả lời, kể cả khi dữ liệu đã bị sửa sau đó. Hai là dữ liệu cho học máy được đọc trực tiếp
+từ cùng một bảng mà báo cáo dùng, nên mô hình và báo cáo không lệch nhau vì mỗi bên giữ một bản sao. Ba là phân quyền cột
+và dòng được đặt ở catalog, một chỗ cho mọi engine, thay vì mỗi công cụ tự đặt quyền riêng.
+
 \subsection{Các hướng tiếp cận liên quan}
+
+\textbf{Kiến trúc lambda và kappa.} Khi một hệ thống cần cả kết quả tổng hợp trên toàn bộ lịch sử lẫn phản ứng trong vài
+giây, có hai cách tổ chức phổ biến. Kiến trúc lambda~\cite{marz2015bigdata} chạy song song hai lớp: lớp lô xử lý lại toàn
+bộ dữ liệu theo định kỳ để cho kết quả chính xác, và lớp tốc độ xử lý luồng để cho kết quả nhanh nhưng tạm thời. Kiến trúc
+kappa bỏ lớp lô, coi mọi thứ là luồng và phát lại luồng khi cần tính lại. Lambda tốn công giữ hai đường xử lý, nhưng hợp
+khi phần lớn nguồn vốn là lô (CSDL, tệp đối soát) và chỉ một phần cần realtime. Đề tài theo kiến trúc lambda: lớp lô là
+Glue và Iceberg, lớp tốc độ là Redpanda và ClickHouse cho luồng giao dịch thẻ. Hai lớp gặp nhau ở chỗ luồng cũng được ghi
+xuống lakehouse, và baseline hành vi của từng thẻ do lớp lô tính rồi đẩy sang lớp tốc độ.
 
 \textbf{Tầng ngữ nghĩa bằng ontology và đồ thị tri thức.} Ontology mô tả các khái niệm và quan hệ của miền nghiệp vụ bằng
 một ngôn ngữ hình thức (RDF, OWL), và đồ thị tri thức là tập dữ kiện tuân theo ontology đó~\cite{hogan2021knowledge}.
 Hướng này cho một mô hình dùng chung xuyên nguồn và cho phép suy diễn, nhưng thường đòi một cơ sở dữ liệu đồ thị chạy
 thường trực, tách khỏi kho phân tích. Dữ liệu vì vậy bị sao chép hai nơi và phân quyền phải làm hai lần.
+
+Một hướng trung gian là \emph{tầng ngữ nghĩa} của các công cụ BI (semantic layer): định nghĩa tập trung các chỉ số và
+quan hệ giữa bảng để mọi báo cáo tính giống nhau. Tầng này giải quyết tốt chuyện ``doanh thu tính thế nào'', nhưng chỉ mô
+tả quan hệ một bước giữa bảng và không có suy diễn, nên không thay được đồ thị khi cần đi theo chuỗi quan hệ.
 
 \textbf{Hỏi đáp dữ liệu bằng mô hình ngôn ngữ lớn.} Cách phổ biến là cho mô hình sinh câu SQL từ câu hỏi (text-to-SQL) rồi
 chạy trên kho dữ liệu. Cách này linh hoạt nhưng mô hình phải tự đoán nghĩa của bảng và cột, và câu trả lời không tự chứng
@@ -146,6 +171,30 @@ Cột ``Entry'' của nhóm core banking gồm cả \ma{reco\_events}, là sự 
 Berka có thêm một entry chỉ dùng để đo Spark JDBC song song. Nhóm cho vay đã có cấu hình nhưng các entry JDBC còn tắt, vì
 bộ dữ liệu gốc yêu cầu chấp nhận luật cuộc thi Kaggle trước khi tải; chỉ entry nhãn đang bật.
 
+\textbf{Mỗi nguồn được chọn để thể hiện một tình huống.} Các nguồn không được chọn ngẫu nhiên. Mỗi nhóm đại diện cho
+một kiểu hệ thống nguồn và một kiểu sự cố mà nền tảng phải xử lý:
+\begin{itemize}
+  \item \textbf{Berka} là dữ liệu ngân hàng thật đã ẩn danh, có khách, tài khoản, khoản vay và lịch sử giao dịch nhiều
+        năm. Nó vừa là nguồn đọc qua JDBC, vừa là dữ liệu cho bài toán rủi ro tín dụng.
+  \item \textbf{Core banking} do simulator sinh nghiệp vụ mỗi ngày trên Postgres: mở tài khoản, sửa thông tin khách, giao
+        dịch mới. Đây là nguồn để thể hiện việc đọc thay đổi tăng dần (CDC) và giữ lịch sử khi bản ghi bị sửa tại chỗ.
+  \item \textbf{IBM AML} là dữ liệu chuyển tiền tổng hợp có gắn nhãn rửa tiền theo từng kiểu hình. Nó là nguồn lớn nhất và
+        là nơi thử các luật phát hiện rửa tiền trên đồ thị giao dịch.
+  \item \textbf{Thẻ} là luồng giao dịch liên tục qua Kafka, với nhãn chargeback đến trễ nhiều ngày. Nó thể hiện lớp tốc
+        độ và bài toán đánh giá đúng thời điểm khi nhãn đến muộn.
+  \item \textbf{PaySim} đóng vai đối tác ví điện tử gửi tệp đối soát cuối ngày, để thể hiện nguồn dạng tệp có thể đến
+        trễ, đến trùng hoặc thiếu.
+  \item \textbf{Cho vay} đóng vai hệ thống tín dụng và thông tin tín dụng từ tổ chức khác.
+  \item \textbf{OpenSanctions} là danh sách cấm vận công bố lại toàn bộ mỗi ngày. Nó thể hiện nguồn dạng ảnh chụp toàn
+        phần, nơi bản ghi bị xoá chỉ nhận ra được bằng cách so hai lần nạp.
+  \item \textbf{Tỷ giá} là nguồn nhỏ nhất, đọc qua REST API, để thể hiện rằng một nguồn nhỏ vẫn đi qua đúng bộ điều phối
+        chung.
+  \item \textbf{Bank Marketing, MBD-mini và Santander} là dữ liệu sản phẩm và chiến dịch của ngân hàng thật, dùng cho hệ
+        gợi ý sản phẩm.
+  \item \textbf{OneDrive} cho người dùng nghiệp vụ tự thả tệp CSV hoặc Excel, để thể hiện nguồn do con người tạo, dễ sai
+        định dạng nhất.
+\end{itemize}
+
 \textbf{Một trục thời gian chung.} Các bộ dữ liệu đến từ những thời kỳ khác nhau: Berka 1993--1998, IBM AML 2022,
 còn PaySim và bộ cho vay không có ngày tuyệt đối. Simulator dời tất cả về một trục. Phần lịch sử kết thúc ngày
 31/12/2022 (Berka dời thêm 24 năm), và từ ngày 01/01/2023 simulator sinh nghiệp vụ mới cho core banking, thẻ, IBM AML và
@@ -165,7 +214,10 @@ rõ kết quả đó cho phép kết luận gì và không cho phép kết luậ
 \subsection{Tác nhân}
 
 Hệ thống có năm tác nhân là người và một tác nhân là hệ thống ngoài (\cref{tab:tac-nhan}). Danh sách được rút từ những
-việc mà người dùng nghiệp vụ và nhóm vận hành nền tảng cần làm hằng ngày.
+việc mà người dùng nghiệp vụ và nhóm vận hành nền tảng cần làm hằng ngày. Mỗi tác nhân cũng ứng với một mức quyền dữ liệu
+riêng: kỹ sư dữ liệu thấy toàn bộ dữ liệu để vận hành, chuyên viên phân tích thấy dữ liệu nhưng không thấy các cột định
+danh cá nhân, còn chuyên viên AML và chống gian lận chỉ thấy phần dữ liệu phục vụ nghiệp vụ của mình. Cách phân quyền theo
+tác nhân này được trình bày ở \cref{ssec:persona}.
 
 \begin{table}[htbp]
 \centering\small
@@ -359,7 +411,10 @@ Luồng phát sinh & 1a. Job chưa chạy: hệ thống báo ``Chưa có cảnh 
 \section{Yêu cầu chức năng}\label{sec:yc-chuc-nang}
 
 \Cref{tab:yc-chuc-nang} liệt kê các yêu cầu chức năng. Cột cuối chỉ nơi yêu cầu được đáp ứng; các yêu cầu đánh dấu
-(P) đến trực tiếp từ phiếu giao nhiệm vụ.
+(P) đến trực tiếp từ phiếu giao nhiệm vụ. Các yêu cầu được xếp theo đường đi của dữ liệu: từ nạp (F1), chuẩn hoá (F2) và
+xử lý sự cố (F3), qua mô hình phân tích (F4) và phân quyền (F5), tới tầng ngữ nghĩa và trợ lý (F6, F7), rồi các ứng dụng
+rủi ro và vận hành ở cuối. Một yêu cầu phía sau chỉ có ý nghĩa khi các yêu cầu phía trước đã đúng: trợ lý trả lời đúng
+cũng vô ích nếu tầng silver giữ lịch sử sai.
 
 \begin{table}[htbp]
 \centering\small
@@ -387,6 +442,11 @@ F14 (P) & Đánh giá chất lượng phát hiện rủi ro & \cref{sec:dg-rui-r
 \end{table}
 
 \section{Yêu cầu phi chức năng}\label{sec:yc-phi-chuc-nang}
+
+Các yêu cầu phi chức năng ở \cref{tab:yc-phi-chuc-nang} xuất phát từ hai ràng buộc của đề tài. Ràng buộc thứ nhất là
+ngành ngân hàng: dữ liệu khách hàng phải được bảo vệ, mọi thao tác phải truy lại được ai làm gì, và hệ thống không được
+mất dữ liệu khi có lỗi. Ràng buộc thứ hai là đây là một đồ án chạy trên tài khoản cá nhân: chi phí phải thấp, nên các dịch
+vụ đắt chỉ được bật khi cần, và toàn bộ hạ tầng phải dựng lại được từ mã để không phụ thuộc vào thao tác tay.
 
 \begin{table}[htbp]
 \centering\small
