@@ -26,7 +26,7 @@ App không giữ khoá AWS của người dùng. Máy portal có role riêng, v�
 | Thao tác | người vừa xác thực lại | xem + `lambda:InvokeFunction` (trigger), `glue:StartJobRun/BatchStopJobRun` (`fingraph-dev-*`), `states:StopExecution`, `dynamodb:UpdateItem` chỉ trên các cột tạm dừng (điều kiện `dynamodb:Attributes`), `ssm:SendCommand` (`AWS-RunShellScript`, máy Kafka) | `SourceIdentity` = email |
 | AWS Console | người vừa xác thực lại | xem Glue, Step Functions, CloudWatch, EC2, Lambda, DynamoDB (mô tả), Scheduler; **không** có `s3:GetObject` | `SourceIdentity` = email |
 
-**Xác thực lại.** Mọi việc có ghi (chạy, dừng, tạm dừng, bật tắt streaming, mở Console) chỉ được làm trong 15 phút sau khi người dùng đăng nhập Cognito bằng mật khẩu và mã TOTP. Pool đặt `mfa_configuration = "ON"`; số phút đổi bằng biến `FINGRAPH_STEPUP_MINUTES`.
+**Xác thực lại.** Mọi việc có ghi (chạy, dừng, tạm dừng, bật tắt streaming, mở Console) chỉ được làm trong 4 giờ (từ 12-29; trước đó 15 rồi 60 phút) sau lần gần nhất người dùng chứng minh có mã TOTP: đăng nhập Cognito, hoặc nhập mã 6 số ở cửa sổ xác thực lại. Pool đặt `mfa_configuration = "ON"`; số phút đổi bằng biến `FINGRAPH_STEPUP_MINUTES` (mặc định 240). Sau mỗi lần app khởi động lại (deploy), token để kiểm mã chỉ nằm trong RAM nên bị mất; lần xác thực lại đầu tiên khi đó chuyển sang đăng nhập đầy đủ (mật khẩu + mã).
 - Quá 15 phút, API trả 403 `stepup`. Trang hiện nút "Xác thực lại", dẫn tới `/auth/login?fresh=1&next=<trang>`.
 - `fresh=1` gửi `prompt=login`, nên Cognito bắt nhập lại cả khi còn phiên. Xác thực xong, người dùng quay về đúng trang cũ.
 
