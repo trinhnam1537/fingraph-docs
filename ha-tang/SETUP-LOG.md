@@ -1348,6 +1348,51 @@ vì `kafka_enabled = true`. Muốn giữ luồng tắt lâu dài thì đặt `ka
 14 file cấu hình ClickHouse/Grafana trên S3 bị xoá, bật lại thì Terraform tải lên lại). Muốn bật lại streaming: apply đầy
 đủ (refresh) để dựng máy, rồi `sudo /opt/fingraph/bin/streaming.sh start` qua SSM.
 
+### Chạy toàn bộ sourcing một lần bằng lịch EventBridge (12-29, 18:26 UTC = 01:26 giờ VN 12-30), lấy minh chứng slide
+
+Kiểm trước (12-29, 18:15Z): 49 entry trong repo, 38 entry `enabled: true`, chưa entry nào bật lịch. Bỏ ra 9 entry chắc
+chắn hỏng: 8 entry JDBC `corebank_*` (Postgres nguồn chạy trên máy Kafka, máy đã bị thu hồi spot) và
+`cards_authorizations` (profile `edge`, cũng chạy trên máy Kafka). Còn 30 entry. Glue `src-shell` cho 50 lần chạy song
+song, `src-spark` cho 10 (6 entry Spark), nên chạy cùng lúc không vướng giới hạn.
+
+Cách làm: **hotfix trực tiếp bảng `fingraph-dev-src-job-config`** (role data engineer), không sửa YAML. Mỗi entry:
+`schedule_enabled = true`, `schedule_expression = at(2026-12-29T18:26:00)` (lịch chạy **một lần**, UTC),
+`config_origin = hotfix`, `hotfix_by`, `hotfix_at`, bỏ `paused`. DynamoDB Stream gọi Lambda `schedule-sync`
+(`SCHEDULES_ENABLED=true`), Lambda tạo 30 lịch `src-<job>` trong group `fingraph-dev-jobs`, đích Lambda `fingraph-dev-trigger`.
+
+```powershell
+# Chạy lại (đổi giờ trong at(...), danh sách entry như trên). Script ở scratchpad, nội dung chính:
+#   table.update_item(Key={"job_name": n}, UpdateExpression="SET schedule_enabled=:t, schedule_expression=:e,
+#     config_origin=:h, hotfix_by=:b, hotfix_at=:a REMOVE paused", ...)
+aws scheduler list-schedules --group-name fingraph-dev-jobs --profile fg-de-mcp          # 30 lịch ENABLED
+aws scheduler get-schedule --group-name fingraph-dev-jobs --name src-santander_train --profile fg-de-mcp
+```
+
+Kết quả tạo lịch: 30/30 lịch `ENABLED`, `at(2026-12-29T18:26:00)`, múi giờ UTC.
+
+Kết quả chạy (RUN# trong `src-job-log`, xong lúc 18:40Z): **12 SUCCESS, 9 NO_DATA, 9 FAILED**; 10 job silver đi sau SUCCEEDED.
+- NO_DATA (đúng, không có file mới so với mốc): 4 entry aml, `cards_chargebacks`, `paysim_eod`, `paysim_labels`,
+  `onedrive_uploads`, `lending_default_labels` (`_inbox/lending/labels/` trống).
+- FAILED: 9 entry berka. `relational.fel.cvut.cz:3306` (MariaDB công khai của CTU) không kết nối được, cả từ Glue
+  (`Errno 99` / `Communications link failure`) lẫn từ máy cá nhân (cổng 3306 và HTTPS đều không phản hồi, DNS vẫn ra
+  147.32.80.128). Lỗi phía nguồn ngoài; `silver_berka` giữ nguyên dữ liệu cũ. Chạy lại khi CTU sống lại.
+- `opensanctions_delta` lần đầu FAILED đúng thiết kế: `MAT LIEN TUC`, mốc `20261101194958-ois` cũ hơn bản delta cũ nhất
+  nguồn còn giữ (`20261204194704-its`). Vì `opensanctions_entities` (CDC5) vừa nạp đủ lúc 18:26Z, đã xoá
+  `CKPT#LATEST` (lịch sử `CKPT#<iso>` vẫn còn) và chạy lại: SUCCESS.
+
+```powershell
+aws dynamodb delete-item --table-name fingraph-dev-src-job-log --profile fg-de-mcp `
+  --key '{\"job_name\":{\"S\":\"opensanctions_delta\"},\"run_key\":{\"S\":\"CKPT#LATEST\"}}'
+aws lambda invoke --function-name fingraph-dev-trigger --profile fg-de-mcp --cli-binary-format raw-in-base64-out `
+  --payload '{\"job_id\":\"src.opensanctions_delta\"}' out.json
+```
+
+Mỗi job hỏng gửi 2 mail (rule `glue-job-failed` và `sfn-failed`), nên 10 lần FAILED thành khoảng 20 mail.
+
+**Hoàn tác:** lịch `at()` chỉ chạy một lần, xong thì nằm yên. Lần deploy ETL kế tiếp, `config-sync` thấy
+`config_origin = hotfix` nên in cảnh báo, ghi lại `schedule_enabled`/`schedule_expression` theo YAML (đang tắt), và
+`schedule-sync` xoá 30 lịch. Muốn dọn ngay: đặt `schedule_enabled = false` cho 30 entry, hoặc tạm dừng lịch trên app.
+
 ### Bật lại luồng streaming thẻ, kiểm Neptune (12-28, 14:51Z), ĐÃ chạy
 
 - `sudo /opt/fingraph/bin/streaming.sh start` qua SSM trên `i-0f1064eac4a064a7e`. Kết quả:
