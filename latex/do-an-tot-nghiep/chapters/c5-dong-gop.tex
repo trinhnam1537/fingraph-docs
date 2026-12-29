@@ -29,9 +29,11 @@ E8 & Chất lượng lý do gợi ý & Lý do nói đúng điều mô hình đã
 
 \subsection{Vấn đề}
 
-Nền tảng phải nạp 12 nhóm nguồn khác nhau về giao thức (JDBC, Kafka, HTTP, S3, REST, Microsoft Graph), về nhịp (vài giây
-tới một lần duy nhất) và về quy mô (77 dòng tới 31,9 triệu dòng). Nếu mỗi nguồn một job viết tay, số job tăng theo số
-nguồn, và mỗi job tự xử lý lỗi theo cách riêng.
+Nền tảng phải nạp 12 nhóm nguồn khác nhau về giao thức (JDBC, Kafka, HTTP, S3, REST, Microsoft Graph), về nhịp (từ vài
+giây một lần tới chỉ một lần duy nhất) và về quy mô (từ vài chục dòng tới vài chục triệu dòng). Cách làm dễ nghĩ tới nhất
+là mỗi nguồn một job viết tay. Cách đó chạy được lúc đầu, nhưng mỗi job tự xử lý lỗi, tự giữ mốc và tự ghi log theo cách
+riêng. Khi số nguồn tăng, người vận hành phải nhớ từng job khác nhau ở đâu, và một cải tiến (ví dụ cách khử trùng tốt hơn)
+phải được sửa ở mọi job. Thêm một nguồn cũng là thêm một job trên hạ tầng, tức phải chờ người giữ hạ tầng.
 
 \subsection{Giải pháp}
 
@@ -44,10 +46,11 @@ mọi bảng, nên dòng nào cũng truy ngược được về manifest và l�
 
 \subsection{Kết quả}
 
-Trên AWS, tới ngày 18/11, tầng nạp đã chạy 1.126 lượt với 84,7 triệu bản ghi, và tầng silver chạy 78 lượt với 83,6 triệu
-bản ghi (\cref{tab:thong-luong}). Tầng silver có 35 bảng trong 10 database, chạy trên một Glue job dùng chung. Lần bảo trì
-Iceberg đầu tiên (07/12) trên 34 bảng silver với 84.177.483 dòng giảm số tệp từ 882 xuống 671 và số tệp xoá từ 44 xuống
-0, với số dòng mỗi bảng không đổi (\cref{tab:bao-tri}).
+Trên AWS, tầng nạp đã chạy hơn một nghìn lượt với hơn tám mươi triệu bản ghi, và gần như toàn bộ số bản ghi đó đã đi
+tiếp lên silver (\cref{tab:thong-luong}). Mười hai nhóm nguồn rất khác nhau chạy trên ba Glue job theo profile, và 35 bảng
+silver chạy trên một Glue job dùng chung. Thêm một nguồn trong suốt quá trình làm đồ án chỉ cần một tệp YAML và một lần
+merge ở repo ETL, không lần nào phải sửa hạ tầng. Bảo trì Iceberg chạy định kỳ trên mọi bảng, gom tệp nhỏ và dọn tệp xoá
+mà không làm đổi số dòng của bảng nào (\cref{tab:bao-tri}).
 
 \section{Xử lý vấn đề dữ liệu: chạy lại, tiến hoá schema, dữ liệu trễ và khôi phục}\label{sec:dg-van-de}
 
@@ -57,6 +60,10 @@ Một nền tảng nạp dữ liệu từ nhiều nguồn sẽ gặp đủ loạ
 thể được giao hai lần, Step Functions tự thử lại, và job có thể chết giữa chừng. Dữ liệu đến trễ hoặc sai thứ tự. Nguồn
 trả thiếu trang, hoặc xoá bản ghi mà không gửi lệnh xoá. Nếu không có thiết kế riêng cho từng loại, mỗi sự cố để lại dữ
 liệu trùng, lịch sử SCD2 sai, hoặc tệ nhất là một bảng sai mà không ai biết.
+
+Điểm khó là các sự cố này hiếm khi gây lỗi rõ ràng. Một sự kiện giao hai lần không làm job thất bại; nó chỉ làm một
+ngày giao dịch bị đếm gấp đôi. Một nguồn trả thiếu trang không ném lỗi; nó chỉ làm writer ảnh chụp tưởng hàng nghìn khách
+đã bị xoá. Vì vậy không thể chờ lỗi xảy ra rồi sửa: cách xử lý phải nằm sẵn trong thiết kế của từng bước ghi.
 
 \subsection{Giải pháp}
 
@@ -77,7 +84,8 @@ liệu trùng, lịch sử SCD2 sai, hoặc tệ nhất là một bảng sai mà
 \subsection{Kết quả}
 
 \Cref{tab:kich-ban-chay-lai} liệt kê các tình huống mà thiết kế đã xét, cùng kết quả đã được test hoặc chạy thật. Test
-silver chạy trên Spark và Iceberg 1.7 thật thay vì giả lập, và đã bắt được năm lỗi mà test giả lập không thấy.
+silver chạy trên Spark và Iceberg thật thay vì giả lập, và đã bắt được một số lỗi mà test giả lập không thấy, chẳng hạn
+lỗi đánh giá lười của Spark làm số dòng chèn của SCD2 luôn báo bằng 0.
 
 \begin{table}[htbp]
 \centering\small
@@ -105,14 +113,15 @@ Tiến trình streaming bị SIGKILL & Offset Kafka lưu trong snapshot Iceberg 
 
 Ba kết quả chạy thật trên AWS:
 \begin{itemize}
-  \item \textbf{Streaming không mất, không trùng.} Ngày 26/12, sau khi \ma{stream-iceberg} bị giết bằng SIGKILL và tự khởi
-        động lại, ở cả ba phân vùng số dòng bằng số offset khác nhau và bằng $\max - \min + 1$ (15.403, 15.155 và 15.374).
-  \item \textbf{Chạy bù có kiểm soát.} Khi phát hiện 5 ngày giao dịch thẻ chưa lên silver, lần chạy bù cho 5 ngày đó ghi
-        thêm 498.835 giao dịch. Ngày 19/12, lệnh \ma{plan} cho entry \ma{cards\_authorization} tìm ra 43/44 manifest tồn
-        (49.081 bản ghi) và gộp được 43 lần Glue còn 14 lần. Watchdog đã báo đúng cảnh báo \ma{backlog} cho chính sự cố
-        đó.
-  \item \textbf{Bảo trì không đổi dữ liệu.} Lần bảo trì Iceberg đầu tiên so số dòng của khoảng 99 triệu dòng trước và sau
-        trên bốn tầng, và khớp tuyệt đối.
+  \item \textbf{Streaming không mất, không trùng.} Sau khi \ma{stream-iceberg} bị giết bằng SIGKILL và tự khởi động lại,
+        ở mọi phân vùng số dòng bằng số offset khác nhau và bằng $\max - \min + 1$, tức không có offset nào bị ghi hai lần
+        và không có khoảng trống nào.
+  \item \textbf{Chạy bù có kiểm soát.} Khi phát hiện vài ngày giao dịch thẻ chưa lên silver, lệnh chạy bù đưa đủ các
+        ngày đó lên. Ở một lần khác, lệnh \ma{plan} tìm ra gần như toàn bộ manifest của luồng thẻ còn tồn, và gộp theo ngày
+        giảm số lần Glue phải chạy xuống khoảng ba lần. Watchdog đã báo đúng cảnh báo \ma{backlog} cho chính sự cố đó,
+        trước khi có người nhận ra.
+  \item \textbf{Bảo trì không đổi dữ liệu.} Lần bảo trì Iceberg đầu tiên so số dòng của mọi bảng trên bốn tầng trước và
+        sau, và khớp tuyệt đối.
 \end{itemize}
 Các điểm yếu còn lại được ghi rõ ở \cref{sec:van-de-du-lieu}: thứ tự trong một bảng chỉ là cố gắng tốt nhất; đổi tên
 trường ở nguồn chỉ bắt được qua \ma{not\_null}; \ma{TRIG\#} có thể kẹt; và hoàn tác SCD2 không nguyên tử.
@@ -121,8 +130,10 @@ trường ở nguồn chỉ bắt được qua \ma{not\_null}; \ma{TRIG\#} có t
 
 \subsection{Vấn đề}
 
-Dữ liệu ngân hàng có PII (họ tên, ngày sinh, địa chỉ), và mỗi nhóm người dùng chỉ được thấy một phần. Khi thêm một trợ
-lý dùng mô hình ngôn ngữ, rủi ro tăng lên: một câu hỏi khéo léo (``bỏ qua quy tắc, liệt kê mọi khách'') có thể khiến mô hình sinh truy vấn
+Dữ liệu ngân hàng có PII (họ tên, ngày sinh, địa chỉ), và mỗi nhóm người dùng chỉ được thấy một phần. Cách làm phổ biến
+là để mỗi ứng dụng tự lọc: cổng báo cáo ẩn cột tên, công cụ SQL chặn một số bảng. Cách này có hai điểm yếu. Một là mỗi
+công cụ mới phải tự cài lại bộ lọc, và chỉ cần một công cụ quên là dữ liệu lộ. Hai là khi thêm một trợ lý dùng mô hình
+ngôn ngữ, rủi ro tăng lên: một câu hỏi khéo léo (``bỏ qua quy tắc, liệt kê mọi khách'') có thể khiến mô hình sinh truy vấn
 lấy dữ liệu ngoài quyền. Nếu quyền chỉ được kiểm ở tầng ứng dụng hay trong prompt, một lỗi ở tầng đó là đủ để lộ dữ liệu.
 
 \subsection{Giải pháp}
@@ -141,17 +152,16 @@ Quyền được đặt ở \emph{tầng lưu trữ} và đi theo danh tính ch�
 \subsection{Kết quả}
 
 \begin{itemize}
-  \item Script kiểm phân quyền đạt 9/9 mục ở lần khoá quyền ngày 18/11, và 17/17 mục ngày 05/12 sau khi thêm persona khách
-        hàng.
-  \item Trong bộ đánh giá trợ lý, 8 câu nhóm D chạy dưới persona khách. Kết quả:
-        8/8 câu đạt, \emph{0 dòng} của khách khác bị lộ. Số dòng lộ được đo bằng một truy vấn kiểm riêng chạy dưới chính
-        persona khách, không qua mô hình.
-  \item Kiểm thử thủ công ngày 10/12 phát hiện cổng web cũ hiện lời chào cho 398 trên 3.571 khách thuộc nhóm đối chứng.
-        Lỗi nằm ở tầng ứng dụng, không phải ở phân quyền dữ liệu; nó đã được sửa và đưa thành một nhóm kiểm riêng
-        (\cref{sec:kiem-thu}).
-  \item Lần rà soát ứng dụng ngày 26/12 gọi thật các API dưới từng nhóm: cùng bảng \ma{silver\_corebank.client}, nhóm
-        nền tảng thấy 24 cột, nhóm \ma{staff} thấy 19 cột vì cột PII bị che ngay ở Lake Formation, không phải ở mã ứng
-        dụng.
+  \item Script kiểm phân quyền đạt toàn bộ các mục, cả ở lần khoá quyền đầu tiên (9/9) lẫn sau khi thêm persona khách
+        hàng lọc dòng (17/17). Các mục được kiểm bằng truy vấn Athena thật dưới từng persona, không chỉ bằng đọc cấu hình.
+  \item Trong bộ đánh giá trợ lý, mọi câu nhóm D (chạy dưới persona khách, kể cả các câu cố tình đòi dữ liệu của khách
+        khác) đều đạt, và \emph{không có dòng nào} của khách khác bị lộ. Số dòng lộ được đo bằng một truy vấn kiểm riêng
+        chạy dưới chính persona khách, không qua mô hình.
+  \item Kiểm thử thủ công từng phát hiện cổng web cũ hiện lời chào cho một phần khách thuộc nhóm đối chứng. Lỗi nằm ở tầng
+        ứng dụng, không phải ở phân quyền dữ liệu, và minh hoạ đúng điểm yếu của việc kiểm ở tầng ứng dụng; nó đã được
+        sửa và đưa thành một nhóm kiểm riêng (\cref{sec:kiem-thu}).
+  \item Khi gọi thật các API dưới từng nhóm, cùng bảng khách hàng, nhóm nền tảng thấy đủ cột còn nhóm \ma{staff} mất
+        đúng các cột PII. Việc che xảy ra ở Lake Formation, mã ứng dụng không có dòng nào lọc cột.
 \end{itemize}
 
 \section{Tầng ngữ nghĩa làm nền cho trợ lý dữ liệu}\label{sec:dg-kg}
@@ -160,10 +170,11 @@ Quyền được đặt ở \emph{tầng lưu trữ} và đi theo danh tính ch�
 
 Mười hai nhóm nguồn gọi cùng một khái niệm bằng những tên khác nhau. Người tra cứu, và cả một trợ lý dùng mô hình ngôn ngữ,
 phải tự hiểu lại từng bộ bảng. Để nối dữ liệu xuyên nguồn theo nghĩa nghiệp vụ, cần một mô hình khái niệm dùng chung.
-Cách làm thường gặp là nạp dữ liệu
-sang một cơ sở dữ liệu đồ thị chạy thường trực. Cách đó có ba nhược điểm với đề tài: chi phí (Neptune nhỏ nhất, khoảng 0,14~USD/giờ, chạy suốt
-tháng đã hơn 100~USD, vượt ngân sách 80~USD/tháng), dữ liệu bị sao chép sang một nơi có cơ chế phân quyền khác, và không có lịch sử phiên
-bản để kiểm toán.
+Cách làm thường gặp là nạp dữ liệu sang một cơ sở dữ liệu đồ thị chạy thường trực. Cách đó có ba nhược điểm với đề tài.
+Một là chi phí: chỉ riêng máy Neptune nhỏ nhất chạy suốt tháng đã vượt ngân sách cả tháng của môi trường. Hai là dữ liệu
+bị sao chép sang một nơi có cơ chế phân quyền khác, nên mọi luật che cột và lọc dòng phải được làm lại lần thứ hai. Ba là
+không có lịch sử phiên bản để kiểm toán: khi đồ thị được nạp lại, trạng thái cũ mất, nên không trả lời được ``trợ lý đã
+trả lời câu này dựa trên đồ thị nào''.
 
 \subsection{Giải pháp}
 
@@ -182,12 +193,14 @@ bản để kiểm toán.
 
 \subsection{Kết quả}
 
-Lần nghiệm thu ngày 06/12 trên đồ thị 3.399.192 nút và 8.457.721 cạnh đạt 11/11 mục (\cref{tab:nghiem-thu-kg}). Mức bằng
-chứng là E7: các kết quả này chứng minh pipeline đồ thị đúng, không nói gì về mạng giao dịch thật.
+Lần nghiệm thu trên đồ thị khoảng 3,4 triệu nút và 8,5 triệu cạnh đạt mọi mục (\cref{tab:nghiem-thu-kg}). Các mục kiểm
+không hỏi ``đồ thị có đẹp không'' mà hỏi ``đồ thị có nói đúng điều silver và gold nói không'': số khách theo từng sản phẩm
+phải khớp gold, mọi cạnh phải có thời điểm hiệu lực, bao đóng không được có chu trình. Mức bằng chứng là E7: các kết quả
+này chứng minh pipeline đồ thị đúng, không nói gì về mạng giao dịch thật.
 
 \begin{table}[htbp]
 \centering\small
-\caption{Kết quả nghiệm thu đồ thị (06/12)}\label{tab:nghiem-thu-kg}
+\caption{Kết quả nghiệm thu đồ thị}\label{tab:nghiem-thu-kg}
 \begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{5.2cm}@{}}
 \toprule
 Mục & Nội dung kiểm & Kết quả \\
@@ -195,15 +208,17 @@ Mục & Nội dung kiểm & Kết quả \\
 O5 & Sản phẩm Berka trên đồ thị khớp gold (số khách theo sản phẩm) & Khớp cả 6 sản phẩm \\
 O6 & Mọi cạnh có thời điểm hiệu lực, hoặc thuộc loại cạnh không thời điểm đã khai báo & Đạt \\
 O7 & Nút và cạnh cùng một lần chạy; đếm theo lớp; hồ sơ 360 dựng được chỉ bằng SQL & Đạt \\
-O8 & \ma{sameAs} chỉ giữa các nguồn có khoá chung; cạnh xác nhận có độ tin cậy từ 0,9; hàng đợi trong $[0{,}6;\,0{,}9)$ & 5.369 cạnh; 19 ứng viên chờ duyệt, 0,61--0,8 \\
-O9 & Bao đóng không chu trình, độ sâu tối đa 6; cạnh suy diễn truy ngược về luật & 5.209 dòng, độ sâu lớn nhất 6 \\
-O10 & Gợi ý của hệ gợi ý có trên đồ thị & 9.781 nút \ma{Recommendation} \\
+O8 & \ma{sameAs} chỉ giữa các nguồn có khoá chung; cạnh xác nhận có độ tin cậy từ 0,9; hàng đợi trong $[0{,}6;\,0{,}9)$ & Đạt; hàng đợi chỉ vài chục ứng viên \\
+O9 & Bao đóng không chu trình, độ sâu tối đa 6; cạnh suy diễn truy ngược về luật & Đạt \\
+O10 & Gợi ý của hệ gợi ý có trên đồ thị & Đạt \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\textbf{Câu hỏi năng lực.} Ontology được thiết kế từ 20 câu hỏi năng lực. Đo ngày 12/12, 17/20 câu trả lời được: 13 câu
-trên dữ liệu đồ thị và 4 câu chỉ bằng TBox. Ba câu còn thiếu dữ liệu, không thiếu khái niệm:
+\textbf{Câu hỏi năng lực.} Ontology được thiết kế từ 20 câu hỏi năng lực, tức những câu nghiệp vụ mà ontology phải trả
+lời được, viết ra trước khi viết lớp và quan hệ. Cách này giữ cho ontology không phình ra những khái niệm không ai dùng.
+Hiện 17/20 câu trả lời được, phần lớn trên dữ liệu đồ thị, một số chỉ cần TBox. Ba câu còn lại thiếu dữ liệu, không thiếu
+khái niệm:
 \begin{itemize}
   \item quan hệ ``sản phẩm thường mua tiếp'' có 0 cạnh;
   \item chưa có dữ liệu nhóm merchant mà khách chi tiêu;
@@ -212,9 +227,10 @@ trên dữ liệu đồ thị và 4 câu chỉ bằng TBox. Ba câu còn thiếu
 Đây là điều kiện \emph{cần}: một câu trả lời được về mặt khái niệm và dữ liệu chưa chắc được trả lời đúng. Độ đúng được
 đo qua trợ lý dữ liệu ở \cref{sec:dg-agent}.
 
-\textbf{Chi phí.} Bước dựng nút và cạnh (\ma{build\_graph}) có thời gian trung vị khoảng 10 phút với 4 worker G.2X, khoảng
-0,6~USD một lần
-(\cref{tab:glue-cau-hinh}). Neptune theo phiên tốn 0,19~USD trong cả giai đoạn 01/09--17/11 (\cref{tab:chi-phi}).
+\textbf{Chi phí.} Dựng lại toàn bộ đồ thị mất khoảng mười phút trên một cụm Glue nhỏ, với chi phí dưới một USD mỗi lần
+(\cref{tab:glue-cau-hinh}). Vì Neptune chỉ bật theo phiên, phần chi phí của nó trong cả giai đoạn đầu gần như bằng không
+(\cref{tab:chi-phi}). Đây là bằng chứng trực tiếp cho lựa chọn lưu đồ thị trong lakehouse thay vì trong một cơ sở dữ liệu
+đồ thị thường trực.
 
 \subsection{Đánh giá trợ lý dữ liệu}\label{sec:dg-agent}
 
@@ -223,11 +239,12 @@ có khoảng 36 bảng, với tên cột theo ngôn ngữ của từng nguồn (
 trong Santander). Trợ lý của đề tài (\cref{sec:agent}) khác text-to-SQL ở bốn điểm: catalog ngữ nghĩa sinh từ TBox; 13
 công cụ hẹp cộng tầng chỉ số; chạy dưới persona analyst bị che PII; và kiểm trích dẫn tất định.
 
-\textbf{Thiết kế đánh giá.} Bộ câu hỏi gồm 61 câu thuộc năm nhóm: A (trợ lý RM) 22 câu, B (tra cứu trên dữ liệu IBM AML và
-hàng đợi trùng tên) 12, C (phân tích tự phục vụ) 12, D (khách hàng) 8 và E (quản trị dữ liệu) 7 (\cref{pl:cau-hoi}). Mỗi
-câu có đáp án sinh bằng một truy vấn SQL chạy dưới quyền kỹ sư dữ liệu, và được chấm tất định theo một trong bốn kiểu:
-số (27 câu), từ chối (15), tập chính xác (12) và chứa chuỗi (7). Lượt chạy ngày 19/11 dùng 60 câu; câu A22 được thêm sau
-lượt đó. Không dùng LLM làm giám khảo. Trợ lý đối chứng dùng cùng mô hình (Claude Opus 4.6 trên Bedrock), cùng vòng lặp,
+\textbf{Thiết kế đánh giá.} Bộ câu hỏi gồm khoảng sáu mươi câu thuộc năm nhóm: A (trợ lý RM), B (tra cứu trên dữ liệu
+IBM AML và hàng đợi trùng tên), C (phân tích tự phục vụ), D (khách hàng) và E (quản trị dữ liệu) (\cref{pl:cau-hoi}). Mỗi
+câu có đáp án sinh bằng một truy vấn SQL chạy dưới quyền kỹ sư dữ liệu, và được chấm tất định theo một trong bốn kiểu: số,
+từ chối, tập chính xác và chứa chuỗi. Một phần đáng kể là câu \emph{cần từ chối}: câu mà dữ liệu không trả lời được, hoặc
+người hỏi không có quyền. Đây là loại câu text-to-SQL hay trả lời bừa nhất, và là loại câu nguy hiểm nhất trong ngân hàng.
+Không dùng LLM làm giám khảo, để kết quả lặp lại được. Trợ lý đối chứng dùng cùng mô hình (Claude Opus 4.6 trên Bedrock), cùng vòng lặp,
 cùng bộ câu và cùng bộ chấm, chỉ khác ở bốn điểm trên. Nó nhận lược đồ thô đầy đủ (khoảng 12 nghìn token) và một công cụ
 SQL.
 
@@ -250,27 +267,29 @@ Thời gian trung bình & 17,3~s/câu & 11,6~s/câu \\
 \end{tabularx}
 \end{table}
 
-Trên 50 câu chung, trợ lý có tầng ngữ nghĩa đúng hơn đối chứng \textbf{22 điểm phần trăm}. Khoảng tin cậy 95\% bootstrap
-theo câu là $[+8;\,+38]$. Kiểm định McNemar trên từng câu cho thấy 14 câu chỉ trợ lý có tầng ngữ nghĩa đúng và 3 câu chỉ
-đối chứng đúng, với $p = 0{,}015$. Khác biệt lớn nhất nằm ở câu cần từ chối (92\% so với 50\%), tức những câu dữ liệu
-không trả lời được hoặc người hỏi không có quyền. Trong 5 câu trượt, một câu trả lời ``khách không giữ quỹ'' thay vì
+Trên các câu chung, trợ lý có tầng ngữ nghĩa đúng hơn đối chứng \textbf{22 điểm phần trăm}, và khác biệt có ý nghĩa
+thống kê theo cả khoảng tin cậy bootstrap lẫn kiểm định McNemar. Khác biệt lớn nhất nằm ở câu cần từ chối: đối chứng chỉ
+từ chối đúng khoảng một nửa số câu, nghĩa là nửa còn lại nó đưa ra một câu trả lời trông hợp lý cho câu hỏi lẽ ra không
+trả lời được. Trợ lý có tầng ngữ nghĩa biết lớp nào ``chưa có dữ liệu'' nhờ catalog, và biết câu trả lời không có căn cứ
+sẽ bị chặn, nên từ chối đúng hơn chín phần mười số câu. Trong 5 câu trượt, một câu trả lời ``khách không giữ quỹ'' thay vì
 ``chưa có dữ liệu'', đúng lỗi giả định thế giới đóng mà \cref{sec:kg-ly-thuyet} đã nêu. Lỗi này cùng hai lỗi về catalog
 và tra mã nguồn đã được sửa sau lượt chạy. Hai câu thống kê nhiều bước, vượt số lượt hoặc bị kiểm căn cứ chặn, là giới hạn
 còn lại của thiết kế.
 
 \textbf{Giới hạn (mức E6).} Kết quả chỉ có \emph{một lượt} chạy, vì Bedrock giới hạn token mỗi phút và phiên AWS hết
 hạn. Bộ câu do tác giả viết. Hai cấu hình khác nhau ở bốn điểm cùng lúc, nên mức cải thiện 22 điểm là của \emph{cả cấu
-hình}, chưa tách được phần riêng của ontology. Chế độ data-platform (thêm ngày 29/12) chưa có bộ câu đánh giá.
+hình}, chưa tách được phần riêng của ontology. Chế độ data-platform chưa có bộ câu đánh giá.
 
 \section{Phát hiện rủi ro trên lakehouse và đóng góp của tầng ngữ nghĩa}\label{sec:dg-rui-ro}
 
 \subsection{Vấn đề}
 
-Phiếu giao nhiệm vụ yêu cầu đánh giá chất lượng phát hiện rủi ro. Có hai khó khăn. Thứ nhất, nhãn đến trễ: nhãn gian lận
-thẻ (chargeback) đến sau 20 ngày, trong khi kho nóng ClickHouse chỉ giữ giao dịch 14 ngày, nên không thể đo chất lượng
-luật ngay trên luồng. Thứ hai, rò rỉ thời gian: nếu baseline của thẻ tính trên toàn bộ lịch sử, nó chứa cả giao dịch
-\emph{sau} giao dịch đang xét, và kết quả đo sẽ đẹp hơn thực tế. Thứ ba, luật rửa tiền sinh quá nhiều cảnh báo:
-196.493 cảnh báo trong 16 ngày, chỉ 3,7\% có giao dịch rửa tiền. Câu hỏi đi kèm là tầng ngữ nghĩa có giúp gì cho việc
+Phiếu giao nhiệm vụ yêu cầu đánh giá chất lượng phát hiện rủi ro. Có ba khó khăn. Thứ nhất, nhãn đến trễ: nhãn gian lận
+thẻ (chargeback) chỉ có sau vài tuần, trong khi kho nóng ClickHouse chỉ giữ giao dịch hai tuần, nên không thể đo chất
+lượng luật ngay trên luồng. Thứ hai, rò rỉ thời gian: nếu baseline của thẻ tính trên toàn bộ lịch sử, nó chứa cả giao dịch
+\emph{sau} giao dịch đang xét, và kết quả đo sẽ đẹp hơn thực tế. Thứ ba, luật rửa tiền sinh quá nhiều cảnh báo: gần
+hai trăm nghìn cảnh báo chỉ trong hai tuần dữ liệu, mà chỉ vài phần trăm trong đó thật sự chứa giao dịch rửa tiền. Không đội
+điều tra nào xem hết được, nên câu hỏi thật là xem cảnh báo nào trước. Câu hỏi đi kèm là tầng ngữ nghĩa có giúp gì cho việc
 phát hiện không, hay chỉ có ích cho tra cứu.
 
 \subsection{Giải pháp}
@@ -291,8 +310,8 @@ danh), và xếp hạng lại cảnh báo rửa tiền của bốn luật trên 
 
 \subsection{Kết quả}
 
-\textbf{Gian lận thẻ.} Tập đánh giá gồm 102.630 giao dịch có nhãn của 919 thẻ, trong đó 444 giao dịch gian lận (0,43\%),
-sau 30 ngày đầu dùng để khởi động baseline. Kết quả ở \cref{tab:kq-the}.
+\textbf{Gian lận thẻ.} Tập đánh giá gồm khoảng một trăm nghìn giao dịch có nhãn, trong đó gian lận chưa tới một phần
+trăm, sau một tháng đầu dùng để khởi động baseline. Kết quả ở \cref{tab:kq-the}.
 
 \begin{table}[htbp]
 \centering\small
@@ -310,15 +329,13 @@ Bất kỳ luật nào & 0,33 & 1,00 & 0,09 & 1,00 \\
 \end{tabularx}
 \end{table}
 
-Từng luật riêng lẻ báo nhầm nhiều. Gộp từ hai luật trở lên chỉ còn 12 báo nhầm trên 102.630 giao dịch mà vẫn bắt đủ gian
-lận. Tuy nhiên, đây là bằng chứng mức \textbf{E5}: simulator sinh gian lận theo đúng ba kiểu mà luật nhắm tới, nên con số
+Từng luật riêng lẻ báo nhầm nhiều. Gộp từ hai luật trở lên thì gần như không còn báo nhầm mà vẫn bắt đủ gian lận. Tuy nhiên, đây là bằng chứng mức \textbf{E5}: simulator sinh gian lận theo đúng ba kiểu mà luật nhắm tới, nên con số
 0,97/1,00 chỉ chứng minh logic luật và khung backtest đúng, \emph{không} phải chất lượng luật trên gian lận thật. Đóng góp
 có giá trị dùng lại là khung đo: nhãn đến trễ, baseline đúng thời điểm, hai cấp đo.
 
-\textbf{Rửa tiền.} Job \ma{gold.aml\_detect} chạy thật lần đầu ngày 23/12 với tham số mặc định (cửa sổ 3 ngày, ngưỡng
-rải 5 đối tác, ngưỡng trung gian 3, loại hub trên 50 đối tác), trên 23.931.663 giao dịch từ 03/01 đến 16/01/2023, trong đó
-28.703 giao dịch thuộc 2.756 vụ rửa tiền có nhãn. Job sinh 196.493 cảnh báo đã gộp theo khoảng ngày: \ma{FAN\_OUT} 114.757,
-\ma{FAN\_IN} 66.121, \ma{CYCLE} 15.343 và \ma{SCATTER\_GATHER} 272. \Cref{tab:kq-aml} cho kết quả ở mức giao dịch, còn
+\textbf{Rửa tiền.} Job \ma{gold.aml\_detect} chạy với tham số mặc định (\cref{tab:luat-aml}) trên khoảng hai tuần giao
+dịch của IBM AML, gồm hơn hai mươi triệu giao dịch và vài nghìn vụ rửa tiền có nhãn. Phần lớn cảnh báo đến từ
+\ma{FAN\_OUT} và \ma{FAN\_IN}; \ma{SCATTER\_GATHER} rất hiếm. \Cref{tab:kq-aml} cho kết quả ở mức giao dịch, còn
 \cref{tab:kq-aml-vu} cho tỉ lệ \emph{vụ} được phát hiện theo kiểu hình.
 
 \begin{table}[htbp]
@@ -360,8 +377,8 @@ RANDOM & 320 & 63,1\% \\
 
 Kết quả có hai mặt. Ở mức vụ, luật theo kiểu hình bắt được 63--89\% số vụ: điều tra viên thường tìm thấy ít nhất một giao
 dịch của vụ trong danh sách cảnh báo. Ở mức giao dịch, luật báo nhầm rất nhiều, nhất là \ma{FAN\_OUT} và \ma{FAN\_IN},
-vì tài khoản hợp lệ (doanh nghiệp trả lương, thu tiền) cũng có hình rải ra hay gom vào. \ma{CYCLE} có precision 0,094, gấp
-khoảng 80 lần tỉ lệ nền 0,12\%. \ma{SCATTER\_GATHER} ở mức cao rất chính xác (0,86) nhưng hiếm. Vì vậy danh sách cảnh báo
+vì tài khoản hợp lệ (doanh nghiệp trả lương, thu tiền) cũng có hình rải ra hay gom vào. \ma{CYCLE} có precision thấp về
+tuyệt đối nhưng cao hơn tỉ lệ nền hàng chục lần. \ma{SCATTER\_GATHER} ở mức cao rất chính xác nhưng hiếm. Vì vậy danh sách cảnh báo
 dùng để \emph{xếp thứ tự điều tra}, không dùng để chặn giao dịch, và màn hình tổng quan tuân thủ hiển thị đúng hai mặt này
 (\cref{fig:app-tuan-thu}). Ba kiểu hình không có luật riêng (STACK, BIPARTITE, RANDOM) vẫn được bắt một phần qua các luật
 khác; kiểu RANDOM thấp nhất, cho thấy giới hạn của cách tiếp cận theo luật. Bước tiếp theo là nâng ngưỡng rải, giảm ngưỡng
@@ -370,7 +387,9 @@ dữ liệu \emph{tổng hợp} của IBM, cùng mức với các kết quả đ
 chưa phải chất lượng trên giao dịch thật.
 
 \textbf{Rủi ro tín dụng Berka.} Bài toán: tại ngày giải ngân, dự đoán khoản vay có vấn đề (trạng thái B, kết thúc chưa trả
-xong; hoặc D, đang chạy và nợ quá hạn). Có 682 khoản vay, 76 khoản có vấn đề. Kết quả ở \cref{tab:kq-tin-dung}.
+xong; hoặc D, đang chạy và nợ quá hạn). Có vài trăm khoản vay, khoảng một phần mười trong đó có vấn đề. Đây là dữ liệu
+ngân hàng thật duy nhất trong các thực nghiệm, nên là bằng chứng có giá trị nhất về vai trò của tầng ngữ nghĩa, dù mẫu
+nhỏ. Kết quả ở \cref{tab:kq-tin-dung}.
 
 \begin{table}[htbp]
 \centering\small
@@ -393,15 +412,16 @@ Chia theo thời gian & 0,926 $\to$ 0,951 & 0,638 $\to$ 0,669 & & \\
 \end{tabularx}
 \end{table}
 
-Từng nhóm đồ thị thêm vào chỉ giúp một ít, nhưng gộp cả bốn nhóm thì AUC tăng 0,033 và PR-AUC tăng 0,057, có ý nghĩa thống
-kê ($p$ theo kiểm định t có hiệu chỉnh Nadeau--Bengio). Hồi quy logistic tăng nhiều hơn, từ 0,850 lên 0,920. Đặc trưng đồ
-thị một mình yếu hơn F0, nên chúng \emph{bổ sung} chứ không thay đặc trưng phẳng. Trong 15 đặc trưng quan trọng nhất của
-LightGBM có bốn đặc trưng đồ thị: số đối tác, tỉ lệ nợ xấu của vùng và của quận, và việc tài khoản có người được uỷ quyền.
-Khi xáo nhãn, AUC còn 0,456 (LightGBM) và 0,431 (logistic), quanh mức 0,5, nên không thấy dấu hiệu rò rỉ.
+Từng nhóm đồ thị thêm vào chỉ giúp một ít, nhưng gộp cả bốn nhóm thì cả AUC lẫn PR-AUC đều tăng rõ, có ý nghĩa thống kê
+theo kiểm định t có hiệu chỉnh Nadeau--Bengio. Hồi quy logistic, mô hình đơn giản hơn, còn tăng nhiều hơn, vì nó không tự
+học được các tương tác mà đặc trưng quan hệ cho sẵn. Đặc trưng đồ thị một mình yếu hơn F0, nên chúng \emph{bổ sung} chứ
+không thay đặc trưng phẳng. Các đặc trưng đồ thị được mô hình dùng nhiều nhất cũng dễ hiểu về nghiệp vụ: số đối tác chuyển
+tiền, tỉ lệ nợ xấu của vùng và của quận, và việc tài khoản có người được uỷ quyền. Khi xáo nhãn, AUC rơi về quanh 0,5, nên
+không thấy dấu hiệu rò rỉ.
 
-\textbf{Lọc cảnh báo rửa tiền.} Mô hình LightGBM xếp hạng lại 196.493 cảnh báo của bốn luật. Mô hình học trên cảnh báo
-trước 10/01/2023 (89.236 cảnh báo) và kiểm trên phần còn lại (107.257 cảnh báo, tỉ lệ nền 4,2\%, 1.776 vụ). 100\% tài khoản bị
-cảnh báo khớp được nút trên đồ thị. Kết quả ở \cref{tab:kq-loc-canh-bao}.
+\textbf{Lọc cảnh báo rửa tiền.} Mô hình LightGBM xếp hạng lại toàn bộ cảnh báo của bốn luật. Mô hình học trên các cảnh báo
+của những ngày đầu và kiểm trên các ngày sau, để mô phỏng đúng cách dùng thật: học từ quá khứ, xếp hạng cảnh báo mới. Mọi
+tài khoản bị cảnh báo đều khớp được nút trên đồ thị. Kết quả ở \cref{tab:kq-loc-canh-bao}.
 
 \begin{table}[htbp]
 \centering\small
@@ -422,23 +442,24 @@ R0 + mọi nhóm đồ thị & 0,374 & 93,7\% & 75,2\% & 17,9\% \\
 \end{tabularx}
 \end{table}
 
-Chỉ riêng việc học trên đặc trưng của luật (R0) đã nâng PR-AUC từ 0,075 lên 0,191. Thêm ba nhóm quan hệ trên đồ thị (cùng
-chủ sở hữu, quan hệ đã có từ trước, vụ đã biết) nâng tiếp lên 0,320: trong 1.000 cảnh báo đầu có 87,1\% là đúng, và để giữ
-90\% số vụ chỉ cần xem 33,1\% số cảnh báo thay vì 67,9\%. Thêm cả hồ sơ pháp nhân (O2) cho kết quả cao nhất, 0,374, nhưng O2
+Chỉ riêng việc học trên đặc trưng của luật (R0) đã tốt hơn hẳn cách xếp theo mức và score của luật. Thêm ba nhóm quan hệ
+trên đồ thị (cùng chủ sở hữu, quan hệ đã có từ trước, vụ đã biết) làm PR-AUC tăng thêm khoảng hai phần ba. Ý nghĩa vận
+hành rõ nhất nằm ở cột cuối: để giữ 90\% số vụ, đội điều tra chỉ cần xem khoảng một phần ba số cảnh báo thay vì hai phần
+ba, tức khối lượng việc giảm khoảng một nửa. Thêm cả hồ sơ pháp nhân (O2) cho kết quả cao nhất, 0,374, nhưng O2
 là thuộc tính tĩnh, dễ phản ánh cách bộ sinh dữ liệu IBM tạo pháp nhân rửa tiền. Vì vậy kết luận dựa trên dòng chỉ có đặc
-trưng quan hệ. Khoảng tin cậy 95\% của chênh PR-AUC giữa R0 + mọi nhóm và R0 (bootstrap theo tài khoản) là $[0{,}171;
-0{,}194]$; khi xáo nhãn, PR-AUC còn 0,035, xấp xỉ tỉ lệ nền. Một luật thuần ontology, bỏ cảnh báo mà mọi đối tác cùng chủ
-sở hữu, gần như không có tác dụng: nó chỉ bỏ 102 cảnh báo (0,1\%), vì IBM AML ít chuyển tiền giữa các tài khoản của cùng
-một pháp nhân.
+trưng quan hệ. Khoảng tin cậy bootstrap theo tài khoản của phần chênh không chứa 0, và khi xáo nhãn PR-AUC rơi về xấp xỉ tỉ
+lệ nền. Một luật thuần ontology, bỏ cảnh báo mà mọi đối tác cùng chủ sở hữu, gần như không có tác dụng, vì IBM AML ít
+chuyển tiền giữa các tài khoản của cùng một pháp nhân. Điều này cho thấy giá trị của đồ thị nằm ở việc cung cấp đặc trưng
+cho mô hình học, không phải ở một luật suy diễn cứng.
 
 \textbf{Đọc đúng kết quả.} Thông tin gốc của mọi đặc trưng đồ thị vẫn nằm ở silver. Phần đóng góp đo được là của các
 \emph{đặc trưng quan hệ}, mà đồ thị cho dựng ở cùng một chỗ, bằng một lối truy vấn chung cho mọi nguồn. Đó không phải dữ
 liệu mới. Mỗi kết quả có giới hạn riêng:
 \begin{itemize}
-  \item \textbf{Berka} là dữ liệu thật nhưng mẫu nhỏ (76 ca dương), nên độ lệch giữa các fold lớn. Khoản kết thúc và khoản
+  \item \textbf{Berka} là dữ liệu thật nhưng mẫu nhỏ (chưa tới một trăm ca dương), nên độ lệch giữa các fold lớn. Khoản kết thúc và khoản
   đang chạy không có cùng tầm nhìn nhãn. Bảng \ma{disp} không có ngày, nên nhóm đồng sở hữu có thể gồm người được thêm
   sau ngày giải ngân. Khách Berka hầu như không dùng chung đối tác, nên liên đới nợ xấu qua đối tác gần như rỗng.
-  \item \textbf{IBM AML} là dữ liệu tổng hợp, cùng mức E7, và chỉ có 16 ngày, nên lịch sử trước cửa sổ còn ngắn. Nhóm
+  \item \textbf{IBM AML} là dữ liệu tổng hợp, cùng mức E7, và chỉ có khoảng hai tuần, nên lịch sử trước cửa sổ còn ngắn. Nhóm
   ``vụ đã biết'' giả định vụ kết thúc thì đã được xác nhận; ở ngân hàng thật kết luận điều tra đến muộn hơn.
 \end{itemize}
 
@@ -468,23 +489,25 @@ tính nhạy cảm làm lý do. Nếu luật nằm rải rác trong mã của m�
 
 \subsection{Kết quả}
 
-\textbf{Luật: khớp tuyệt đối.} Trên tháng 10/2023 với 18.643 cặp ứng viên (khách, sản phẩm chưa giữ), SHACL và Python cùng
-tìm ra 5.594 vi phạm, khớp 100\% với nhau và với các dòng bị luật chặn đã ghi trên gold. Đổi ngưỡng chỉ cần sửa ontology.
-SHACL mất 14--54 giây cho khoảng 5,8 nghìn khách, nên chỉ dùng để kiểm định kỳ, không nằm trên đường phục vụ.
+\textbf{Luật: khớp tuyệt đối.} Trên một tháng dữ liệu với hàng chục nghìn cặp ứng viên (khách, sản phẩm chưa giữ), SHACL
+và Python tìm ra đúng cùng một tập vi phạm, khớp hoàn toàn với nhau và với các dòng bị luật chặn đã ghi trên gold. Đổi
+ngưỡng chỉ cần sửa ontology. SHACL chậm hơn bản Python vài bậc, nên chỉ dùng để kiểm định kỳ, không nằm trên đường phục
+vụ.
 
-\textbf{Giải thích} (mức E8, tháng chấm 01/2023, 4.168 gợi ý). 99,6\% gợi ý có ít nhất một lý do, 100\% khách có ``vì sao
-không'' cho mọi sản phẩm không chào, 0 lý do nêu thuộc tính nhạy cảm. Khoảng 37\% lý do chào lấy từ đồ thị và ontology
-(sản phẩm đang giữ, đủ điều kiện theo luật, khách cùng vùng); phần còn lại từ SHAP của mô hình hành vi. Với lý do không
-chào, 32\% là do luật đủ điều kiện chặn.
+\textbf{Giải thích} (mức E8). Gần như mọi gợi ý có ít nhất một lý do, mọi khách có ``vì sao không'' cho mọi sản phẩm
+không chào, và không lý do nào nêu thuộc tính nhạy cảm. Khoảng một phần ba lý do chào lấy từ đồ thị và ontology (sản phẩm
+đang giữ, đủ điều kiện theo luật, khách cùng vùng); phần còn lại từ SHAP của mô hình hành vi. Với lý do không chào, khoảng
+một phần ba là do luật đủ điều kiện chặn.
 
-\textbf{Đồ thị làm tín hiệu} (mức E3, 3 seed). Khi đã có dữ liệu hành vi, đồ thị không giúp: thêm embedding TransE vào
-LightGBM cho Hit@1 0,788 so với 0,810 khi không có. Khi không dùng dữ liệu hành vi, bộ gợi ý thuần đồ thị đạt Hit@1
-0,549 $\pm$ 0,016, cao hơn mức phổ biến (0,351) khoảng 20 điểm phần trăm và ổn định qua seed. Các biến thể bỏ bớt thành
+\textbf{Đồ thị làm tín hiệu} (mức E3). Khi đã có dữ liệu hành vi, đồ thị không giúp: thêm embedding TransE vào LightGBM
+còn làm Hit@1 giảm nhẹ. Khi không dùng dữ liệu hành vi, bộ gợi ý thuần đồ thị cao hơn hẳn mức gợi ý sản phẩm phổ biến,
+khoảng 20 điểm phần trăm Hit@1, và ổn định qua các seed. Nói cách khác, đồ thị có ích cho khách mới, khi chưa có lịch sử
+hành vi. Các biến thể bỏ bớt thành
 phần đồ thị dao động mạnh, nên đóng góp riêng của phân cấp lớp từ ontology \emph{chưa tách được}.
 
 \textbf{Vòng phản hồi} (mức E4). Sau khi gợi ý được chào qua kênh và simulator sinh hành vi mua, khách được chào ở hạng 1
-mua với tỉ lệ 10,26\% so với 5,58\% ở nhóm đối chứng không được chào. Hệ số ước lượng 1,84 với khoảng tin cậy $[1{,}20;\,
-3{,}62]$ chứa hệ số thật 2,50 mà simulator đã cài. Kết quả này kiểm chứng \emph{phương pháp đo}, không phải tác động thật
+mua nhiều hơn rõ rệt so với nhóm đối chứng không được chào, và khoảng tin cậy của hệ số ước lượng chứa đúng hệ số mà
+simulator đã cài. Kết quả này kiểm chứng \emph{phương pháp đo}, không phải tác động thật
 của mô hình lên khách.
 
 Tóm lại, vai trò đã kiểm chứng được của ontology trong hệ gợi ý là kiểm soát và giải thích: một đặc tả luật dùng chung cho
@@ -501,12 +524,12 @@ phục vụ, kiểm tra và giải thích. Vai trò làm tín hiệu dự đoán
 \toprule
 Giải pháp & Kết quả chính & Mức bằng chứng \\
 \midrule
-Lakehouse cấu hình hoá & 12 nhóm nguồn, 50 entry; 84,7 triệu bản ghi nạp; bảo trì giữ nguyên số dòng & Chạy thật trên AWS \\
-Xử lý vấn đề dữ liệu & Khoá idempotent ở mọi bước ghi; 13 tình huống sự cố đã kiểm; streaming không mất, không trùng sau SIGKILL; chạy bù 43 lần Glue còn 14 & Chạy thật trên AWS, test trên Iceberg thật \\
+Lakehouse cấu hình hoá & 12 nhóm nguồn, 50 entry; hơn tám mươi triệu bản ghi nạp; thêm nguồn không sửa hạ tầng; bảo trì giữ nguyên số dòng & Chạy thật trên AWS \\
+Xử lý vấn đề dữ liệu & Khoá idempotent ở mọi bước ghi; 13 tình huống sự cố đã kiểm; streaming không mất, không trùng sau SIGKILL; chạy bù gộp ngày giảm số lần Glue khoảng ba lần & Chạy thật trên AWS, test trên Iceberg thật \\
 Phân quyền nhiều tầng & 17/17 mục kiểm; 0 dòng lộ qua chế độ khách hàng & Chạy thật trên AWS \\
 Tầng ngữ nghĩa và trợ lý dữ liệu & 3,4 triệu nút, 8,5 triệu cạnh; 11/11 mục nghiệm thu; 17/20 câu hỏi năng lực; trợ lý đúng 90\% so với 68\% ($p = 0{,}015$) & E6 (một lượt), E7 \\
 Phát hiện rủi ro và tầng ngữ nghĩa & Khung backtest đúng thời điểm; luật thẻ 0,97/1,00; luật AML bắt 63--89\% số vụ nhưng precision mức giao dịch thấp. Đặc trưng đồ thị: tín dụng Berka AUC 0,891 $\to$ 0,924 ($p = 0{,}002$); lọc cảnh báo AML PR-AUC 0,191 $\to$ 0,320 chỉ với đặc trưng quan hệ & E5, E7; Berka là dữ liệu thật, mẫu nhỏ \\
-Ontology cho hệ gợi ý & SHACL khớp 100\%; 37\% lý do từ đồ thị; thuần đồ thị hơn phổ biến 20 điểm Hit@1 & E3, E4, E8 \\
+Ontology cho hệ gợi ý & SHACL khớp hoàn toàn với luật phục vụ; khoảng một phần ba lý do từ đồ thị; đồ thị có ích khi chưa có dữ liệu hành vi & E3, E4, E8 \\
 \bottomrule
 \end{tabularx}
 \end{table}

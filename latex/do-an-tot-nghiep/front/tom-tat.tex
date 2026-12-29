@@ -15,11 +15,12 @@ thức dựng ngay trong Iceberg. Trên đó, một trợ lý dữ liệu chỉ 
 hành, và mọi câu trả lời phải trích định danh nguồn. Hai luồng phát hiện rủi ro chạy thẳng trên lakehouse: gian lận thẻ
 realtime (Redpanda, ClickHouse, Grafana) có backtest đúng thời điểm, và luật rửa tiền theo kiểu hình giao dịch.
 
-Luồng streaming bị giết giữa chừng vẫn không mất, không trùng bản ghi nào. Phân quyền đạt 17/17 mục kiểm. Đồ thị đạt 3,4
-triệu nút và 8,5 triệu cạnh, qua 11/11 mục nghiệm thu. Trên 50 câu hỏi chung, trợ lý dữ liệu đúng 90\% so với 68\% của
-text-to-SQL (McNemar $p = 0{,}015$). Thêm đặc trưng quan hệ từ đồ thị nâng AUC rủi ro tín dụng trên Berka từ 0,891 lên 0,924 và
-PR-AUC lọc cảnh báo rửa tiền từ 0,191 lên 0,320. Hạn chế chính: phần lớn dữ liệu là dữ liệu mô phỏng hoặc tổng hợp, đánh giá trợ lý
-mới có một lượt, và luật rửa tiền bắt được 63--89\% số vụ nhưng báo nhầm nhiều ở mức giao dịch. Các kết quả vì vậy chứng minh tính đúng của cơ chế, chưa phải chất lượng trên dữ liệu thật.
+Kết quả chạy thật trên AWS cho thấy các cơ chế này hoạt động: luồng streaming bị giết giữa chừng vẫn không mất, không
+trùng bản ghi nào; phân quyền và đồ thị đạt mọi mục kiểm. Trợ lý dữ liệu đúng nhiều hơn rõ rệt so với cách cho mô hình tự
+viết SQL (90\% so với 68\%, $p = 0{,}015$), nhất là ở các câu cần từ chối. Thêm đặc trưng quan hệ từ đồ thị làm tốt hơn
+có ý nghĩa cả mô hình rủi ro tín dụng trên Berka lẫn việc xếp hạng lại cảnh báo rửa tiền. Hạn chế chính: phần lớn dữ liệu
+là dữ liệu mô phỏng hoặc tổng hợp, đánh giá trợ lý mới có một lượt, và luật rửa tiền còn báo nhầm nhiều ở mức giao dịch.
+Các kết quả vì vậy chứng minh tính đúng của cơ chế, chưa phải chất lượng trên dữ liệu thật.
 
 \begin{flushright}
 Sinh viên thực hiện\\

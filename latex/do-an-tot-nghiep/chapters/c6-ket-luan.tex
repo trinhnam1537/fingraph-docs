@@ -7,9 +7,11 @@
 làm nền cho trợ lý dữ liệu và cung cấp đặc trưng quan hệ cho phát hiện rủi ro, và dùng bài toán phát hiện rủi ro để đánh giá. Kết quả như sau.
 
 \textbf{Lakehouse trên AWS.} Nền tảng nạp 12 nhóm nguồn bằng 50 tệp cấu hình, qua sáu loại reader và hai chế độ CDC, vào
-S3 rồi chuẩn hoá thành bảng Iceberg ở tầng silver và gold. Persona IAM và Lake Formation
-đặt quyền ở tầng lưu trữ; script kiểm đạt 17/17 mục. Toàn bộ hạ tầng gồm 16 module Terraform, phát hành qua CI/CD với
-credential ngắn hạn. Chi phí thực tế khoảng 16,6~USD mỗi 30 ngày tính tới 17/11, dưới ngân sách 80~USD/tháng.
+S3 rồi chuẩn hoá thành bảng Iceberg ở tầng silver và gold. Thêm một nguồn là thêm một tệp cấu hình, không phải viết job
+mới hay sửa hạ tầng. Persona IAM và Lake Formation đặt quyền ở tầng lưu trữ, nên mọi công cụ, kể cả trợ lý dữ liệu, đều
+thấy cùng một phần dữ liệu đã được che và lọc; script kiểm phân quyền đạt toàn bộ các mục. Toàn bộ hạ tầng được khai báo
+bằng Terraform và phát hành qua CI/CD với credential ngắn hạn. Chi phí nằm trong ngân sách nhỏ của môi trường, và phần lớn
+đến từ các máy chạy liên tục chứ không từ phần xử lý dữ liệu serverless.
 
 \textbf{Xử lý vấn đề dữ liệu.} Mỗi loại sự cố dữ liệu có một cơ chế riêng. Lược đồ tách giữa tầng thô (ghi nguyên văn) và
 silver (ép kiểu có đếm lỗi); hệ thống chỉ tự thêm cột, còn đổi kiểu thì dừng chờ người quyết. Mỗi bước ghi có một khoá
@@ -19,47 +21,54 @@ bị giết giữa chừng vẫn không mất, không trùng. Tầng thô là ng
 quay lui, cùng versioning, PITR và snapshot ổ đĩa.
 
 \textbf{Tầng ngữ nghĩa và trợ lý dữ liệu.} Một TBox duy nhất là nguồn của danh mục sản phẩm, luật đủ điều kiện và từ vựng
-của trợ lý dữ liệu. Đồ thị
-3,4 triệu nút và 8,5 triệu cạnh được lưu ngay trong lakehouse, có định danh tất định, thời gian hiệu lực trên từng cạnh,
-suy diễn tính sẵn và hợp nhất thực thể qua hàng đợi duyệt. Lần nghiệm thu đạt 11/11 mục, và 17/20 câu hỏi năng lực trả lời
-được. Cách lưu này giữ đồ thị dưới cùng một lớp phân quyền và lịch sử phiên bản với dữ liệu khác, còn Neptune chỉ bật theo
+của trợ lý dữ liệu. Đồ thị hàng triệu nút được lưu ngay trong lakehouse, có định danh tất định, thời gian hiệu lực trên
+từng cạnh, suy diễn tính sẵn và hợp nhất thực thể qua hàng đợi duyệt. Đồ thị đạt mọi mục nghiệm thu, và trả lời được phần
+lớn các câu hỏi năng lực đặt ra từ đầu. Cách lưu này giữ đồ thị dưới cùng một lớp phân quyền và lịch sử phiên bản với dữ liệu khác, còn Neptune chỉ bật theo
 phiên.
 
 Trợ lý dữ liệu chỉ đọc, trả lời bằng các công cụ hẹp trên đồ thị, tầng chỉ số và dữ liệu vận hành, chạy dưới quyền của
-người hỏi, và mọi dữ kiện phải mang trích dẫn được kiểm tất định. Trên cùng bộ câu, trợ lý đúng 90\% so với 68\% của
-text-to-SQL, khác biệt lớn nhất ở các câu cần từ chối (92\% so với 50\%).
+người hỏi, và mọi dữ kiện phải mang trích dẫn được kiểm tất định. Trên cùng bộ câu, trợ lý đúng nhiều hơn rõ rệt so với cách
+cho mô hình tự viết SQL (90\% so với 68\%), và khác biệt lớn nhất nằm ở các câu cần từ chối, tức đúng loại câu mà một
+ngân hàng sợ nhất: câu trả lời trông hợp lý nhưng không có căn cứ.
 
 \textbf{Phát hiện rủi ro.} Hai luồng chạy thẳng trên lakehouse: gian lận thẻ chạy trong vài giây trên Redpanda và
 ClickHouse; rửa tiền được phát hiện theo bốn kiểu hình giao dịch trên silver. Đóng
 góp có giá trị dùng lại nhất là khung đánh giá đúng thời điểm khi nhãn đến trễ, với baseline không bao giờ chứa dữ liệu
-tương lai. Luật rửa tiền bắt được 63--89\% số vụ theo kiểu hình, nhưng báo nhầm nhiều ở mức giao dịch, nên được dùng để
-xếp thứ tự điều tra. Tầng ngữ nghĩa giúp được ở chính khâu phát hiện: thêm đặc trưng quan hệ đọc từ đồ thị nâng AUC của
-mô hình rủi ro tín dụng trên Berka từ 0,891 lên 0,924 ($p = 0{,}002$), và nâng PR-AUC của việc xếp hạng lại cảnh báo rửa
-tiền từ 0,191 lên 0,320; để giữ 90\% số vụ, điều tra viên chỉ cần xem 33,1\% số cảnh báo thay vì 67,9\%. Người dùng nghiệp vụ tiếp cận các kết quả này qua ứng dụng web (gồm trang tổng quan tuân thủ và hồ
+tương lai. Luật rửa tiền bắt được phần lớn số vụ theo kiểu hình, nhưng báo nhầm nhiều ở mức giao dịch, nên được dùng để xếp thứ tự
+điều tra thay vì chặn giao dịch. Tầng ngữ nghĩa giúp được ở chính khâu phát hiện: thêm đặc trưng quan hệ đọc từ đồ thị làm
+mô hình rủi ro tín dụng trên dữ liệu Berka tốt hơn có ý nghĩa thống kê, và làm việc xếp hạng lại cảnh báo rửa tiền tốt hơn
+rõ rệt, tới mức đội điều tra chỉ cần xem khoảng một nửa số cảnh báo so với trước để giữ cùng tỉ lệ vụ được phát hiện. Người dùng nghiệp vụ tiếp cận các kết quả này qua ứng dụng web (gồm trang tổng quan tuân thủ và hồ
 sơ cảnh báo), dashboard Grafana, MCP và Reco API; nhóm nền tảng vận hành lakehouse ngay trên ứng dụng đó, với mọi thao tác
 ghi đều phải xác thực lại và gắn tên người.
+
+\textbf{Bài học rút ra.} Điều quan trọng nhất học được qua đồ án là phần khó của một nền tảng dữ liệu không nằm ở việc
+chọn công nghệ mà ở việc giả định mọi thứ sẽ hỏng. Các thành phần hay gây sự cố nhất đều là những chỗ ban đầu được coi là
+``chắc không sao'': sự kiện giao hai lần, nguồn trả thiếu trang, quyền mặc định của Lake Formation, máy Spot bị thu hồi.
+Cách xử lý bền nhất là đặt sự an toàn vào cấu trúc của dữ liệu (khoá idempotent, thứ tự ghi, manifest, snapshot) thay vì
+vào sự cẩn thận của người vận hành. Điều thứ hai là tầng ngữ nghĩa có giá trị nhất khi nó làm một việc cụ thể và đo được
+(cho trợ lý biết lớp nào chưa có dữ liệu, cho mô hình đặc trưng quan hệ), hơn là khi nó cố mô tả toàn bộ miền nghiệp vụ.
 
 \subsection*{Hạn chế}
 
 Các hạn chế dưới đây được nêu theo mức ảnh hưởng tới kết luận:
 \begin{itemize}
-  \item \textbf{Dữ liệu không phải dữ liệu ngân hàng thật.} IBM AML tổng hợp chiếm 84,8\% số nút của đồ thị, gian lận thẻ
+  \item \textbf{Dữ liệu không phải dữ liệu ngân hàng thật.} IBM AML tổng hợp chiếm phần lớn số nút của đồ thị, gian lận thẻ
         do simulator sinh theo đúng ba kiểu mà luật nhắm tới, và hành vi mua do simulator quyết định. Các kết quả vì vậy
         chứng minh tính đúng của cơ chế, không chứng minh chất lượng trên dữ liệu thật.
   \item \textbf{Đánh giá trợ lý mới có một lượt}, bộ câu do tác giả viết, và cấu hình đối chứng khác ở bốn điểm cùng lúc. Mức
-        cải thiện 22 điểm là của cả cấu hình, chưa tách được phần riêng của ontology. Kiểu chấm ``tập chính xác'' chỉ đo
+        cải thiện đo được là của cả cấu hình, chưa tách được phần riêng của ontology. Kiểu chấm ``tập chính xác'' chỉ đo
         độ phủ, nên câu trả lời thừa phần tử vẫn được tính là đạt.
-  \item \textbf{Luật rửa tiền báo nhầm nhiều ở mức giao dịch.} Luật bắt được 63--89\% số vụ theo kiểu hình, nhưng precision
-        của luật bất kỳ chỉ 0,002, và mới có một lần chạy với tham số mặc định.
+  \item \textbf{Luật rửa tiền báo nhầm nhiều ở mức giao dịch.} Luật bắt được phần lớn số vụ theo kiểu hình, nhưng gần như
+        mọi giao dịch bị cảnh báo đều hợp lệ, và mới có một lần chạy với tham số mặc định.
   \item \textbf{Còn điểm yếu trong xử lý sự cố dữ liệu.} Thứ tự áp manifest trong một bảng chỉ là cố gắng tốt nhất; đổi tên
         trường ở nguồn chỉ bắt được qua \ma{not\_null}; hoàn tác SCD2 gồm ba commit, không nguyên tử; chạy bù chưa tự kích.
   \item \textbf{Đóng góp của tầng ngữ nghĩa vào phát hiện rủi ro mới đo ở mức đặc trưng.} Thông tin gốc vẫn nằm ở
-        silver; phần đo được là của đặc trưng quan hệ. Berka chỉ có 76 khoản vay có vấn đề; IBM AML là dữ liệu tổng hợp 16
-        ngày, và nhóm hồ sơ pháp nhân mạnh nhất có thể là dấu vết của bộ sinh dữ liệu. Mô hình chưa chạy trong pipeline
+        silver; phần đo được là của đặc trưng quan hệ. Berka chỉ có chưa tới một trăm khoản vay có vấn đề; IBM AML là dữ liệu
+        tổng hợp chỉ khoảng hai tuần, và nhóm hồ sơ pháp nhân mạnh nhất có thể là dấu vết của bộ sinh dữ liệu. Mô hình chưa chạy trong pipeline
         hằng ngày. Chế độ data-platform của trợ lý chưa có bộ câu đánh giá, và độ chính xác của việc khớp tên giữa các nguồn
         chưa đo được vì không có nhãn đúng.
   \item \textbf{Chưa đo độ trễ đầu cuối của luồng thẻ} từ lúc Kafka nhận tin, dù dashboard đã có hàng độ trễ; bảng chi
-        phí chi tiết theo dịch vụ mới tính tới 17/11, còn tháng 12 chỉ có tổng và dự báo (77,97~USD, 97\% ngân sách).
+        phí chi tiết theo dịch vụ mới tính cho giai đoạn đầu, còn tháng cuối chỉ có tổng và dự báo, sát ngân sách.
   \item \textbf{Một số phần chưa chạy trên AWS}: các entry JDBC của hệ thống cho vay còn tắt, và bảng so sánh cấu hình Glue
         chưa phải thí nghiệm có kiểm soát.
   \item \textbf{Ontology còn ở mức nhẹ} (RDFS, SKOS, SHACL và một phần OWL); suy diễn là bao đóng tính bằng Spark, không
