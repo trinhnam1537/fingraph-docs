@@ -1368,7 +1368,26 @@ aws scheduler list-schedules --group-name fingraph-dev-jobs --profile fg-de-mcp 
 aws scheduler get-schedule --group-name fingraph-dev-jobs --name src-santander_train --profile fg-de-mcp
 ```
 
-Kết quả tạo lịch: 30/30 lịch `ENABLED`, `at(2026-12-29T18:26:00)`, múi giờ UTC. Kết quả chạy: xem dòng bổ sung bên dưới.
+Kết quả tạo lịch: 30/30 lịch `ENABLED`, `at(2026-12-29T18:26:00)`, múi giờ UTC.
+
+Kết quả chạy (RUN# trong `src-job-log`, xong lúc 18:40Z): **12 SUCCESS, 9 NO_DATA, 9 FAILED**; 10 job silver đi sau SUCCEEDED.
+- NO_DATA (đúng, không có file mới so với mốc): 4 entry aml, `cards_chargebacks`, `paysim_eod`, `paysim_labels`,
+  `onedrive_uploads`, `lending_default_labels` (`_inbox/lending/labels/` trống).
+- FAILED: 9 entry berka. `relational.fel.cvut.cz:3306` (MariaDB công khai của CTU) không kết nối được, cả từ Glue
+  (`Errno 99` / `Communications link failure`) lẫn từ máy cá nhân (cổng 3306 và HTTPS đều không phản hồi, DNS vẫn ra
+  147.32.80.128). Lỗi phía nguồn ngoài; `silver_berka` giữ nguyên dữ liệu cũ. Chạy lại khi CTU sống lại.
+- `opensanctions_delta` lần đầu FAILED đúng thiết kế: `MAT LIEN TUC`, mốc `20261101194958-ois` cũ hơn bản delta cũ nhất
+  nguồn còn giữ (`20261204194704-its`). Vì `opensanctions_entities` (CDC5) vừa nạp đủ lúc 18:26Z, đã xoá
+  `CKPT#LATEST` (lịch sử `CKPT#<iso>` vẫn còn) và chạy lại: SUCCESS.
+
+```powershell
+aws dynamodb delete-item --table-name fingraph-dev-src-job-log --profile fg-de-mcp `
+  --key '{\"job_name\":{\"S\":\"opensanctions_delta\"},\"run_key\":{\"S\":\"CKPT#LATEST\"}}'
+aws lambda invoke --function-name fingraph-dev-trigger --profile fg-de-mcp --cli-binary-format raw-in-base64-out `
+  --payload '{\"job_id\":\"src.opensanctions_delta\"}' out.json
+```
+
+Mỗi job hỏng gửi 2 mail (rule `glue-job-failed` và `sfn-failed`), nên 10 lần FAILED thành khoảng 20 mail.
 
 **Hoàn tác:** lịch `at()` chỉ chạy một lần, xong thì nằm yên. Lần deploy ETL kế tiếp, `config-sync` thấy
 `config_origin = hotfix` nên in cảnh báo, ghi lại `schedule_enabled`/`schedule_expression` theo YAML (đang tắt), và
