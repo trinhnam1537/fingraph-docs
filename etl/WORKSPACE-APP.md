@@ -131,3 +131,33 @@ Code: `apps/web/monitor.py` gồm các hàm thuần (test ở `tests/web/test_mo
 | M5 | Lần chạy → Log | `/jobs/<id>?run=<run_id>` mở sẵn log của lần chạy đó |
 | M6 | Kéo trang xuống ở mọi tab | Hàng tab không đè lên bảng; menu ⋯ đóng khi cuộn |
 
+
+## 8. Trợ lý AI cho data-platform (`/tro-ly`, 12-29)
+
+Trước đây trang Trợ lý AI chỉ có tool nghiệp vụ (đồ thị tri thức, bảng gold, gợi ý sản phẩm) chạy dưới persona `analyst`. Người thuộc nhóm data-platform hỏi "job nào lỗi" thì trợ lý không có dữ liệu để trả lời. Từ PR ETL #86, cả hai nhóm dùng chung một trợ lý, nhưng bộ tool khác nhau theo chế độ đăng nhập:
+
+| Chế độ | Tool | Quyền đọc |
+|---|---|---|
+| Nhân viên (`staff`) | Như cũ: `describe`, `find_entity`, `customer_360`, `recommend`, `why_not`, `metric`, `query`... | persona `analyst` (Lake Formation che cột PII) |
+| Data-platform | Tool nghiệp vụ ở trên, cộng 11 tool vận hành: `platform_overview`, `list_jobs`, `job_detail` (gồm cả flow), `run_logs`, `failed_runs`, `freshness`, `checkpoint`, `streaming_status`, `lineage`, `lake_sql`, `clickhouse_sql` | Tool vận hành dùng quyền đọc của app, tức cùng dữ liệu với trang Workspace và Giám sát. `lake_sql` dùng persona data engineer chỉ đọc. `clickhouse_sql` đi qua Grafana, user `readonly_rt` (tối đa 30 giây, 256 MB). |
+
+Nguyên tắc:
+- **Trợ lý chỉ đọc.** Không có tool nào ghi. Muốn chạy, dừng, tạm dừng lịch hay sửa checkpoint / config, trợ lý chỉ ra tab cần bấm trên trang Job hoặc Streaming; người dùng tự bấm và app hỏi lại MFA.
+- **Mỗi kết quả tool có `cite_id`.** Câu trả lời trích nguồn dạng `[ops:<id>]` và phải qua bước kiểm grounding như các trích dẫn `[uid:…]`. Từ PR ETL #90, giao diện không hiện các mã này nữa (không số mũ, không ô "nguồn"); server vẫn kiểm, câu không qua thì hiện cảnh báo "số liệu không khớp dữ liệu đã tra".
+- Mọi câu SQL trợ lý chạy đều ghi audit `assistant_sql` (xem ở Giám sát › Nhật ký). Bảng gợi ý chỉ đọc được qua `recommend` / `why_not`, nên khách nhóm đối chứng vẫn được ẩn.
+- Giờ trong kết quả tool là UTC. Trợ lý được dặn ghi rõ "UTC" trong câu trả lời.
+- Hạn mức 30 câu/ngày dùng chung với chế độ nhân viên.
+
+### Link AWS Console, ARN, lệnh AWS CLI (PR ETL #91)
+
+Tool `aws_resources` có ở cả trợ lý dữ liệu lẫn trợ lý sử dụng, chỉ cho nhóm data-platform:
+- **Danh mục đọc thật từ AWS.** Gồm Step Functions, Lambda, Glue job / trigger / crawler / workflow, bảng DynamoDB, bucket S3, Athena workgroup, máy EC2, log group, lọc theo tiền tố `fingraph-dev-`. App đọc bằng phiên chỉ liệt kê (`inventory_policy`) và nhớ kết quả 10 phút.
+- **Hỏi theo job** (`src.*`, `slv.*`, `xfm.*`): trả chuỗi Lambda `fingraph-dev-trigger` → Step Functions `fingraph-dev-job-runner` → Glue job, kèm log group, bảng cấu hình / nhật ký, YAML trên GitHub và link của lần chạy gần nhất. Lệnh CLI có sẵn: chạy thử (`dry_run`), chạy thật, đọc 5 lần chạy gần nhất, xem log lỗi.
+- **Chỉ giữ link có trong kết quả tool.** App bỏ mọi link khác trong câu trả lời, chỉ giữ chữ. Link trong app chỉ nhận các trang có trên menu.
+- **Bấm link:** link AWS Console mở qua app (hỏi lại MFA, ghi audit `ws_aws_console`); link GitHub mở tab mới.
+- **Lệnh CLI** dùng profile `fg-de-mcp` (`scripts/iam/assume-all.ps1`). Chạy / dừng job vẫn nên bấm trên app để có MFA và nhật ký.
+- **Mẫu link chưa bấm thử:** state machine, Lambda, EC2, S3, Athena workgroup, Glue trigger / crawler / workflow (kết quả tool có `console_note`). Các mẫu Glue job, DynamoDB, CloudWatch log thì app đã dùng từ trước.
+
+Câu mẫu: "Cho tôi link Step Functions và Glue job của src.corebank_trans", "Lệnh CLI xem 5 lần chạy gần nhất của slv.corebank_trans", "Bucket S3 lakehouse tên gì, link Console?".
+
+Câu mẫu để demo: "Hôm nay hệ thống có ổn không? Job nào lỗi, vì sao?", "Luồng streaming thẻ có đang trễ không? Lag bao nhiêu?", "Checkpoint của src.corebank_trans đang ở mốc nào?", "Bảng silver nào đang quá hạn độ tươi, ảnh hưởng tới đâu?".

@@ -1282,6 +1282,284 @@ Kiểm 12-26 03:56Z: `mv_consumer_lag` Scheduled, lần đầu ghi 3 partition `
 
 **MCP.** Xem mục 8 (12-26: chuyển sang AWS MCP Server).
 
+### Trợ lý AI trong app dùng model rẻ hơn (12-29), ĐÃ merge + deploy
+
+ETL PR #89 (CI và Deploy dev xanh). Từ 12-29 trợ lý dữ liệu (`/tro-ly`) gọi Sonnet 4.6, trợ lý sử dụng (`/huong-dan`)
+gọi Haiku 4.5. Trước đó cả hai đều gọi Opus 4.6 qua Bedrock (`bedrock-runtime`, IAM role của EC2).
+
+| Trợ lý | Model ID | Giá niêm yết Anthropic, USD / 1 triệu token vào / ra |
+|---|---|---|
+| Dữ liệu | `global.anthropic.claude-sonnet-4-6` | 3 / 15 (Opus 4.6 là 5 / 25) |
+| Sử dụng | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 1 / 5 |
+
+Giá Bedrock tính riêng, xem trang giá Bedrock. Đánh giá agent (`agent/eval`) vẫn chạy Opus 4.6 để số liệu đồ án lặp lại được.
+
+**Đổi model không cần sửa code:** đặt biến môi trường `FINGRAPH_AI_MODEL` / `FINGRAPH_HELP_MODEL` cho container app, rồi deploy lại.
+Haiku 4.5 không nhận adaptive thinking / effort; `agent.loop.model_params` tự bỏ hai tham số này.
+
+**Kiểm quyền gọi model** (profile `fingraph-mcp`, mỗi model một câu ngắn):
+```bash
+python - <<'PY'
+import anthropic
+c = anthropic.AnthropicBedrock(aws_profile="fingraph-mcp", aws_region="ap-southeast-1")
+for m in ["global.anthropic.claude-sonnet-4-6", "global.anthropic.claude-haiku-4-5-20251001-v1:0"]:
+    print(m, c.messages.create(model=m, max_tokens=20, messages=[{"role": "user", "content": "ping"}]).content[0].text)
+PY
+```
+Kết quả 12-29: Sonnet 4.6, Haiku 4.5 và Opus 4.6 gọi được. Sonnet 5.5 và Haiku 5.5 trả 403 "not available for this account";
+muốn dùng phải xin quyền model trong Bedrock console.
+
+### Role data engineer đọc được lịch EventBridge Scheduler và rule EventBridge (12-29), ĐÃ apply
+
+Infra PR #70 (modules/governance/iam.tf, statement `LichChayLietKe` và `LichChayDoc`) cùng ETL PR #94 (tool `aws_resources` của
+trợ lý thêm loại `schedule` và `event_rule`). Lý do: trợ lý không tra được lịch sourcing. Lịch sourcing là **EventBridge
+Scheduler**, không phải rule: group `fingraph-dev-jobs`, mỗi entry bật lịch có một schedule `src-<job>` (do Lambda
+`schedule-sync` tạo), gọi Lambda `fingraph-dev-trigger`. Rule EventBridge của dự án: `job-succeeded` (chuỗi job),
+`glue-job-failed`, `sfn-failed`, `data-watchdog` (rate 15 phút). Quyền mới chỉ để đọc (List/Get/Describe trên tài nguyên
+`fingraph-dev-*`, bus default, lịch `default/fingraph-dev-*`); không tạo, sửa hay xoá được lịch.
+
+**Apply:** apply có chọn lọc, **phải có `-refresh=false`** vì máy Kafka đã bị thu hồi (mục dưới). Nếu refresh, plan
+kéo theo dựng lại máy Kafka; còn đặt `-var kafka_enabled=false` thì plan xoá 14 file cấu hình ClickHouse/Grafana trên S3.
+```bash
+cd terraform/envs/dev   # repo hạ tầng, main >= fe51d1a, profile TerraformAdmin (assume-all.ps1)
+AWS_PROFILE=fingraph-mcp terraform plan -refresh=false -target='module.governance.aws_iam_role_policy.persona["data_engineer"]' -out=de.plan
+# kiểm: "0 to add, 1 to change, 0 to destroy" và chỉ có dòng thêm (+)
+AWS_PROFILE=fingraph-mcp terraform apply de.plan
+```
+**Kiểm** (profile data engineer):
+```bash
+aws scheduler list-schedules --profile fg-de-mcp --region ap-southeast-1
+aws events list-rules --name-prefix fingraph-dev --profile fg-de-mcp --region ap-southeast-1
+aws events list-targets-by-rule --rule fingraph-dev-job-succeeded --profile fg-de-mcp --region ap-southeast-1
+```
+Kết quả 12-29: đọc được cả ba. Group `fingraph-dev-jobs` trống vì **không entry sourcing nào bật lịch** (cả 110 entry có
+`schedule_enabled = false` trong YAML); lịch duy nhất là `default/fingraph-dev-recsys-weekly` (ENABLED, `cron(0 22 ? * SUN *)`
+giờ Việt Nam). Sourcing hiện chỉ chạy khi bấm tay hoặc theo chuỗi job.
+
+### Máy Kafka bị AWS thu hồi Spot (12-29, 10:44 giờ VN), luồng streaming đã dừng
+
+CloudTrail có `BidEvictedEvent` lúc 2026-12-29T10:44+07:00; máy `i-0f1064eac4a064a7e` (t3.medium spot) đã bị xoá. Từ lúc đó
+Redpanda, ClickHouse, Grafana trên máy và các job streaming không chạy (đúng ý: demo streaming đã xong, cần tắt luồng).
+Ổ dữ liệu `vol-0614bbf05b095af9e` (50 GB) vẫn còn, đang `available` (tháo rời), DLM vẫn snapshot hằng ngày.
+Neptune `fingraph-dev-graph` vẫn `available` (db.t4g.medium), không tắt.
+
+**Lưu ý:** state Terraform vẫn ghi máy cũ. Lần apply đầy đủ kế tiếp (refresh) sẽ **dựng máy Kafka mới** và gắn lại ổ dữ liệu,
+vì `kafka_enabled = true`. Muốn giữ luồng tắt lâu dài thì đặt `kafka_enabled = false` trước lần apply đầy đủ đó (khi ấy
+14 file cấu hình ClickHouse/Grafana trên S3 bị xoá, bật lại thì Terraform tải lên lại). Muốn bật lại streaming: apply đầy
+đủ (refresh) để dựng máy, rồi `sudo /opt/fingraph/bin/streaming.sh start` qua SSM.
+
+### Bật lại luồng streaming thẻ, kiểm Neptune (12-28, 14:51Z), ĐÃ chạy
+
+- `sudo /opt/fingraph/bin/streaming.sh start` qua SSM trên `i-0f1064eac4a064a7e`. Kết quả:
+  - cờ `BAT tu 2026-12-28T14:51:26Z`;
+  - 4 unit `enabled / active`;
+  - ClickHouse ingest MV 1;
+  - lag 0.
+- Neptune `fingraph-dev-graph` không bị dừng từ 12-27 (vẫn `available`):
+  - engine `healthy`, khởi động 12-27 03:35Z;
+  - `MATCH (n) RETURN count(n)` qua `fingraph-dev-neptune-ops` ra 972.039 đỉnh;
+  - `neptune-session.ps1 summary` báo "Statistics are disabled". Đây là cấu hình sẵn của cụm, không phải lỗi; đếm bằng action `query`.
+
+**Tắt khi xong:** `streaming.sh stop` và `neptune-session.ps1 stop -Profile fingraph-mcp`.
+
+### Tắt tạm luồng streaming thẻ (12-27, 16:10Z), ĐÃ chạy
+
+Tắt theo yêu cầu, hôm sau chạy tiếp. Lệnh chạy qua SSM trên máy Kafka `i-0f1064eac4a064a7e` (`fingraph-dev-kafka`, profile fingraph-mcp):
+
+```
+sudo /opt/fingraph/bin/streaming.sh stop
+```
+
+Kết quả:
+- cờ `TAT`;
+- `fingraph-cards-stream.service`, `fingraph-kafka-sink.timer`, `fingraph-stream-iceberg.service`, `fingraph-stream-dynamo.timer` đều `disabled / inactive`;
+- ClickHouse ingest MV về 0;
+- lag `fingraph-rt-clickhouse` 0, `fingraph-src-stream-iceberg` 0.
+
+`fingraph-kafka-sink.service` và `fingraph-stream-dynamo.service` hiện `failed`. Lý do: lệnh stop cắt hai lần chạy vừa khởi động lúc 16:09:57 (TERM 16:10:02). Hai lần chạy đó chưa ghi gì:
+- mốc kafka-sink vẫn là SUCCESS 16:04:29 (`{'0': '373921', '1': '380233', '2': '361953'}`);
+- lần sau đọc tiếp từ mốc này.
+
+Máy Kafka (Redpanda, ClickHouse, Grafana, Postgres) vẫn chạy.
+
+**Bật lại:** `sudo /opt/fingraph/bin/streaming.sh start` qua SSM trên cùng máy. Bật trong vòng 7 ngày (retention topic), tức trước 01-03-2027. Kiểm bằng `streaming.sh status`.
+
+### Job Glue bảo trì Iceberg cho bảng streaming `stg_stream` (12-27), ĐÃ merge + apply + chạy thử
+
+**Vì sao.** Bảng `stg_stream.card_events` do `fingraph-stream-iceberg` commit mỗi phút: khoảng 1.440 file 23 KB và chừng ấy snapshot mỗi ngày. Athena và job DynamoDB đọc chậm dần, metadata phình to. Lệnh tay `scripts/iceberg_maintenance.py` cần máy có credential DE, nên giao việc này cho một job Glue chạy theo lịch.
+
+**Đã dựng** (repo hạ tầng #67, #68, #69; repo ETL #82):
+- **Job `fingraph-dev-stream-iceberg-maint`:**
+  - G.1X × 2, timeout 60 phút, chạy một lần mỗi lúc;
+  - dùng lại `silver/main.py --MODE maintain` với `--DATABASES stg_stream`;
+  - giữ snapshot 1 ngày (ít nhất 60 snapshot); xoá file mồ côi cũ hơn 2 ngày; gộp về khoảng 64 MB, chỉ gộp khi có từ 5 file trở lên.
+- **Lịch:** trigger `cron(0 19 * * ? *)`, tức 02:00 giờ VN; tắt hoặc bật bằng biến `stream_maintenance_enabled` trong `terraform.tfvars`.
+- **`--CONCURRENT_WRITES true`** (ETL #82, `transforms/ops/iceberg_maintenance.py`). Luồng sink vẫn ghi trong lúc gộp, nên số dòng trước và sau khác nhau là bình thường. Chế độ này không so tổng số dòng nữa. Thay vào đó, với mỗi snapshot `replace` do job tạo ra, nó so số dòng với snapshot cha (`VERSION AS OF`); lệch là báo lỗi bước.
+- **Lake Formation:** role silver có ALL trên database và bảng `stg_stream` (`governance/lakeformation.tf`: `stream_maint_db`, `stream_maint_tables`).
+- **Connection pool S3FileIO = 4000** (`spark.sql.catalog.glue_catalog.http-client.apache.max-connections`).
+  - Hai lần chạy đầu, với mặc định rồi 500, `rewrite_data_files` lỗi hết khoảng 1.260 file: `ConnectionPoolTimeoutException: Timeout waiting for connection from pool`.
+  - Nguyên nhân: Iceberg mở mọi file của một task cùng lúc (`BaseReader.loadAllTasks`), mỗi file giữ một kết nối.
+  - Bước expire / orphan vẫn chạy được, và job vẫn báo SUCCEEDED. Phải đọc dòng `[maint]` trong log output mới thấy `failed_data_files_count`.
+
+**Apply có chọn lọc:**
+```bash
+cd terraform/envs/dev
+eval "$(aws configure export-credentials --profile fingraph-mcp --format env)"; export AWS_REGION=ap-southeast-1
+terraform plan -out=/tmp/maint.plan \
+  -target='module.silver.aws_glue_job.stream_maintenance[0]' -target='module.silver.aws_glue_trigger.stream_maintenance[0]' \
+  -target='module.governance.aws_lakeformation_permissions.stream_maint_db[0]' \
+  -target='module.governance.aws_lakeformation_permissions.stream_maint_tables[0]'
+terraform apply /tmp/maint.plan
+```
+
+**Chạy tay và kiểm kết quả:**
+```bash
+export AWS_REGION=ap-southeast-1
+R=$(aws glue start-job-run --profile fg-de-mcp --job-name fingraph-dev-stream-iceberg-maint --query JobRunId --output text)
+# chờ SUCCEEDED (khoảng 6–8 phút), rồi đọc dòng tổng kết
+MSYS_NO_PATHCONV=1 aws logs filter-log-events --profile fg-de-mcp --log-group-name /aws-glue/jobs/output \
+  --log-stream-name-prefix $R --filter-pattern '?rewrite_data_files ?TONG' --query "events[].message" --output text
+```
+
+**Kết quả lần chạy `jr_a240c677…` (389 giây):**
+- data file 1.275 → **5**; dung lượng 29,2 → **11,3 MB**;
+- `rewritten_data_files_count` 1.276, `failed_data_files_count` 0, `failed_steps` 0;
+- số dòng 201.065 → 201.419 (sink ghi thêm trong lúc chạy).
+
+**Chi phí:** khoảng 2 DPU × 7 phút mỗi ngày ≈ 0,1 USD/ngày.
+
+**Tắt:** đặt `stream_maintenance_enabled = false`, rồi apply lại các target trên. Terraform gỡ job, trigger và quyền LF.
+
+### Xác thực lại (step-up) chỉ nhập mã MFA (12-27), ĐÃ merge + apply + deploy
+
+**Vì sao.** Thao tác nhạy cảm trên app (dừng job, sửa checkpoint, mở Console) cần xác thực lại sau 60 phút. Trước đây popup mở lại toàn bộ màn đăng nhập Cognito. Bạn muốn popup chỉ hỏi mã MFA của tài khoản đang dùng.
+
+**Cách làm:**
+- **Repo hạ tầng #66** (`modules/portal/public.tf`): app client Cognito thêm scope `aws.cognito.signin.user.admin`, ở cả `allowed_oauth_scopes` lẫn `client_kwargs` trong TOML auth ở SSM. Có scope này thì access token của người dùng gọi được `VerifySoftwareToken`.
+- **Repo ETL #81** (`apps/web/login.py`):
+  - token được giữ trong RAM của server (một worker uvicorn); cookie chỉ chứa id ngẫu nhiên;
+  - `POST /api/auth/stepup` nhận mã 6 số và gọi `VerifySoftwareToken`;
+  - sai 5 lần trong 5 phút thì trả 429; một mã đã dùng bị chặn trong 120 giây;
+  - mỗi lần xác thực lại được ghi audit `stepup`;
+  - nếu không kiểm được (server khởi động lại nên mất token, token hết hạn, hoặc tài khoản chưa có TOTP), popup chuyển sang đăng nhập Cognito đầy đủ như cũ.
+- **Cũng trong ETL #81:**
+  - trang Giám sát hiện job streaming, mỗi lần chạy có link Step Functions / Glue;
+  - trang Chi phí có ô chi phí cho từng job streaming (ước tính theo thời gian chạy, nút "Đo lại ngay");
+  - Athena trả lời rõ khi truy vấn cột metadata Iceberg (`committed_at`... phải đọc từ bảng `"card_events$snapshots"`).
+
+**Apply có chọn lọc:**
+```bash
+terraform plan -out=/tmp/stepup.plan -target='module.portal.aws_cognito_user_pool_client.portal[0]' -target='module.portal.aws_ssm_parameter.auth[0]'
+terraform apply /tmp/stepup.plan
+```
+
+Plan có thể kéo theo Lambda `recsys_api`, do hash zip lệch khi build trên Windows. Trước khi apply, kiểm sha256 của `reco_api.py` đang chạy có bằng bản local không (12-27: bằng nhau, Lambda vẫn Active).
+
+**Deploy app:** merge ETL thì CI đẩy image lên ECR, rồi timer portal-deploy trên EC2 (2 phút một lần) kéo image mới. Kiểm: `/fingraph/dev/etl/release` = commit merge, container chạy đúng tag đó.
+
+**Quay lại như cũ:** revert ETL #81 là đủ, vì scope thừa không gây hại. Muốn gỡ cả scope thì revert hạ tầng #66 rồi apply 2 target trên. Người dùng phải đăng nhập lại để nhận token mới.
+
+### Data engineer đủ quyền: Step Functions, Glue, Athena, S3, admin Lake Formation (12-27), ĐÃ merge + apply
+
+**Vì sao.** Console mở từ app báo thiếu quyền ở 3 chỗ:
+- Step Functions: `states:DescribeStateMachineForExecution` (role chỉ có 6 action);
+- S3: không thấy danh sách bucket;
+- Lake Formation: `ListLFTags`.
+
+Bạn yêu cầu cho data engineer đủ quyền trên các dịch vụ phục vụ dữ liệu, kể cả Lake Formation.
+
+**Quyền gồm 2 lớp.** Quyền thật = IAM role (repo hạ tầng) ∩ session policy của app; sau đó Lake Formation lọc thêm theo bảng / cột.
+
+**1. IAM role `fingraph-dev-data-engineer`** (repo hạ tầng #64, #65; `modules/governance/iam.tf`):
+- `states:*` trên state machine / execution / express / mapRun `fingraph-dev-*`;
+- `glue:*`. Tạo hoặc sửa định nghĩa job vẫn cần `iam:PassRole` (không cấp), nên job vẫn do Terraform / CI quản lý;
+- `athena:*` trên workgroup của DE và workgroup engine;
+- S3:
+  - `Get*` / `List*` trên bucket lakehouse và bucket kết quả Athena;
+  - ghi được bucket kết quả;
+  - các quyền cấp account mà trang S3 của Console gọi;
+  - **Deny `s3:*` trên bucket `fingraph-tfstate-*`** (state chứa mật khẩu; managed policy LF cho `ListBucket` trên `*`, nên phải chặn tường minh);
+- Lake Formation:
+  - DE chuyển từ `read_only_admins` sang **`admins`** (`envs/dev/main.tf`);
+  - gắn managed policy `AWSLakeFormationDataAdmin` (`lakeformation:*` + quyền đọc IAM / Glue cho Console);
+  - policy này **Deny `PutDataLakeSettings`**, nên DE không tự đổi được danh sách admin.
+
+**2. Session policy Console của app** (repo ETL PR #80, `apps/web/workspace.py` `console_policy`): `Allow *`, tức Console có đúng quyền của role, không cắt thêm. Các phiên khác của app (xem, thao tác, checkpoint...) vẫn hẹp như cũ.
+
+**Apply có chọn lọc, làm 2 bước.** Module governance phụ thuộc module catalog. Nếu plan chung một lần, mọi data source của governance bị hoãn và plan hiện cả 4 role persona bị "update".
+
+```bash
+cd terraform/envs/dev
+eval "$(aws configure export-credentials --profile fingraph-mcp --format env)"; export AWS_REGION=ap-southeast-1
+terraform plan -out=/tmp/lf.plan -target='module.catalog.aws_lakeformation_data_lake_settings.this[0]' && terraform apply /tmp/lf.plan
+terraform plan -out=/tmp/iam.plan -target='module.governance.aws_iam_role_policy.persona["data_engineer"]' \
+  -target=module.governance.aws_iam_role_policy_attachment.de_lf_admin && terraform apply /tmp/iam.plan
+```
+
+Lưu ý: ngay sau khi merge, workflow "Terraform Plan" trên main giữ state lock khoảng 1–2 phút (lỗi `PreconditionFailed 412`). Chờ nó chạy xong rồi apply lại.
+
+**Kiểm (profile `fg-de-mcp`):**
+- `describe-state-machine-for-execution` trả `fingraph-dev-job-runner`;
+- `s3api list-buckets` trả 3 bucket;
+- `s3 ls` bucket kết quả Athena OK;
+- `get-public-access-block` OK;
+- `lakeformation list-lf-tags` / `list-permissions` OK;
+- `glue get-jobs` trả 10 job;
+- `s3 ls` bucket tfstate bị `AccessDenied`;
+- `simulate-principal-policy`: `PutDataLakeSettings` = explicitDeny, `GrantPermissions` = allowed;
+- `get-data-lake-settings`: admins = data-engineer, TerraformAdmin, github-actions; read-only = rỗng.
+
+**Quay lại như cũ:** revert #64 và #65, rồi apply lại 2 bước trên. Nhớ gỡ `de_lf_admin` trước, vì nếu không, role vẫn giữ managed policy.
+
+### Một mã MFA cho cả 4 profile, nạp lại Neptune, mở giao diện ClickHouse (12-27), ĐÃ merge + apply
+
+**1. `assume-all.ps1` chỉ hỏi một mã MFA** (repo hạ tầng #62, #63; thay cách "mỗi role một mã" từ 12-12).
+- Mã MFA dùng một lần để assume thẳng TerraformAdmin 12 giờ (`fingraph-mcp` + biến môi trường cho Terraform).
+- `fg-de-mcp`, `fg-analyst-mcp`, `fg-client2-mcp` thành profile `role_arn` + `source_profile = fingraph-mcp` trong `~/.aws/config`,
+  không còn credential tĩnh. CLI / boto3 / MCP tự assume lại mỗi giờ (role chaining tối đa 1 giờ) cho tới khi TerraformAdmin hết hạn.
+- Lần chạy đầu, 3 persona bị `AccessDenied`: AWS **không** mang cờ MFA qua role chaining, nên `aws:MultiFactorAuthPresent = true` trong
+  trust của persona chặn. Sửa ở #63: trust persona thêm statement `AdminChain` cho riêng role TerraformAdmin (biến
+  `admin_chain_role_arns` của `modules/governance`). Không mở thêm quyền: TerraformAdmin có AdministratorAccess, sửa được chính trust
+  này, và chỉ lấy được khi có MFA.
+- Apply có chọn lọc: `-target=module.governance.aws_iam_role.persona`, 0 thêm / 4 đổi (analyst, customer_client_2, data_engineer,
+  ops_viewer) / 0 xoá. Sau apply cả 3 persona assume được (`assumed-role/fingraph-dev-data-engineer/namth-fg-de-mcp`, ...).
+- `-PerRole`: cách cũ, mỗi role một mã, persona giữ credential tĩnh 12 giờ.
+
+```powershell
+. .\scripts\iam\assume-all.ps1                 # mot ma MFA
+. .\scripts\iam\assume-all.ps1 -PerRole        # cach cu, moi role mot ma
+# chay lai thay doi trust (envs/dev, bien AWS_* cua TerraformAdmin):
+terraform plan -target='module.governance.aws_iam_role.persona' -out trust.plan; terraform apply trust.plan
+```
+
+**2. Nạp lại Neptune** (`neptune-session.ps1 -Action start` rồi `-Action load -Profile fingraph-mcp`, scope `aml_investigation`).
+
+| Bước | Kết quả |
+|---|---|
+| Khởi động cụm | `stopped` → `available` khoảng 25 phút |
+| Export Glue `onto.export_neptune` | `jr_95daef22…`, thư mục `_ops/neptune/s20261227T1030/` |
+| Load `53d4e3c3-833b-4cdf-8ca1-8b88c25d2453` | **`LOAD_COMPLETED`, 18.879.161 bản ghi, 149 file, 3.174 giây, 0 lỗi** (parse / kiểu / insert / trùng) |
+| Đếm trên Neptune | **972.039 đỉnh, 1.999.124 cạnh** (12-06: 794.568 / 1.596.654) |
+
+- Bước `summary` cuối script báo 400 "Statistics are disabled": DFE statistics đang tắt, không ảnh hưởng dữ liệu.
+- Chưa đối soát Neptune với Iceberg lần này.
+- Credential 12 giờ nên không còn đứt giữa lần nạp như 12-06.
+- **Tắt sau demo:** `.\scripts\neptune-session.ps1 -Action stop -Profile fingraph-mcp`.
+
+**3. Streaming:** kiểm 27-12 vẫn bật từ 26-12 11:35Z, đủ 5 thành phần. Lag: `fingraph-rt-clickhouse` 3, `fingraph-src-stream-iceberg` 33.
+Nhịp producer lúc 11:20 giờ VN khoảng 30 giao dịch/phút.
+
+**4. Giao diện gốc của ClickHouse** (`/play`, `/dashboard`). Container không publish cổng ra máy chủ, nên forward thẳng tới IP container
+trong mạng Docker (27-12: `172.18.0.4`, đổi khi container khởi động lại):
+
+```powershell
+# IP: sudo docker inspect -f "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}" fingraph-clickhouse-1  (qua SSM)
+aws ssm start-session --profile fingraph-mcp --target $K --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters '{\"host\":[\"172.18.0.4\"],\"portNumber\":[\"8123\"],\"localPortNumber\":[\"8123\"]}'
+# mo http://localhost:8123/play, user grafana, mat khau: sudo cat /data/realtime-secrets/clickhouse_grafana_password
+```
+
+Kiểm: `SELECT count() FROM rt.card_events` = 228.982; `INSERT` bị từ chối `READONLY` qua cả GET và POST.
+
 ### Luồng streaming Kafka → Iceberg staging → DynamoDB (12-26), ĐÃ merge + apply, máy Kafka ĐÃ thay
 
 | Việc | Repo / PR | Trạng thái |
@@ -1291,6 +1569,8 @@ Kiểm 12-26 03:56Z: `mv_consumer_lag` Scheduled, lần đầu ghi 3 partition `
 | Database `stg_stream`, 2 bảng DynamoDB, IAM `stream-stage`, grant LF, unit systemd, `streaming.sh` | infra #60 | merge `c9dd236`, ĐÃ apply có chọn lọc |
 | Giám sát nhanh hơn: nguồn của một tab chạy song song, cả tab trong cache (bản cũ + làm mới nền), nạp sẵn lúc khởi động và 2 phút/lần khi có người xem; lần mở đầu Chi phí 13,5 → 3,7 giây, Streaming 9,6 → 5,9 giây, Spark 3,6 → 1,6 giây, lần sau dưới 30 ms | ETL #73 | merge `bcb2dc2`, Deploy dev xanh, máy app chạy image mới 08:24Z |
 | Trước demo: Workspace ẩn 3 transform `*.iceberg_maintenance` chưa có Glue job; Giám sát hiện giờ số liệu; Độ tươi hiện hết khi chưa có ngưỡng theo dõi; Tải CSV ra đủ dòng (LIMIT tự thêm = 100.000) | ETL #74 | merge `597fa5c`, Deploy dev xanh, máy app chạy image mới 09:28Z |
+| Role data-engineer thêm quyền Spark UI của Glue console (`glue:RequestLogParsing`, `GetStages`...). Cùng lần apply sửa lệch `ops_instance_ids` sang máy Kafka mới `i-0f1064eac4a064a7e` (trước đó nút Bật/Tắt/Tình trạng streaming gửi SSM bị từ chối). Chạy lại: `terraform -chdir=terraform/envs/dev apply -target='module.governance.aws_iam_role_policy.persona["data_engineer"]'` | infra #61 | apply 12-26, plan chỉ thêm; `simulate-principal-policy` → allowed |
+| Link AWS Console từ app đọc được script job (`_ops/etl/`, `_ops/glue-scripts/`) và log Spark (`_ops/spark-logs/`); dữ liệu lake vẫn chặn (đã kiểm bằng `simulate-custom-policy`). Workspace và Giám sát › Streaming có bảng tình trạng lấy từ máy Kafka: job nào bật, container, ClickHouse `rt`, consumer lag | ETL #75 | CI xanh |
 
 Thiết kế: [../etl/STREAMING-ICEBERG.md](../etl/STREAMING-ICEBERG.md).
 
@@ -1338,6 +1618,42 @@ aws ssm send-command --instance-ids <id máy Kafka> --document-name AWS-RunShell
 
 **Đã tắt lại** sau khi kiểm và chụp ảnh (12-26 khoảng 06:10Z, `streaming.sh stop`), giữ đúng trạng thái tắt như trước. Offset
 của `stream-iceberg` nằm trong snapshot Iceberg, nên bật lại thì đọc tiếp, không mất.
+
+**Bật lại 12-26 11:35:47Z** theo yêu cầu, để đo số liệu và chi phí các job streaming. Lệnh: `sudo /opt/fingraph/bin/streaming.sh start` qua SSM trên máy Kafka
+`i-0f1064eac4a064a7e`, hoặc nút Bật ở Workspace › Streaming. Kiểm sau 2 phút: 4 unit active, ClickHouse ingest bật, 172 bản ghi trong 5 phút,
+p95 độ trễ producer → ClickHouse 2,6 giây, lag `fingraph-rt-clickhouse` 8, `fingraph-src-stream-iceberg` 135, RAM trống khoảng 1,5 GB.
+Tắt khi không demo: `streaming.sh stop` (hoặc nút Tắt). Máy Kafka vẫn tính tiền khi luồng tắt; muốn tiết kiệm hơn thì tắt cả máy.
+
+### Workspace cho data engineer: SQL ClickHouse, checkpoint, job streaming (12-26), ĐÃ merge + deploy
+
+ETL #76 (3cfc603), #77 (c607166), #78 (45c77d2). Không đổi hạ tầng: dùng role DE và phiên theo việc có sẵn
+(`checkpoint_policy` ghi Get/Query/Put/Delete trên `fingraph-dev-src-job-log`; role DE vốn có quyền này).
+
+- **Dữ liệu › SQL, engine ClickHouse (#76).** App gọi `POST /grafana/api/ds/query` (datasource `clickhouse-rt`) với user Grafana
+  là người đang đăng nhập. ClickHouse chặn ghi bằng profile `readonly_rt` (readonly=2, 30 giây, 256 MB); app chặn thêm hàm bảng,
+  `FORMAT` / `INTO OUTFILE`, nhiều câu, và tự thêm `LIMIT 10001`.
+- **Checkpoint (#77).** Tab Checkpoint ở trang job `src.*` và `stm.card_profile_dynamo`: lùi về bản lịch sử, đặt tay, xoá,
+  tra offset Kafka theo thời điểm (`rpk topic consume -o @<ms>` qua SSM). Chỉ sửa được khi lịch tạm dừng / unit trên máy Kafka đã tắt.
+  Mỗi lần sửa ghi thêm bản `CKPT#<iso>#manual-<user>` để hoàn tác.
+- **Job streaming (#78).** Workspace › Streaming › bảng "Job streaming", trang `/streaming/<job>`: bật / tắt từng unit, cấu hình
+  `streaming_etl/jobs/*.yml` + hotfix (`stm.<job>` / `CONFIG#HOTFIX`, chỉ dùng khi `base_sha` trùng main), kéo lại dữ liệu
+  (`CKPT#SEEK` cho Iceberg; `rpk group seek` cho ClickHouse).
+
+**Sau deploy 12-26 (12:4xZ):** portal chạy image `45c77d2`. Khởi động lại `fingraph-stream-iceberg` để nạp code mới
+(timer `stream-dynamo` tự nạp ở lần chạy sau):
+
+```bash
+aws ssm send-command --instance-ids i-0f1064eac4a064a7e --document-name AWS-RunShellScript \
+  --parameters 'commands=["systemctl restart fingraph-stream-iceberg.service"]'
+# hoặc nút Khởi động lại ở trang /streaming/card_events_iceberg
+```
+
+Kiểm: log `cau hinh main 720a12255c (streaming_etl/jobs/card_events_iceberg.yml)` (máy Kafka không có PyYAML, đọc bằng
+`streaming/config.py` `mini_yaml`, ra cùng sha với app); đọc tiếp từ offset `{0: 298993, 1: 304820, 2: 286696}`;
+lần `stream-dynamo` kế tiếp SUCCESS (882 dòng, 437 giao dịch, 878 thẻ).
+
+Lưu ý quyền: role máy Kafka không có `dynamodb:DeleteItem` trên job_log, nên sau khi áp `CKPT#SEEK` job chỉ ghi `applied_at`
+(item tự hết hạn sau 1 ngày theo `expires_at`).
 
 ### Tăng tốc API rủi ro, SQL bất đồng bộ, hotfix entry, database `sandbox` (12-26), ĐÃ merge + apply
 
@@ -3376,6 +3692,8 @@ thì thêm vào `data.aws_iam_policy_document.lakehouse_bucket`, không tạo po
 | `Provider produced inconsistent result after apply` cho `aws_bcmdataexports_export`, plan sau đòi thay | AWS tự thêm `BILLING_VIEW_ARN` vào `table_configurations` | Khai `BILLING_VIEW_ARN = arn:aws:billing::<account>:billingview/primary`, `terraform untaint aws_bcmdataexports_export.cur` (export vẫn HEALTHY, không cần tạo lại) |
 
 ### Một lần MFA cho cả ba role: `docs/iam/assume-all.ps1` (11-18)
+
+*(Lỗi thời: từ 12-27 xem mục "Một mã MFA cho cả 4 profile, nạp lại Neptune, mở giao diện ClickHouse (12-27)".)*
 
 `sts get-session-token` kèm mã MFA tạo một phiên 12 giờ ở profile `fingraph-mfa`. Từ phiên đó, script assume ba role
 không cần nhập mã nữa: TerraformAdmin vào `fingraph-mcp` và biến môi trường của terminal, data engineer vào `fg-de-mcp`,
