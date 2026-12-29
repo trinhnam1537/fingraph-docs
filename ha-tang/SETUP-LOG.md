@@ -1367,7 +1367,8 @@ aws ssm send-command --instance-ids <id> --document-name AWS-RunShellScript `
 | Instance mới | `i-0df1da70cc3e827f9` (t3.medium spot, one-time), gắn lại `vol-0614bbf05b095af9e` ở `/dev/sdf`. cloud-init xong 19:00:33Z |
 | Container | redpanda, clickhouse, corebank-db (healthy), grafana, console: Up. Topic và consumer group còn nguyên trên ổ dữ liệu |
 | Streaming | `streaming.sh start` 19:01:38Z: `cards-stream`, `stream-iceberg`, `stream-dynamo.timer`, `kafka-sink.timer` active; ingest ClickHouse bật. `stream-iceberg` tiếp từ offset `{0: 404763, 1: 410995, 2: 392584}` |
-| Corebank | `corebank_district` (chạy chờ kết quả) SUCCEEDED 19:04Z: Postgres nguồn trên máy mới kết nối được. 7 entry còn lại kích qua Lambda trigger |
+| Corebank | `corebank_district` (chạy chờ kết quả) SUCCEEDED 19:04Z: Postgres nguồn trên máy mới kết nối được. 7 entry còn lại kích qua Lambda trigger: **8/8 SUCCESS** (account 6.041, card 45, client 132, disp 65, district 77, loan 215, standing_order 6.471, trans 25.298 bản ghi), 8 job silver `slv-corebank_*` tự chạy sau: SUCCEEDED |
+| kafka-sink | `cards_authorizations` lô đầu sau khi dựng máy (19:06:54Z): SUCCESS, 819 tin |
 
 **Chi phí:** máy Kafka chạy khoảng 0,6 USD/ngày. Tắt luồng (giữ máy): `streaming.sh stop`. Tắt hẳn: `kafka_enabled = false`.
 
