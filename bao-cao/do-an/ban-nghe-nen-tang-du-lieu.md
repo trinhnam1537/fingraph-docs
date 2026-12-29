@@ -1,6 +1,6 @@
 # Nền tảng dữ liệu FinGraph, bản để nghe
 
-Bản này tóm tắt phần nền tảng dữ liệu của đồ án, viết để nghe bằng trình đọc giọng nói. Nghe hết mất khoảng mười hai phút. Mọi con số lấy từ báo cáo đồ án, bản ngày 29 tháng 12.
+Bản này tóm tắt phần nền tảng dữ liệu của đồ án, viết để nghe bằng trình đọc giọng nói. Nghe hết mất khoảng mười ba tới mười lăm phút. Mọi con số lấy từ báo cáo đồ án, bản ngày 29 tháng 12.
 
 ## Một. Bài toán
 
