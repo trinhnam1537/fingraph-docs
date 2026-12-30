@@ -1,0 +1,67 @@
+{
+  "_cach_dung": "Lambda > fingraph-dev-trigger > tab Test > Create new event > dan NOI DUNG trong khoi \"event\" cua tung muc (khong dan ca file) > Test. Chay theo thu tu 01 -> 10. Dung job corebank (nguon Postgres tren may Kafka) va opensanctions: berka dang hong vi may chu CTU khong truy cap duoc (12-29).",
+  "_luu_y": "Muc co wait_seconds thi Lambda doi toi khi job xong (toi da 840 s): tang Timeout cua tab Test khong can, Lambda da dat 900 s. Muc 03, 05, 06, 08 CHAY THAT (ghi landing/, kich silver), ton vai cent Glue.",
+
+  "01_kiem_tra_truoc_validate": {
+    "y_nghia": "Xem config, Glue job (profile), tham so se truyen. Khong chay gi.",
+    "ket_qua_mong_doi": "ok=true, action=validate, glue_job=fingraph-dev-src-shell, chain=true",
+    "event": { "job_id": "src.corebank_district", "action": "validate" }
+  },
+
+  "02_doc_thu_khong_ghi_dry_run": {
+    "y_nghia": "Doc nguon that tren Glue, KHONG ghi S3, khong tien checkpoint, khong kich silver.",
+    "ket_qua_mong_doi": "status=SUCCEEDED sau khoang 1 phut",
+    "event": { "job_id": "src.corebank_district", "dry_run": true, "wait_seconds": 300 }
+  },
+
+  "03_chay_that_va_kich_silver": {
+    "y_nghia": "Chay that: Postgres corebank -> landing/corebank/district/ -> manifest -> EventBridge -> slv.corebank_district.",
+    "ket_qua_mong_doi": "status=SUCCEEDED; vai giay sau Step Functions co them execution slv-corebank_district-...",
+    "event": { "job_id": "src.corebank_district", "wait_seconds": 300 }
+  },
+
+  "04_xem_trang_thai_src": {
+    "y_nghia": "Checkpoint hien hanh + 5 lan chay gan nhat (doc DynamoDB, khong chay gi).",
+    "ket_qua_mong_doi": "recent_runs (5 lan, status / records_written) + checkpoint.watermarks",
+    "event": { "job_id": "src.corebank_trans", "action": "status" }
+  },
+
+  "05_nhieu_job_mot_lan": {
+    "y_nghia": "Kich 3 bang corebank cung luc, moi bang mot execution Step Functions, moi bang tu kich silver cua no.",
+    "ket_qua_mong_doi": "3 ket qua status=STARTED (khong doi)",
+    "event": { "job_ids": ["src.corebank_client", "src.corebank_account", "src.corebank_card"] }
+  },
+
+  "06_gia_lap_tick_lich_chong_chay_trung": {
+    "y_nghia": "Gia lap EventBridge Scheduler goi. Bam Test HAI lan: lan 1 STARTED, lan 2 DUPLICATE vi run_id suy ra tu (job, gio theo lich).",
+    "ket_qua_mong_doi": "lan 1: STARTED; lan 2: DUPLICATE",
+    "event": {
+      "job_id": "src.corebank_district",
+      "trigger": { "type": "schedule", "scheduled_time": "2026-12-30T03:00:00Z" }
+    }
+  },
+
+  "07_hang_rao_override_cdc1": {
+    "y_nghia": "Override dataset tren job CDC1 ma khong dry-run se tien checkpoint THAT -> trigger tu choi (loi yeu cau, khong raise).",
+    "ket_qua_mong_doi": "ok=false, error='override tren job cdc1 se tien checkpoint THAT...'",
+    "event": { "job_id": "src.corebank_trans", "overrides": { "target.dataset": "_test/corebank_trans" } }
+  },
+
+  "08_override_ghi_vao_test": {
+    "y_nghia": "Job CDC5 ghi vao landing/_test/... thay vi dataset that; co override nen chain tu tat (silver khong chay).",
+    "ket_qua_mong_doi": "status=SUCCEEDED, notes co 'co override -> tat chain'",
+    "event": { "job_id": "src.corebank_district", "overrides": { "target.dataset": "_test/corebank_district" }, "wait_seconds": 300 }
+  },
+
+  "09_xem_trang_thai_silver": {
+    "y_nghia": "Trang thai job silver da duoc muc 03 kich.",
+    "ket_qua_mong_doi": "recent_runs: lan dau tien la lan silver do muc 03 kich, status SUCCESS",
+    "event": { "job_id": "slv.corebank_district", "action": "status" }
+  },
+
+  "10_loi_job_khong_ton_tai": {
+    "y_nghia": "Yeu cau sai tra ve ok=false thay vi raise, de EventBridge khong retry mot yeu cau sai.",
+    "ket_qua_mong_doi": "ok=false, error=\"khong thay 'src.khong_ton_tai' trong fingraph-dev-src-job-config...\"",
+    "event": { "job_id": "src.khong_ton_tai" }
+  }
+}
