@@ -1145,6 +1145,38 @@ gh run rerun <run-id> --failed
 
 Ghi chú Git Bash: AWS CLI nhận `/fingraph/...` thành đường dẫn Windows (`ParameterNotFound`), nên chạy với `MSYS_NO_PATHCONV=1`. Kết quả SSM có ký tự Unicode thì đặt thêm `PYTHONUTF8=1`.
 
+### CineGraph, bước 3: dữ liệu lên gold, vòng MLOps 1, simulator + A/B (12-31, 20:15–22:40 giờ VN), ĐÃ chạy
+
+1. **Dữ liệu.**
+   - Sourcing TMDB được kích lại sau ETL PR #100: `{"job_id":"src.tmdb_movies","chain":true}` → silver `tmdb_movie`.
+   - Glue `gold.movies` chạy 201 s, `pretrain.movies` 191 s, xuất ra `serving/cinegraph/{gold,pretrain}`. Số dòng của train/valid/test khớp với lần đếm trên máy.
+2. **Tune vòng 1** (task ECS chạy riêng, khoảng 17,5 phút):
+
+```bash
+MSYS_NO_PATHCONV=1 aws ecs run-task --cluster fingraph-dev-cine --task-definition fingraph-dev-cine-train --launch-type FARGATE \
+  --network-configuration 'awsvpcConfiguration={subnets=[subnet-0c40a23cd677abda0,subnet-05c3b3372e0eb4228],securityGroups=[sg-0d77fcf8b4215bbc8],assignPublicIp=ENABLED}' \
+  --overrides '{"containerOverrides":[{"name":"train","command":["tune","--run-id","tune-20261231","--budget","6","--models","itemknn,als,ease,content,sequential"]}]}'
+```
+
+   Kết quả ghi vào `_ops/cine/hp/best.json`; lần train sau tự dùng.
+
+3. **Vòng MLOps 1:** `aws stepfunctions start-execution --state-machine-arn …:fingraph-dev-cine-mlops --name train-20261231-v1 --input '{"action":"train"}'`.
+   - Kết quả SUCCEEDED; `v20261231-1441-f74c` tự lên champion (vì chưa có champion).
+   - Con trỏ `/fingraph/dev/cine/model` đổi sang bản này; app nạp trong khoảng 5 phút (`/api/health` báo `movies 12107`).
+4. **Simulator** (chạy từ máy cá nhân, gọi qua link thật):
+
+```bash
+AWS_PROFILE=fingraph-mcp python -m cinerec.simulate --url https://d1bo3eiles6ck1.cloudfront.net \
+  --lake s3://fingraph-lakehouse-dev-439024108643/serving/cinegraph --users 160 --sessions 6 --workers 6 --seed 202
+AWS_PROFILE=fingraph-mcp python -m cinerec.abtest --out reports/abtest.md
+```
+
+   - Có 222 người dùng giả: một đợt 62 người lấy persona từ mẫu 10%, một đợt 160 người lấy từ bản xuất đầy đủ.
+   - Kết quả: CTR `home.for_you` treatment 0,0236 so với control 0,0146, CI hiệu [+0,0049; +0,0132].
+   - Người dùng giả có `is_simulated = true`; gold loại họ (ETL PR #101).
+5. **Kiểm máy portal sau khi nạp model:** container `cinegraph` dùng 433 MB/900 MB, `portal` dùng 225 MB, swap gần như chưa dùng. Container FinGraph vẫn healthy.
+6. **CI plan hạ tầng** lỗi `ListOpenIDConnectProviders` 403, vì role plan read-only. Đã thay data source bằng ARN cố định; plan báo `No changes`. PR #72 đã merge; apply vẫn chạy tay.
+
 ### Tạm dừng hệ thống demo (12-13, 16:46Z), ĐÃ chạy; runbook khởi động lại
 
 Theo yêu cầu tạm dừng streaming và các việc demo. Không đổi Terraform.
