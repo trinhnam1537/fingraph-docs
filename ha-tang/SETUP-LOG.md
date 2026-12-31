@@ -1049,6 +1049,38 @@ Persona khách hàng chưa kiểm bằng Athena (chưa có profile không-MFA ch
 `fg-analyst-mcp` (`scripts/assume-all.ps1`). Bảng mới trong `silver_corebank`, `silver_cards`, `silver_opensanctions`
 phải khai vào `analyst_pii_tables` thì analyst mới đọc được. Nhánh này thêm `silver_cards.chargeback = []` (chờ apply).
 
+### CineGraph, bước 1: DB `cinema` trên Postgres máy nguồn (12-31, 18:55–19:05 giờ VN), ĐÃ apply có chọn lọc + chạy
+
+CineGraph là app xem phim có hệ gợi ý cho **môn Hệ gợi ý**, **tách riêng app FinGraph**: repo `trinhnam1537/cinegraph`,
+container, link và DB riêng. Nó chỉ dùng chung hạ tầng dữ liệu (sourcing → silver → gold, máy nguồn, máy portal).
+Tài liệu: `etl/CINEGRAPH.md`. Nhánh hạ tầng: `feat/cinegraph`.
+
+| Thay đổi | Ở đâu |
+|---|---|
+| 2 vỏ secret: `fingraph/src/cine_pg` (etl_reader, chỉ đọc, cho Glue) và `fingraph/app/cine_pg` (cine_app, ghi, cho backend) | `envs/dev/secrets.tf` |
+| Role máy nguồn đọc/ghi đúng 2 secret đó (biến `extra_db_secret_arns`) | `modules/kafka/main.tf` |
+| `cinema-init.sh`: role `cine_app` chủ DB `cinema` + schema `app`; `etl_reader` được CONNECT + SELECT mặc định; ghi 2 secret (host public cho Glue, `host_private` cho máy portal) | `modules/kafka/scripts/` |
+
+Script **không** nằm trong user_data, vì đổi user_data là phải dựng lại máy nguồn. Nó chạy qua SSM. Mật khẩu sinh trên máy và chỉ ghi vào Secrets Manager, không in ra log.
+
+```bash
+cd terraform/envs/dev
+terraform plan -out=cine1.tfplan -target=aws_secretsmanager_secret.cine_reader \
+  -target=aws_secretsmanager_secret.cine_app -target=module.kafka.aws_iam_role_policy.kafka_s3
+terraform apply cine1.tfplan            # 2 tao moi, 1 sua tai cho (policy), 0 xoa
+
+# Chay (va chay LAI moi lan spot thay may nguon, vi IP doi):
+ID=$(aws ec2 describe-instances --filters Name=tag:Name,Values=fingraph-dev-kafka Name=instance-state-name,Values=running \
+     --query "Reservations[0].Instances[0].InstanceId" --output text)
+B64=$(base64 -w0 terraform/modules/kafka/scripts/cinema-init.sh)
+aws ssm send-command --instance-ids $ID --document-name AWS-RunShellScript --parameters \
+  "commands=[\"echo $B64 | base64 -d > /opt/fingraph/cinema-init.sh\",\"bash /opt/fingraph/cinema-init.sh\"]"
+# ket qua 12-31: "cinema-init: DB cinema san sang, secret da cap nhat (host=13.212.236.209, private=10.0.0.74)"
+```
+
+Không đổi SG: cổng 5432 vốn đã mở cho Glue (SSL + scram bắt buộc), và máy portal cùng VPC.
+Ghi chú: Windows thiếu CA gốc của `files.grouplens.org` (curl báo `SEC_E_UNTRUSTED_ROOT`). Tải ML-25M trên máy cá nhân thì dùng Python + certifi. Glue trên Linux không bị.
+
 ### Tạm dừng hệ thống demo (12-13, 16:46Z), ĐÃ chạy; runbook khởi động lại
 
 Theo yêu cầu tạm dừng streaming và các việc demo. Không đổi Terraform.
