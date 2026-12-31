@@ -1126,6 +1126,25 @@ aws ssm send-command --instance-ids i-0c1d15ab78e4452ea --document-name AWS-RunS
 
 Script tạo swap 2 GB `/swapfile-cine`, `/opt/cinegraph/{cine.env,deploy.sh}` và unit `cinegraph-deploy.{service,timer}` (2 phút). Container `cinegraph` chạy ở cổng 8700, giới hạn `--memory 900m`. Gỡ bỏ: `systemctl disable --now cinegraph-deploy.timer; docker rm -f cinegraph`.
 
+**Kết quả (12-31, 21:15 giờ VN):**
+- CI trên main đẩy image `13c82a8` lên 2 ECR và đặt con trỏ release.
+- Đã cài qua SSM: in ra `Mem 1840MB, Swap 2047MB`. Container `cinegraph` chạy; container FinGraph `portal` vẫn healthy.
+- `curl https://d1bo3eiles6ck1.cloudfront.net/api/health` → `ok`, kết nối được Postgres. Lúc này chưa có model vì con trỏ model = `none` cho tới khi có champion.
+
+**Sửa OIDC CI (12-31, 21:05):** lần đầu CI báo `Not authorized to perform sts:AssumeRoleWithWebIdentity`. Tài khoản GitHub này phát `sub` dạng có ID (`repo:trinhnam1537@185936563/cinegraph@1519453681:ref:refs/heads/main`), giống role deploy của ETL. Đã thêm dạng này vào trust (`github_owner_id`, `github_repo_id` trong `modules/cinegraph/variables.tf`):
+
+```bash
+terraform plan -target=module.cinegraph.aws_iam_role.ci -out=$TEMP/ci.tfplan && terraform apply $TEMP/ci.tfplan   # 1 changed
+gh run rerun <run-id> --failed
+```
+
+**Sự cố 12-31:** file plan `terraform/envs/dev/cine.plan` (có tfstate, gồm giá trị SecureString) bị commit lên nhánh `feat/cinegraph`. Nguyên nhân: lệnh `rm` nằm sau một lệnh lỗi trong chuỗi `&&`.
+- Đã gỡ file bằng amend + force-push có lease (972b96c → dd4c712), và thêm `*.plan` vào `.gitignore`.
+- Commit cũ vẫn truy cập được bằng SHA trên GitHub (repo private). Cần quyết định có đổi tham số `…/portal/auth` hay không.
+- Từ giờ file plan chỉ ghi vào `$TEMP`.
+
+Ghi chú Git Bash: AWS CLI nhận `/fingraph/...` thành đường dẫn Windows (`ParameterNotFound`), nên chạy với `MSYS_NO_PATHCONV=1`. Kết quả SSM có ký tự Unicode thì đặt thêm `PYTHONUTF8=1`.
+
 ### Tạm dừng hệ thống demo (12-13, 16:46Z), ĐÃ chạy; runbook khởi động lại
 
 Theo yêu cầu tạm dừng streaming và các việc demo. Không đổi Terraform.
