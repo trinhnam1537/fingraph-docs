@@ -74,7 +74,28 @@ Giao thức gồm 3 lần học:
 
 **1% người dùng MovieLens** (băm crc32) được giữ riêng: họ không tham gia lần học nào, chỉ làm khẩu vị cho simulator.
 
-Kết quả: xem `reports/offline.md` của bản champion (sẽ điền khi có kết quả train full).
+**Champion hiện tại `v20261231-1441-f74c`** (vòng 1, tự lên). Số liệu gốc ở `bao-cao/recsys-phim/so-lieu/`.
+
+| | Người dùng | Hybrid NDCG@10 | Mô hình đơn tốt nhất | Hiệu (CI 95%) | So với popularity |
+|---|---:|---:|---|---|---:|
+| Người dùng cũ | 3.523 | 0,1695 | EASE 0,1136 | +0,056 [+0,048; +0,063] | +149% |
+| Người dùng mới | 2.896 | 0,4396 | ItemKNN 0,3846 | +0,055 [+0,049; +0,060] | +29% |
+
+- Tầng 1 phủ 55% phim đích (candidate recall 0,552).
+- Coverage@10 của hybrid (0,103) thấp hơn EASE (0,163): hybrid chính xác hơn nhưng kém đa dạng hơn.
+
+**Tham số chạy (chữ ký đánh giá, mọi ứng viên sau phải giữ nguyên mới so được với champion):**
+- `train.py` mặc định: `--eval-users 100000 --cold-users 100000 --rank-users 40000 --ease-items 20000`. Thực tế dùng hết: eval_users = 3.523, cold_users = 2.896.
+- `min_item_train = 20`, `min_user_train = 5`, `sim_holdout_pct = 1`, test bắt đầu 2019-05-21.
+- Siêu tham số từ `_ops/cine/hp/best.json` (tune vòng 1, `tune-20261231`). Siêu tham số không nằm trong chữ ký: được phép đổi giữa các vòng.
+
+Vòng 1 trên Fargate (16 vCPU / 64 GB):
+- tune 17,5 phút, train + đánh giá + artifact khoảng 25 phút;
+- container app dùng 433 MB RAM, giới hạn 900 MB.
+
+**A/B online** (31/12): 222 người dùng giả (nhóm giữ riêng), 31.800 impression ở `home.for_you`.
+- CTR: treatment 0,0236, control 0,0146, hiệu **+0,0090 [+0,0049; +0,0132]** (+61%).
+- Like-rate: +0,0069 [+0,0033; +0,0108] (+69%).
 
 Hạn chế cần nêu:
 - genome-scores của GroupLens tính trên toàn bộ ML-25M (có cả 6 tháng test), nên mô hình content và đặc trưng `has_genome` dùng một phần thông tin tương lai;
