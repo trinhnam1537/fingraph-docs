@@ -1078,6 +1078,13 @@ aws ssm send-command --instance-ids $ID --document-name AWS-RunShellScript --par
 # ket qua 12-31: "cinema-init: DB cinema san sang, secret da cap nhat (host=13.212.236.209, private=10.0.0.74)"
 ```
 
+**Sửa theo review (12-31, 19:50):** câu `REVOKE CONNECT ON DATABASE corebank FROM cine_app` không có tác dụng, vì CONNECT đến từ
+PUBLIC. Script giờ cấp CONNECT corebank đích danh cho `etl_reader` trước, rồi `REVOKE CONNECT ... FROM PUBLIC` trên `corebank` và `postgres`.
+Postgres chỉ có 3 role: `corebank` (superuser, simulator dùng), `etl_reader`, `cine_app`. Kiểm sau khi chạy lại:
+`etl_reader` đọc được corebank (`core.account` 6.202 dòng) và cinema; `cine_app` vào corebank thì bị
+`permission denied for database "corebank"`; `cine_app` vào cinema bình thường.
+Lưu ý khi chạy lệnh qua SSM: `docker compose exec -T` đọc stdin, nên nếu pipe cả script vào `bash` thì nó nuốt mất các lệnh sau. Ghi script ra file rồi chạy, hoặc thêm `</dev/null`.
+
 Không đổi SG: cổng 5432 vốn đã mở cho Glue (SSL + scram bắt buộc), và máy portal cùng VPC.
 Ghi chú: Windows thiếu CA gốc của `files.grouplens.org` (curl báo `SEC_E_UNTRUSTED_ROOT`). Tải ML-25M trên máy cá nhân thì dùng Python + certifi. Glue trên Linux không bị.
 
