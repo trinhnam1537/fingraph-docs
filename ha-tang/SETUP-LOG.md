@@ -1177,6 +1177,20 @@ AWS_PROFILE=fingraph-mcp python -m cinerec.abtest --out reports/abtest.md
 5. **Kiểm máy portal sau khi nạp model:** container `cinegraph` dùng 433 MB/900 MB, `portal` dùng 225 MB, swap gần như chưa dùng. Container FinGraph vẫn healthy.
 6. **CI plan hạ tầng** lỗi `ListOpenIDConnectProviders` 403, vì role plan read-only. Đã thay data source bằng ARN cố định; plan báo `No changes`. PR #72 đã merge; apply vẫn chạy tay.
 
+### Máy Kafka/Postgres bị thu hồi spot lần 3, dựng lại (12-31, 23:00–23:20Z), ĐÃ chạy
+
+| Việc | Kết quả |
+|---|---|
+| Phát hiện | App CineGraph `/api/health` lỗi 500; log `connection to server at "10.0.0.74" … No route to host` |
+| Nguyên nhân | Spot request `closed / instance-terminated-no-capacity`, CloudTrail có `BidEvictedEvent`. Máy `i-0df1da70cc3e827f9` bị terminate; Postgres dừng khoảng 16:02Z |
+| Dừng vòng MLOps CineGraph đang chạy | `weekly-20270101-v2` (bước Ingest sẽ lỗi vì không có Postgres) |
+| Dựng lại theo runbook 12-25 | Worktree từ main `ed838cd` với `core.autocrlf=false`. Lệnh plan có chọn lọc giống runbook 12-25 → `2 added, 5 changed, 0 destroyed`. Máy mới `i-0fe853aa36463b80e` (10.0.0.41, công khai 52.221.225.170); gắn lại `vol-0614bbf05b095af9e` |
+| Dữ liệu | Còn nguyên: DB `cinema` có 222 người dùng. Secret corebank được user_data tự cập nhật IP mới |
+| Streaming | Cờ `/data/streaming/ENABLED` còn trên EBS, nên máy mới tự bật producer thẻ và sink Iceberg. Đã `streaming.sh stop` (`/opt/fingraph/bin/`): hết cờ, 4 service inactive |
+| CineGraph | Chạy lại `cinema-init.sh` qua SSM để ghi host mới vào 2 secret, rồi `docker restart cinegraph` trên máy portal. Health `ok`, 235.304 sự kiện, 3.417 feedback |
+
+Lưu ý cho demo thứ Hai: máy nguồn vẫn là spot, có thể bị thu hồi lần nữa. Biến `use_spot` ("tắt khi demo bảo vệ") là lựa chọn để tránh chuyện này; chủ hệ thống quyết định.
+
 ### Tạm dừng hệ thống demo (12-13, 16:46Z), ĐÃ chạy; runbook khởi động lại
 
 Theo yêu cầu tạm dừng streaming và các việc demo. Không đổi Terraform.
