@@ -1085,8 +1085,46 @@ Postgres chỉ có 3 role: `corebank` (superuser, simulator dùng), `etl_reader`
 `permission denied for database "corebank"`; `cine_app` vào cinema bình thường.
 Lưu ý khi chạy lệnh qua SSM: `docker compose exec -T` đọc stdin, nên nếu pipe cả script vào `bash` thì nó nuốt mất các lệnh sau. Ghi script ra file rồi chạy, hoặc thêm `</dev/null`.
 
-Không đổi SG: cổng 5432 vốn đã mở cho Glue (SSL + scram bắt buộc), và máy portal cùng VPC.
+Không đổi SG máy Kafka: cổng 5432 vốn đã mở cho Glue (SSL + scram bắt buộc). Máy portal cần thêm chiều ra 5432 (bước 2).
 Ghi chú: Windows thiếu CA gốc của `files.grouplens.org` (curl báo `SEC_E_UNTRUSTED_ROOT`). Tải ML-25M trên máy cá nhân thì dùng Python + certifi. Glue trên Linux không bị.
+
+### CineGraph, bước 2: module `cinegraph` (ECR, Fargate train, Step Functions, link riêng) (12-31, 20:05–20:15 giờ VN), ĐÃ apply có chọn lọc
+
+Nhánh `feat/cinegraph` của repo hạ tầng (PR #72). App CineGraph tách hẳn khỏi app FinGraph, chỉ **chạy chung máy portal** với container, cổng, unit và link riêng.
+
+| Tạo | Ghi chú |
+|---|---|
+| ECR `fingraph-dev-cine-app` (arm64), `fingraph-dev-cine-train` (amd64) | Giữ 10 image |
+| SSM `/fingraph/dev/cine/release` (CI đặt SHA), `/fingraph/dev/cine/model` (pipeline đặt thư mục artifacts của champion) | `ignore_changes = [value]` |
+| ECS cluster `fingraph-dev-cine` + task `fingraph-dev-cine-train` 16 vCPU / 64 GB, đĩa 60 GB | Bước nhỏ (ingest/approve) chạy override 1 vCPU / 4 GB |
+| Step Functions `fingraph-dev-cine-mlops` | `{"action":"weekly"}` = Ingest → Train → email; `train`, `approve`, `rollback` |
+| Lịch `fingraph-dev-cine-weekly` | **TẮT** (`cine_weekly_enabled = false`) |
+| Role `fingraph-dev-cine-ci` (OIDC, chỉ `repo:trinhnam1537/cinegraph:ref:refs/heads/main`) | Chỉ đẩy 2 ECR + đặt con trỏ release |
+| Policy `cinegraph-app` trên role máy portal | Kéo ECR app, đọc secret `fingraph/app/cine_pg`, đọc 2 con trỏ, đọc S3 `serving/cinegraph/registry/*` |
+| VPC origin (máy portal, cổng **8700**) + SG ingress 8700 từ `CloudFront-VPCOrigins-Service-SG` + distribution riêng | Link: **https://d1bo3eiles6ck1.cloudfront.net**; không Cognito (app tự đăng ký) |
+| SG máy portal: thêm egress 5432 tới SG máy Kafka | Sửa tại chỗ, không dựng lại máy |
+
+```bash
+cd terraform/envs/dev
+AWS_PROFILE=fingraph-mcp terraform plan -target=module.cinegraph -target=module.portal.aws_security_group.portal -out=cine.plan
+AWS_PROFILE=fingraph-mcp terraform apply cine.plan     # 28 added, 3 changed, 0 destroyed
+```
+
+Ba thay đổi tại chỗ: SG portal (thêm 5432) và 2 Glue job sourcing. Hai job này đổi `--KAFKA_BOOTSTRAP` từ `10.0.0.70` thành `10.0.0.74`: máy Kafka là spot, đã đổi IP riêng, nên đây là sửa lệch đúng chứ không phải thay đổi mới.
+
+`cinema-init.sh` có thêm trường `jwt_secret` trong secret app. Khoá này giữ nguyên qua các lần chạy lại; nếu sinh mới thì mọi người dùng bị đăng xuất. Đã chạy lại qua SSM như ở bước 1 và kiểm secret có đủ khoá (chỉ in tên khoá, không in giá trị).
+
+Token `gh` của máy không đặt được biến repo (HTTP 403), nên ARN role CI mặc định được ghi trong workflow (`vars.AWS_ROLE_ARN || ...`). ARN không phải bí mật.
+
+**Cài app lên máy portal** (repo cinegraph `deploy/portal-install.sh`, chạy qua SSM; KHÔNG sửa user_data/`portal-deploy.sh` của FinGraph, vì sửa là phải dựng lại máy):
+
+```bash
+B64=$(base64 -w0 deploy/portal-install.sh)
+aws ssm send-command --instance-ids i-0c1d15ab78e4452ea --document-name AWS-RunShellScript \
+  --parameters "commands=[\"echo $B64 | base64 -d > /tmp/cine-install.sh\",\"bash /tmp/cine-install.sh </dev/null\"]"
+```
+
+Script tạo swap 2 GB `/swapfile-cine`, `/opt/cinegraph/{cine.env,deploy.sh}` và unit `cinegraph-deploy.{service,timer}` (2 phút). Container `cinegraph` chạy ở cổng 8700, giới hạn `--memory 900m`. Gỡ bỏ: `systemctl disable --now cinegraph-deploy.timer; docker rm -f cinegraph`.
 
 ### Tạm dừng hệ thống demo (12-13, 16:46Z), ĐÃ chạy; runbook khởi động lại
 
