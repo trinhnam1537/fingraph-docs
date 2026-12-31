@@ -182,7 +182,18 @@ Như vậy ranker dựa nhiều nhất vào hai mô hình đơn mạnh nhất. N
 
 Nhóm giữ riêng chưa từng tham gia học, nên kết quả đo khả năng khái quát chứ không phải mô hình nhớ lại. Gold loại sự kiện của người dùng giả, nên chúng không quay lại dữ liệu học.
 
-Kết quả: *(điền từ `cinerec.abtest`, `so-lieu/abtest.md`)*.
+**Kết quả** (31/12/2026, model `v20261231-1441-f74c`; `so-lieu/abtest-20261231.md`):
+- 222 người dùng có impression ở hàng này: treatment 114, control 108;
+- 31.800 impression, 609 click.
+
+| Chỉ số | Treatment (hybrid) | Control (knowledge) | Hiệu | CI 95% | Lift |
+|---|---:|---:|---:|---|---:|
+| CTR | 0,0236 | 0,0146 | +0,0090 | [+0,0049; +0,0132] | +61% |
+| Like-rate | 0,0170 | 0,0101 | +0,0069 | [+0,0033; +0,0108] | +69% |
+
+CI của hiệu không chứa 0 ở cả hai chỉ số. Kết quả online cùng chiều với offline: cá nhân hoá bằng hybrid thắng gợi ý theo ràng buộc.
+
+Đợt đầu chỉ có 62 người dùng (lệch 37/25 do gán ngẫu nhiên). Khi đó hiệu cũng dương (+38% CTR) nhưng CI còn chứa 0. Điều này minh hoạ vì sao cần đủ cỡ mẫu trước khi kết luận A/B.
 
 ## 8. Thảo luận và hạn chế
 
