@@ -7,8 +7,9 @@
         gần đây).
   \item \textbf{Giới hạn trên của tầng 2.} Tập ứng viên chỉ phủ 55\% phim đích. Tăng số ứng viên hoặc thêm nguồn ứng
         viên là hướng cải thiện trực tiếp nhất.
-  \item \textbf{Offline và online cùng chiều.} Hybrid thắng knowledge-based cả trên NDCG@10 lẫn CTR và like-rate trong
-        thử nghiệm A/B.
+  \item \textbf{Online mô phỏng nhất quán với offline.} Hybrid thắng knowledge-based cả trên NDCG@10 lẫn CTR và
+        like-rate mô phỏng. Tuy vậy, sự nhất quán này phần lớn do cách dựng simulator (click chủ yếu vào phim dương bị
+        giữ lại), nên chỉ minh hoạ quy trình đo, chưa phải bằng chứng độc lập về hiệu quả với người dùng thật.
 \end{itemize}
 
 \section{Hạn chế}\label{sec:han-che}
@@ -23,7 +24,8 @@ nhận các hạn chế sau:
   \item Ranker chưa được học với lịch sử 1--4 phim; ứng dụng tạm dùng ngưỡng 3 phim để chuyển sang hybrid. Cách làm đầy
         đủ là học và đánh giá người dùng mới với số phim onboarding ngẫu nhiên từ 1 đến 5, rồi báo NDCG theo từng mức.
   \item Người dùng giả chỉ xấp xỉ hành vi thật: xác suất click do nhóm tự định nghĩa và khẩu vị lấy từ lịch sử rating.
-        Kết quả A/B mô phỏng minh hoạ quy trình đo, không thay thế được thử nghiệm với người dùng thật.
+        Kết quả A/B mô phỏng minh hoạ quy trình đo, không thay thế được thử nghiệm với người dùng thật. Cỡ mẫu A/B
+        không được chọn trước (chạy thêm sau khi xem kết quả đợt đầu).
   \item 144 phim trong danh mục đã bị xoá khỏi TMDB nên không có poster; ứng dụng hiện khung thay thế theo tên phim.
   \item Việc dò tham số mới dùng tìm kiếm ngẫu nhiên trên lưới với số lần thử giới hạn; chưa dò số ứng viên lấy từ mỗi
         mô hình ở tầng 1, chưa dùng tối ưu Bayes.
@@ -48,4 +50,5 @@ mới, hơn mô hình đơn tốt nhất khoảng 0,055 ở cả hai nhóm, vớ
 
 Ứng dụng web thật ghi lại hành vi người dùng và đưa ngược về lakehouse, cùng vòng MLOps học lại có cổng chất lượng, người
 duyệt và rollback, cho thấy hệ thống vận hành liên tục được chứ không chỉ là một thí nghiệm offline. Thử nghiệm A/B trên
-ứng dụng cho kết quả cùng chiều với offline: hybrid tăng CTR 61\% và like-rate 69\% so với gợi ý theo ràng buộc.
+ứng dụng (với người dùng giả) cho kết quả nhất quán với offline: hybrid tăng CTR 61\% và like-rate 69\% so với gợi ý
+theo ràng buộc; cần thử nghiệm với người dùng thật, cỡ mẫu chọn trước, để xác nhận.

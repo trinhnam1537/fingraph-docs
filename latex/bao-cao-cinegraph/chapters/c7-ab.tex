@@ -48,9 +48,16 @@ Like-rate & 0,0170 & 0,0101 & +0,0069 & [+0,0033; +0,0108] & +69\%\\\bottomrule
 \caption{CTR và like-rate của hai nhóm trên hàng \enquote{Dành cho bạn}}\label{fig:ab}
 \end{figure}
 
-Khoảng tin cậy của hiệu không chứa 0 ở cả hai chỉ số: cá nhân hoá bằng hybrid thắng gợi ý theo ràng buộc, cùng chiều với
-kết quả offline. Đợt đầu chỉ có 62 người dùng (lệch 37/25 do gán ngẫu nhiên); khi đó hiệu cũng dương (+38\% CTR) nhưng
-khoảng tin cậy còn chứa 0, minh hoạ vì sao cần đủ cỡ mẫu trước khi kết luận.
+Khoảng tin cậy của hiệu không chứa 0 ở cả hai chỉ số. Kết quả này nhất quán với offline, nhưng đó là điều \textbf{kỳ vọng
+theo thiết kế simulator}, chưa phải bằng chứng độc lập: người dùng giả chủ yếu click vào các phim dương trong lịch sử bị giữ
+lại của chính họ, nên CTR mô phỏng về bản chất gần với hit-rate offline. Nhánh control (knowledge) không đọc lịch sử nên chỉ
+trúng các phim đó nhờ thể loại. Giá trị chính của thử nghiệm là minh hoạ trọn quy trình đo online: gán nhóm, ghi
+impression kèm \texttt{rec\_id}, nối click và like, bootstrap theo người dùng.
+
+Cỡ mẫu 222 người dùng \textbf{không được chọn trước}. Đợt đầu chỉ có 62 người dùng (lệch 37/25 do gán ngẫu nhiên); khi đó
+hiệu cũng dương (+38\% CTR) nhưng khoảng tin cậy còn chứa 0, và nhóm chạy thêm simulator tới 222 người dùng. Cách
+\enquote{xem kết quả rồi chạy thêm} này làm tăng tỉ lệ dương tính giả. Với người dùng thật, cỡ mẫu phải được tính trước
+theo hiệu tối thiểu muốn phát hiện, hoặc dùng phương pháp kiểm định tuần tự.
 
 \section{Lưu ý về cách đo}
 \begin{itemize}

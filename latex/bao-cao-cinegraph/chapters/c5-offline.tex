@@ -52,6 +52,81 @@ Chuỗi & 0,0545 & 0,0554 & 5 bước, hệ số 0,9, 10 phim cuối\\\bottomrul
 \end{tabular}
 \end{table}
 
+\section{Dò mở rộng trên cloud}\label{sec:do-mo-rong}
+Bảng \ref{tab:do-tham-so} là tham số của champion đang phục vụ. Sau đó nhóm dò thêm hai vòng với lưới rộng hơn, tận
+dụng nguyên hạ tầng sẵn có: dữ liệu đọc thẳng từ bản export gold/pre-train trên S3 của data platform, tính toán chạy
+trên task Fargate \texttt{fingraph-dev-cine-train} (16 vCPU, 64 GB) bằng đúng image huấn luyện mà CI đã đẩy lên ECR.
+Mỗi vòng là một lệnh \texttt{ecs run-task}; kết quả và \texttt{best.json} ghi vào \texttt{\_ops/cine/hp/} trên S3, lần
+train kế tiếp tự đọc. Vòng 3 thử tối đa 14 tổ hợp ngẫu nhiên mỗi mô hình, chạy khoảng 1 giờ 50 phút, không cần máy
+cá nhân hay GPU.
+
+\begin{table}[H]\centering\small
+\caption{NDCG@10 trên valid qua ba vòng dò (tốt nhất mỗi vòng)}\label{tab:do-vong}
+\begin{tabularx}{\linewidth}{@{}lrrrrX@{}}\toprule
+Mô hình & Mặc định & Vòng 1 & Vòng 2 & Vòng 3 & Tham số tốt nhất (vòng 3)\\\midrule
+ItemKNN & 0,0763 & 0,0777 & 0,0778 & \textbf{0,0788} & $k=2400$, $h=0$\\
+ALS & 0,0912 & 0,0954 & 0,0972 & \textbf{0,1011} & 384 chiều, $\lambda=100$, $\alpha=2$, 50 vòng\\
+BPR & 0,0420 & -- & -- & \textbf{0,0656} & 256 chiều, lr 0,03, reg 0,01, 400 vòng\\
+EASE & 0,1132 & 0,1132 & -- & 0,1132 & $\lambda=500$ (mặc định vẫn tốt nhất)\\
+Content & 0,0973 & 0,0982 & -- & \textbf{0,1064} & $w_g=0{,}3$, chu kỳ bán rã 365 ngày\\
+Chuỗi & 0,0545 & 0,0554 & -- & \textbf{0,0603} & 5 bước, hệ số 0,95, 25 phim cuối\\\bottomrule
+\end{tabularx}
+\end{table}
+
+Vòng 3 cải thiện 5/6 mô hình. Mức tăng lớn nhất ở ALS (+10,9\% so với mặc định): mô hình cần nhiều chiều hơn
+\emph{và} điều chuẩn mạnh hơn hẳn (vòng 1 chọn $\lambda=1$, vòng 3 chọn $\lambda=100$; $\lambda=200$ lại tụt còn
+0,078 theo log từng lần thử trên CloudWatch \texttt{/fingraph/dev/cine/train}). Content hưởng lợi khi cho lịch sử cũ giảm trọng số theo thời gian (bán rã 365 ngày). BPR tăng mạnh nhất
+theo tỉ lệ nhưng vẫn là mô hình yếu nhất. EASE gần như không nhạy với $\lambda$ trong khoảng thử.
+
+Cần lưu ý đây là số trên valid sau ba vòng chọn lặp lại trên cùng \num{3730} người dùng, nên mức tăng có thiên lệch
+chọn (tầng 2 cũng học ranker trên chính valid này). Kiểm chứng thật là NDCG@10 trên test (cửa sổ B) của lần train
+dùng bộ tham số vòng 3, so với champion qua cổng (\cref{tab:gate-r3}).
+
+Lần train \texttt{train-20270101-r3} (cũng trên Fargate, 26,7 phút) dùng bộ tham số vòng 3 và dò thêm 6 cấu hình
+cho ranker LightGBM bên cạnh cấu hình mặc định (\cref{tab:do-ranker}). Các cấu hình học trên cùng dữ liệu tầng 2, chọn
+theo NDCG@10 trên 10\% nhóm valid giữ lại. Nhóm này cũng dùng để dừng sớm, nên số trong bảng hơi lạc quan và chỉ dùng
+để so tương đối giữa các cấu hình.
+
+\begin{table}[H]\centering\small
+\caption{Dò tham số ranker (NDCG@10 trên 10\% nhóm valid giữ lại)}\label{tab:do-ranker}
+\begin{tabular}{@{}lrr@{}}\toprule
+Thay đổi so với mặc định & NDCG@10 & Số cây\\\midrule
+Mặc định (lr 0,05, 63 lá, tối thiểu 100 dòng/lá) & 0,3561 & 334\\
+lr 0,03, 127 lá, tối thiểu 50 & 0,3528 & 162\\
+31 lá, tối thiểu 200 & 0,3549 & 465\\
+lr 0,1 & 0,3531 & 121\\
+lr 0,03, 255 lá, feature fraction 0,7 & 0,3501 & 180\\
+truncation 50 & 0,3531 & 180\\
+\rowcolor{red!8}\textbf{127 lá, $L_2=10$} (được chọn) & \textbf{0,3561} & 205\\\bottomrule
+\end{tabular}
+\end{table}
+
+Các cấu hình chênh nhau rất ít (0,350--0,356): tầng 2 không nhạy với tham số LightGBM. Cấu hình 127 lá với điều chuẩn
+$L_2$ bằng mặc định ở 4 chữ số và được chọn vì nhỉnh hơn ở chữ số sau, với số cây ít hơn. Phần lớn cải thiện đến từ
+tầng 1 (ứng viên tốt hơn), không phải từ ranker.
+
+\begin{table}[H]\centering\small
+\caption{NDCG@10 trên test: champion so với ứng viên dùng tham số vòng 3}\label{tab:gate-r3}
+\begin{tabular}{@{}lrrrr@{}}\toprule
+& \multicolumn{2}{c}{Người dùng cũ} & \multicolumn{2}{c}{Người dùng mới}\\\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Mô hình & Champion & Ứng viên & Champion & Ứng viên\\\midrule
+ItemKNN & 0,0742 & 0,0755 & 0,3846 & 0,3836\\
+ALS & 0,0929 & \textbf{0,1004} & 0,3424 & \textbf{0,3859}\\
+BPR & 0,0406 & \textbf{0,0661} & -- & --\\
+EASE & 0,1136 & 0,1136 & 0,3814 & 0,3814\\
+Content & 0,1102 & \textbf{0,1183} & 0,3140 & 0,3140\\
+Chuỗi & 0,0540 & 0,0578 & 0,2942 & 0,2941\\
+\rowcolor{red!8}\textbf{Hybrid} & 0,1695 & \textbf{0,1720} & 0,4396 & \textbf{0,4447}\\\bottomrule
+\end{tabular}
+\end{table}
+
+Trên test, những mô hình cải thiện ở valid cũng cải thiện: ALS tăng 8\% với người dùng cũ và 13\% với người dùng mới
+(fold-in hưởng lợi từ nhân tố tốt hơn), BPR tăng 63\%, content vượt EASE thành mô hình đơn tốt nhất với người dùng cũ.
+Hybrid chỉ tăng nhẹ (+0,0025 và +0,0051), nằm trong khoảng tin cậy của nhau (người dùng cũ: [0,165; 0,179]), nên
+không thể khẳng định ứng viên tốt hơn một cách có ý nghĩa thống kê; nó chỉ qua cổng vì không kém champion quá ngưỡng
+0,002. Ứng viên \texttt{v20270101-0700-6925} đang chờ người duyệt. Các bảng khác trong chương vẫn là số của champion
+đang phục vụ (\texttt{v20261231-1441-f74c}).
+
 \section{Kết quả với người dùng cũ}
 \begin{table}[H]\centering\small
 \caption{Kết quả với người dùng cũ (\num{3523} người dùng)}\label{tab:warm}

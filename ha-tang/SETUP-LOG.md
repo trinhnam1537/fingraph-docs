@@ -3975,3 +3975,19 @@ for i in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E 'fingraph
   case " $KEEP " in *" $i "*) ;; *) docker rmi "$i";; esac; done
 df -h /
 ```
+
+## CineGraph: dò siêu tham số vòng 3 + train có dò ranker (01-01)
+
+- Dò vòng 3 (Fargate `fingraph-dev-cine-train`, task `6ff65ee4…`, ~1 giờ 50 phút): ghi `_ops/cine/hp/tune-20270101-r3/` và cập nhật `_ops/cine/hp/best.json` (lần train sau tự đọc).
+- Train `train-20270101-r3` (task `b94ac363…`, 26,7 phút): ứng viên `v20270101-0700-6925`, hybrid NDCG@10 0,1720 / 0,4447 so với champion `v20261231-1441-f74c` 0,1695 / 0,4396 → ĐẠT cổng, **chờ người duyệt** (chưa duyệt).
+- Chạy lại (Git Bash, `MSYS_NO_PATHCONV=1`, `AWS_PROFILE=fingraph-mcp`; entrypoint image đã là `python -m cinerec.pipeline`, nên `command` chỉ là tham số):
+
+```bash
+NET='awsvpcConfiguration={subnets=[subnet-0c40a23cd677abda0,subnet-05c3b3372e0eb4228],securityGroups=[sg-0d77fcf8b4215bbc8],assignPublicIp=ENABLED}'
+# dò: command ["tune","--run-id","<run>","--budget","14"]
+# train + dò ranker: ghi overrides ra file vì JSON lồng nhau
+#   {"containerOverrides":[{"name":"train","command":["train","--run-id","<run>","--ranker-grid","[{\"num_leaves\":127,\"lambda_l2\":10}, ...]"]}]}
+aws ecs run-task --cluster fingraph-dev-cine --task-definition fingraph-dev-cine-train --launch-type FARGATE \
+  --network-configuration "$NET" --overrides file://C:/.../ov.json
+# duyệt (người duyệt tự chạy): python -m cinerec.pipeline approve --run-id train-20270101-r3 --by <ten>
+```
