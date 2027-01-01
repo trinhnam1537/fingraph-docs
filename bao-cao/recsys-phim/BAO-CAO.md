@@ -173,6 +173,8 @@ Như vậy ranker dựa nhiều nhất vào hai mô hình đơn mạnh nhất. N
 - Mọi hàng khác giống nhau ở cả hai nhóm, kể cả hàng ItemKNN "Vì bạn đã thích X". Vì vậy chỉ số A/B **chỉ đo trên hàng `home.for_you`**:
   - CTR = số click / số impression;
   - like-rate = số like trong 30 phút sau click / số impression.
+  - **Impression được ghi lúc server phục vụ hàng (24 phim)**, không phải lúc phim thật sự hiện trên màn hình. Vì vậy CTR tuyệt đối thấp hơn thực tế; hiệu giữa hai nhóm vẫn so được vì cả hai nhóm tính cùng một cách.
+  - Trên giao diện, 5 phim đầu của hàng `home.for_you` còn được hiện ở banner trang chủ, dùng chung `rec_id`. Click được đếm DISTINCT theo (rec_id, phim) nên không bị đếm hai lần. Simulator không mô phỏng banner, nên CTR của người dùng thật sẽ cao hơn số mô phỏng.
 - Cả hai đều tính trung bình theo người dùng, kèm CI bootstrap.
 
 **Người dùng giả** (`cinerec.simulate`):
