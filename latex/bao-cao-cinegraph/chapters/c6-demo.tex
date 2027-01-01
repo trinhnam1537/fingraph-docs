@@ -1,0 +1,292 @@
+\chapter{Demo ứng dụng CineGraph}\label{chap:demo}
+
+Chương này đi qua ứng dụng đúng như khi demo: từ lúc đăng ký, qua bước chọn sở thích, tới các trang gợi ý, hồ sơ phim
+và thư viện. Ở mỗi màn hình, báo cáo chỉ ra mô hình nào sinh ra từng hàng gợi ý và dữ liệu nào được ghi lại. Mọi ảnh
+được chụp từ bản đang chạy tại \linkApp{} ngày 01/01/2027, với model champion v20261231-1441-f74c.
+
+\section{Kịch bản và tài khoản demo}
+Demo dùng ba tài khoản (\cref{tab:tai-khoan}) để thấy đủ các nhánh của hệ thống: người dùng được cá nhân hoá (nhóm
+treatment), người dùng bỏ qua bước chọn phim, và người dùng thuộc nhóm đối chứng (control) của thử nghiệm A/B. Hai tài
+khoản demo được đánh dấu là người dùng giả nên không lẫn vào số liệu A/B và không quay lại dữ liệu học.
+
+\begin{table}[H]\centering\small
+\caption{Các tài khoản dùng trong demo}\label{tab:tai-khoan}
+\begin{tabularx}{\linewidth}{@{}p{2.5cm}p{2.4cm}p{2.6cm}X@{}}\toprule
+Tài khoản & Nhóm A/B & Onboarding & Dùng để minh hoạ\\\midrule
+\textbf{namdeptrai} & control & 5 thể loại, 9 phim đã thích & Người dùng thật: trang chủ nhóm đối chứng, hồ sơ phim, thư viện (\cref{sec:demo-nam})\\
+Minh Anh & treatment & 3 thể loại, 2 thập niên, 4 phim (1 phim tìm bằng ô tìm kiếm) & Luồng đầy đủ: đăng ký $\to$ onboarding $\to$ hybrid $\to$ thao tác $\to$ gợi ý đổi ngay\\
+Quốc Bảo & treatment & 2 thể loại, bấm \enquote{Bỏ qua} & Khởi động lạnh hoàn toàn: gợi ý theo ràng buộc\\\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Đăng ký và đăng nhập}
+\haianh{01-dang-nhap}{Trang đăng nhập}{02-dang-ky}{Trang đăng ký}{Đăng nhập và đăng ký tài khoản}
+
+Người dùng tạo tài khoản bằng tên hiển thị, email và mật khẩu từ 8 ký tự (\cref{fig:01-dang-nhap}). Server lưu mật khẩu
+dưới dạng băm argon2 và trả về cookie phiên JWT \texttt{httpOnly}. Ngay lúc đăng ký, người dùng được gán ngẫu nhiên vào
+nhóm treatment hoặc control của thử nghiệm A/B, và một sự kiện \texttt{signup} được ghi vào PostgreSQL. Dòng chữ nhỏ
+dưới form nói rõ ứng dụng không phát phim, và mọi lượt bấm, thích, mở phim đều được ghi lại để huấn luyện mô hình.
+
+\section{Onboarding: khai báo sở thích}\label{sec:demo-onboarding}
+\buoc{Bước 1: thể loại, thập niên, thông tin cơ bản.} Người dùng chọn ít nhất 2 trong 19 thể loại, có thể chọn thêm
+thập niên yêu thích, năm sinh và giới tính (\cref{fig:03-onboarding-the-loai}). Đây là các ràng buộc cho mô hình
+knowledge-based (L5). Lựa chọn được lưu vào hồ sơ và ghi sự kiện \texttt{profile\_update}.
+
+\anh{03-onboarding-the-loai}{Onboarding bước 1: Minh Anh chọn Phiêu lưu, Hoạt hình, Khoa học viễn tưởng và hai thập niên 2000s, 2010s}
+
+\buoc{Bước 2: thích vài phim đã xem.} Ứng dụng đưa ra các phim nổi bật của từng thể loại đã chọn, xếp bằng
+knowledge-based (\cref{fig:04-onboarding-chon-phim}). Bấm vào poster là thích phim đó: viền đỏ và dấu tim xuất hiện, sự
+kiện \texttt{like} được ghi với \texttt{surface = onboarding} (\cref{fig:05-onboarding-da-thich}). Dòng hướng dẫn cho
+biết từ 3 phim trở lên thì hàng \enquote{Dành cho bạn} được cá nhân hoá (\cref{sec:cold-app}).
+
+\anh{04-onboarding-chon-phim}{Onboarding bước 2: danh sách phim theo các thể loại đã chọn (chưa thích phim nào)}
+\anh{05-onboarding-da-thich}{Sau khi thích Inception, Interstellar và Toy Story: nút \enquote{Xem gợi ý cho tôi (3)} được bật}
+
+\buoc{Tìm phim đã xem.} Danh sách gợi ý có thể không có phim người dùng thật sự đã xem. Ô tìm kiếm cho phép tìm đúng phim
+đó (\cref{fig:06-onboarding-tim-phim}). Kết quả hiện ngay phía trên danh sách, bấm vào là thích. Lượt tìm được ghi với
+\texttt{surface = onboarding.search} để không lẫn với tìm kiếm thường.
+
+\anh{06-onboarding-tim-phim}{Tìm \enquote{Spirited Away} ngay trong bước onboarding để thích phim thứ tư}
+
+\buoc{Bỏ qua.} Nếu không muốn chọn phim, người dùng bấm \enquote{Bỏ qua} ở thanh dưới cùng
+(\cref{fig:20-onboarding-bo-qua}). Onboarding vẫn hoàn tất và trang chủ dùng gợi ý theo thể loại đã khai báo
+(\cref{sec:demo-bo-qua}).
+
+\anh{20-onboarding-bo-qua}{Thanh điều hướng của bước 2: Quay lại, Bỏ qua, Xem gợi ý cho tôi (tài khoản Quốc Bảo)}
+
+\section{Trang chủ được cá nhân hoá}\label{sec:demo-home}
+Sau onboarding với 4 phim, Minh Anh (nhóm treatment) vào trang chủ. Mỗi hàng do một mô hình sinh ra; tên mô hình được ghi
+nhỏ cạnh tiêu đề hàng, và cũng là giá trị \texttt{model\_version} gắn vào mọi impression của hàng đó (\cref{tab:hang}).
+
+\begin{table}[H]\centering\small
+\caption{Các hàng trên trang chủ và mô hình sinh ra chúng}\label{tab:hang}
+\begin{tabularx}{\linewidth}{@{}p{4.2cm}p{2.6cm}X@{}}\toprule
+Hàng & Mô hình & Nội dung với tài khoản Minh Anh\\\midrule
+Banner + \enquote{Dành cho bạn} & Hybrid (L7) & The Martian, The Matrix, WALL·E, Arrival, The Dark Knight, Ex Machina\ldots{}
+  mỗi phim kèm lý do \enquote{Vì bạn thích Interstellar / Inception}\\
+\enquote{Vì bạn đã thích Spirited Away} & ItemKNN (L2) & Howl's Moving Castle, Princess Mononoke, My Neighbor Totoro,
+  Laputa, Nausicaä: đúng các phim Ghibli cùng hãng\\
+\enquote{Thịnh hành}, Top 10 & Popularity (L1) & Shawshank Redemption, The Matrix, The Dark Knight, Fight Club\ldots\\
+\enquote{Phim \ldots{} đáng xem} theo thể loại & Knowledge (L5) & Một hàng cho mỗi thể loại đã chọn, lọc theo thập niên\\\bottomrule
+\end{tabularx}
+\end{table}
+
+\anh{07-trang-chu-hybrid}{Banner trang chủ: phim đầu của hàng hybrid là The Martian, kèm lý do \enquote{Vì bạn thích Interstellar}}
+
+Banner trượt qua 5 phim đầu của hàng \enquote{Dành cho bạn}, tự chuyển sau 7 giây. Lý do hiển thị dưới tên phim lấy từ
+phim đã thích đóng góp nhiều nhất vào điểm ItemKNN của phim đó (\cref{fig:07-trang-chu-hybrid}). Người dùng không phải
+đoán vì sao mình được gợi ý một phim.
+
+\anh{08-trang-chu-hang-goi-y}{Hàng \enquote{Dành cho bạn} (có nhãn lý do trên poster), hàng \enquote{Vì bạn đã thích
+Spirited Away} (ItemKNN), hàng \enquote{Thịnh hành} và bảng Top 10}
+
+\Cref{fig:08-trang-chu-hang-goi-y} là phần giữa trang chủ. Hàng ItemKNN cho thấy rõ tín hiệu đồng xuất hiện: chỉ từ một
+phim Spirited Away, mô hình tìm ra cả loạt phim của Studio Ghibli, dù không dùng thông tin hãng phim nào. Cột bên phải là
+Top 10 thịnh hành theo 365 ngày gần nhất.
+
+\anh{09-trang-chu-hang-khac}{Các hàng theo thể loại đã chọn (knowledge-based), có nút cuộn ngang và liên kết \enquote{Xem tất cả}}
+\anh{10-trang-chu-the-loai}{Cuối trang chủ: hàng Phiêu lưu và chân trang ghi nguồn dữ liệu MovieLens, TMDB, Tag Genome}
+
+\section{Trang chủ khi bỏ qua bước chọn phim}\label{sec:demo-bo-qua}
+Quốc Bảo chọn Hài và Lãng mạn rồi bấm \enquote{Bỏ qua}. Dù thuộc nhóm treatment, tài khoản này chưa có phim thích nào
+nên hàng \enquote{Dành cho bạn} dùng knowledge-based (\texttt{model\_version} kết thúc bằng \texttt{/knowledge}): Pulp
+Fiction, Dr. Strangelove, Forrest Gump, American Beauty, Good Will Hunting, tức các phim hài được đánh giá cao nhất theo
+điểm Bayes (\cref{fig:21-trang-chu-bo-qua}). Trang chủ không có hàng \enquote{Vì bạn đã thích}.
+
+\anh{21-trang-chu-bo-qua}{Trang chủ của người dùng bỏ qua onboarding: gợi ý theo ràng buộc thể loại Hài, Lãng mạn}
+
+\section{Hồ sơ phim và các thao tác}\label{sec:demo-detail}
+Bấm vào một phim mở trang hồ sơ phim và ghi sự kiện \texttt{open\_detail}, kèm \texttt{surface} là hàng đã dẫn tới đó
+(\texttt{home.for\_you}, \texttt{home.because}\ldots). Trang gồm poster, năm, thời lượng, ngôn ngữ, mô tả từ TMDB, điểm
+trung bình và số lượt chấm trên MovieLens, liên kết IMDb, và các nút hành động (\cref{fig:11-ho-so-phim}).
+
+\anh{11-ho-so-phim}{Hồ sơ phim The Martian, mở từ hàng \enquote{Dành cho bạn}}
+
+Các nút hành động tương ứng với các tín hiệu phản hồi ở \cref{tab:tin-hieu}: Thích, Không thích, thêm vào danh sách xem
+sau, chấm từ 1 đến 5 sao và \enquote{Xem phim}. Tab \enquote{Chủ đề} hiện các tag genome có độ liên quan cao nhất của
+phim: với The Martian là space travel, mars, nasa, space program, astronauts, science fiction
+(\cref{fig:14-ho-so-phim-thao-tac}). Đây chính là biểu diễn mà mô hình content-based dùng.
+
+\anh{14-ho-so-phim-thao-tac}{Sau khi bấm Thích, thêm vào danh sách xem sau và chấm 4 sao; tab \enquote{Chủ đề} hiện các tag genome}
+
+\anh{13-ho-so-phim-tuong-tu}{Cuối trang hồ sơ: hàng \enquote{Phim tương tự} (content-based trên genome) và Top 10 thịnh hành}
+
+Hàng \enquote{Phim tương tự} (\cref{fig:13-ho-so-phim-tuong-tu}) được xếp bằng cosine giữa các vector genome: với The
+Martian là Arrival, Edge of Tomorrow, Gravity, Ex Machina, Guardians of the Galaxy, tức các phim khoa học viễn tưởng nghiêm túc về
+không gian và công nghệ.
+
+\section{Gợi ý cập nhật ngay sau thao tác}\label{sec:demo-update}
+Ứng dụng không chờ vòng học lại mới đổi gợi ý. Mỗi thao tác cập nhật trạng thái người dùng, và trang chủ được tính lại ở
+lần tải kế tiếp: ALS fold-in, ItemKNN, EASE, content và chuỗi đều dùng ngay danh sách phim vừa thích. Sau khi Minh Anh
+thích The Martian, trang chủ đổi như \cref{tab:truoc-sau} và \cref{fig:15-trang-chu-sau-khi-thich}.
+
+\begin{table}[H]\centering\small
+\caption{Trang chủ của Minh Anh trước và sau khi thích The Martian}\label{tab:truoc-sau}
+\begin{tabularx}{\linewidth}{@{}p{2.6cm}XX@{}}\toprule
+Hàng & Trước & Sau\\\midrule
+Dành cho bạn & The Martian, The Matrix, WALL·E, Arrival, The Dark Knight, Ex Machina &
+  Arrival, The Matrix, Ex Machina, WALL·E, The Dark Knight, Edge of Tomorrow (The Martian đã thích nên bị loại)\\
+Vì bạn đã thích\ldots & Spirited Away: Howl's Moving Castle, Princess Mononoke, Totoro, Laputa\ldots &
+  The Martian: Deadpool, Edge of Tomorrow, Guardians of the Galaxy, Ex Machina, The Imitation Game, Arrival\\\bottomrule
+\end{tabularx}
+\end{table}
+
+\anh{15-trang-chu-sau-khi-thich}{Trang chủ ngay sau khi thích The Martian: hàng \enquote{Vì bạn đã thích The Martian} thay cho Spirited Away}
+
+\section{Thể loại, thịnh hành, tìm kiếm và thư viện}
+\anh{16-the-loai-thap-nien}{Trang thể loại Khoa học viễn tưởng, lọc thập niên 2010s (knowledge-based)}
+
+Trang thể loại (\cref{fig:16-the-loai-thap-nien}) mở từ menu \enquote{Thể loại} hoặc từ nhãn thể loại trên hồ sơ phim,
+có bộ lọc thập niên. Trang này dùng knowledge-based và giống nhau ở cả hai nhóm A/B. Trang \enquote{Thịnh hành}
+(\cref{fig:17-thinh-hanh}) xếp theo số lượt dương trong 365 ngày gần nhất.
+
+\anh{17-thinh-hanh}{Trang Thịnh hành (popularity)}
+\anh{18-tim-kiem}{Tìm kiếm \enquote{star wars} từ ô tìm kiếm trên thanh điều hướng}
+
+Thư viện (\cref{fig:19-thu-vien}) gom các phim đã thích, danh sách xem sau và phim đã chấm, kèm nhóm A/B của tài khoản.
+Nút \enquote{Sửa sở thích} mở lại bước onboarding.
+
+\anh{19-thu-vien}{Thư viện của Minh Anh: 5 phim đã thích, The Martian trong danh sách xem sau, nhóm A/B là cá nhân hoá (hybrid)}
+
+\section{Tài khoản namdeptrai: người dùng nhóm đối chứng}\label{sec:demo-nam}
+Tài khoản \textbf{namdeptrai} là người dùng thật duy nhất của ứng dụng tại thời điểm viết báo cáo. Tài khoản chọn 5 thể
+loại (IMAX, Chiến tranh, Hoạt hình, Hành động, Khoa học viễn tưởng) và thập niên 2010s, đã thích 9 phim, và được gán vào
+nhóm \textbf{control}. Vì vậy trang chủ của tài khoản này minh hoạ đúng nhánh đối chứng của thử nghiệm A/B.
+
+\anh{n01-trang-chu}{Trang chủ của namdeptrai: banner và hàng \enquote{Dành cho bạn} theo knowledge-based (nhóm control)}
+
+Ở nhóm control, hàng \enquote{Dành cho bạn} không dùng lịch sử thích mà xếp theo ràng buộc thể loại và thập niên
+(\cref{fig:n01-trang-chu}): The Martian, Arrival, Django Unchained, The Imitation Game, Coco, Guardians of the Galaxy.
+Các phim này không có nhãn lý do \enquote{Vì bạn thích}, khác với nhóm treatment ở \cref{fig:07-trang-chu-hybrid}.
+
+\anh{n02-trang-chu-cuon}{Hàng \enquote{Vì bạn đã thích The Dark Knight Rises}: vẫn cá nhân hoá bằng ItemKNN ở cả hai nhóm}
+
+Hàng ItemKNN vẫn có ở nhóm control (\cref{fig:n02-trang-chu-cuon}). Từ The Dark Knight Rises, mô hình đưa ra The Dark
+Knight, Batman Begins, The Avengers, Django Unchained, Guardians of the Galaxy, Shutter Island. Thiết kế A/B giữ mọi hàng
+khác giống nhau để chỉ số chỉ phản ánh khác biệt của đúng hàng \enquote{Dành cho bạn} (\cref{chap:ab}).
+
+\anh{n03-trang-chu-cuon}{Các hàng theo thể loại của namdeptrai: IMAX, Chiến tranh, Hoạt hình}
+\anh{n06-hover-the-phim}{Rê chuột lên một thẻ phim: thẻ nổi lên và hiện nút phát}
+
+\haianh{n07-ho-so-phim}{Hồ sơ The Dark Knight, mở từ hàng \enquote{Vì bạn đã thích}}{n10-phim-da-thich}{Hồ sơ The Dark Knight Rises: nút Thích đang bật}{Hồ sơ phim từ tài khoản namdeptrai}
+
+\anh{n08-ho-so-phim-chu-de}{Tag genome của The Dark Knight (dark hero, superhero, vigilante, batman\ldots) và hàng phim tương tự}
+
+\anh{n11-thu-vien}{Thư viện của namdeptrai: 9 phim đã thích, nhóm A/B đối chứng (email đã được che)}
+
+\haianh{n13-the-loai}{Trang thể loại IMAX}{n15-tim-kiem}{Tìm kiếm \enquote{harry potter}}{Trang thể loại và tìm kiếm từ tài khoản namdeptrai}
+
+Trong PostgreSQL, tài khoản này đã có \num{2188} impression, 20 lượt mở hồ sơ phim, 9 lượt thích, 6 click, 1 lượt không
+thích, 1 lượt bấm \enquote{Xem phim} và 1 lượt tìm kiếm. Đây là dữ liệu thật mà vòng CDC đưa lên lakehouse cho lần học sau.
+
+\section{Dữ liệu được ghi lại sau mỗi thao tác}\label{sec:demo-data}
+Toàn bộ luồng của Minh Anh ở các mục trên sinh ra các sự kiện trong bảng \texttt{app.events}. \Cref{tab:su-kien} là các
+sự kiện không phải impression theo đúng thứ tự thời gian (giờ UTC), truy vấn trực tiếp từ PostgreSQL ngay sau demo.
+
+\begin{table}[H]\centering\small
+\caption{Các sự kiện của tài khoản Minh Anh trong \texttt{app.events}}\label{tab:su-kien}
+\begin{tabular}{@{}rlllr@{}}\toprule
+\texttt{event\_id} & Giờ & \texttt{event\_type} & Phim & \texttt{surface}\\\midrule
+\num{238144} & 04:51:54 & signup & -- & --\\
+\num{238145} & 04:51:58 & profile\_update & -- & --\\
+\num{238146} & 04:52:04 & like & Inception & onboarding\\
+\num{238147} & 04:52:04 & like & Interstellar & onboarding\\
+\num{238148} & 04:52:05 & like & Toy Story & onboarding\\
+\num{238149} & 04:52:09 & search & -- & onboarding.search\\
+\num{238150} & 04:52:14 & like & Spirited Away & onboarding\\
+\num{238152} & 04:52:15 & onboarding\_done & -- & --\\
+\num{238393} & 04:52:36 & open\_detail & The Martian & home.for\_you\\
+\num{238422} & 04:52:49 & like & The Martian & home.for\_you\\
+\num{238442} & 04:52:50 & watchlist\_add & The Martian & home.for\_you\\
+\num{238462} & 04:52:51 & rate & The Martian & --\\
+\num{238868} & 04:53:16 & search & -- & search\\\bottomrule
+\end{tabular}
+\end{table}
+
+Mỗi lần trang chủ được tải, server ghi một impression cho từng phim của từng hàng. Các impression của một hàng dùng chung
+\texttt{rec\_id}, kèm vị trí và phiên bản mô hình (\cref{tab:impression}). Click, like sau đó mang cùng \texttt{rec\_id}
+và \texttt{surface}, nên có thể nối hành vi về đúng lần gợi ý và đúng mô hình đã sinh ra nó.
+
+\begin{table}[H]\centering\small
+\caption{Năm impression đầu của hàng \enquote{Dành cho bạn} (\texttt{surface = home.for\_you}, tài khoản Minh Anh)}\label{tab:impression}
+\begin{tabular}{@{}rlrll@{}}\toprule
+\texttt{event\_id} & Phim & Vị trí & \texttt{rec\_id} & \texttt{model\_version}\\\midrule
+\num{238153} & The Martian & 0 & 26a6dfa8\ldots & v20261231-1441-f74c/hybrid\\
+\num{238154} & The Matrix & 1 & 26a6dfa8\ldots & v20261231-1441-f74c/hybrid\\
+\num{238155} & WALL·E & 2 & 26a6dfa8\ldots & v20261231-1441-f74c/hybrid\\
+\num{238156} & Arrival & 3 & 26a6dfa8\ldots & v20261231-1441-f74c/hybrid\\
+\num{238157} & The Dark Knight & 4 & 26a6dfa8\ldots & v20261231-1441-f74c/hybrid\\\bottomrule
+\end{tabular}
+\end{table}
+
+Tổng cộng, tài khoản Minh Anh có 708 impression, 5 like, 4 lượt mở hồ sơ, 2 lượt tìm kiếm, 1 lượt thêm danh sách xem sau
+và 1 lượt chấm sao. Bảng \texttt{app.feedback} giữ trạng thái cuối của từng phản hồi (like, watchlist, rating) để trang
+chủ tính lại nhanh. Tại thời điểm viết, cơ sở dữ liệu có \num{239040} sự kiện của 231 tài khoản, trong đó 230 tài khoản
+là người dùng giả của simulator và demo.
+
+\section{Vòng MLOps chạy thật}\label{sec:demo-mlops}
+Máy trạng thái \texttt{fingraph-dev-cine-mlops} trên AWS Step Functions có một bước chọn hành động ở đầu
+(\cref{fig:sfn}): \texttt{Ingest} rồi \texttt{Train} cho vòng học lại định kỳ, hoặc \texttt{Approve} và
+\texttt{Rollback} cho thao tác của người duyệt. Mỗi nhánh kết thúc bằng một thông báo SNS, và mọi lỗi đi vào trạng thái
+\texttt{Failed} kèm thông báo riêng.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\footnotesize, node distance=4mm and 7mm,
+  st/.style={draw=black!60, rounded corners=2pt, fill=#1, minimum width=2.1cm, minimum height=7mm, align=center},
+  st/.default=chinh!15, ar/.style={-{Stealth[length=2mm]}, thick, black!70}]
+  \node[st=black!8, diamond, aspect=2.2, inner sep=1pt, minimum width=2.4cm] (act) {Action};
+  \node[st, right=12mm of act, yshift=14mm] (ing) {Ingest\\\scriptsize CDC + silver/gold};
+  \node[st, right=of ing] (tr) {Train\\\scriptsize Fargate, cổng};
+  \node[st, right=of tr] (rr) {ReadResult};
+  \node[st=phu!20, right=of rr] (nd) {NotifyDone};
+  \node[st, right=12mm of act, yshift=-3mm] (ap) {Approve};
+  \node[st, right=12mm of act, yshift=-14mm] (rb) {Rollback};
+  \node[st=phu!20, right=of ap, xshift=8mm, yshift=-5.5mm] (np) {NotifyPromoted};
+  \node[st=red!15, below=9mm of rr] (f) {Failed\\\scriptsize + Notify*Failed};
+  \draw[ar] (act) |- (ing); \draw[ar] (act) -- (ap); \draw[ar] (act) |- (rb);
+  \draw[ar] (ing) -- (tr); \draw[ar] (tr) -- (rr); \draw[ar] (rr) -- (nd);
+  \draw[ar] (ap.east) -- (np); \draw[ar] (rb.east) -- (np);
+  \draw[ar, dashed, red!60!black] (tr.south) -- (f.north west);
+\end{tikzpicture}
+\caption{Máy trạng thái \texttt{fingraph-dev-cine-mlops} (nét đứt: nhánh lỗi)}\label{fig:sfn}
+\end{figure}
+
+\Cref{tab:sfn-runs} là lịch sử chạy thật. Lần \texttt{weekly-20270101-v2} bị dừng tay sau hơn một phút,
+rồi chạy lại thành \texttt{v2b}. Với \texttt{v2b}, bước \texttt{Ingest} chạy 13 phút 23 giây (CDC ba bảng
+\texttt{cinema\_event}, \texttt{cinema\_user}, \texttt{cinema\_feedback} rồi cập nhật silver, gold, pretrain), bước
+\texttt{Train} chạy 13 phút 32 giây trên Fargate 16 vCPU / 64 GB.
+
+\begin{table}[H]\centering\small
+\caption{Các lần chạy vòng MLOps trên Step Functions (giờ Việt Nam)}\label{tab:sfn-runs}
+\begin{tabularx}{\linewidth}{@{}p{4.2cm}p{3.3cm}Xr@{}}\toprule
+Lần chạy & Bắt đầu & Kết quả & Thời gian\\\midrule
+train-20261231-v1 & 31/12/2026 21:40 & SUCCEEDED, bản đầu tiên tự lên champion & 13 phút\\
+weekly-20270101-v2 & 01/01/2027 06:02 & ABORTED (dừng tay) & 1 phút\\
+weekly-20270101-v2b & 01/01/2027 06:13 & SUCCEEDED, ứng viên đạt cổng, chờ duyệt & 27 phút\\\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]\centering\small
+\caption{Cổng chất lượng của vòng 2 (NDCG@10 của hybrid)}\label{tab:gate}
+\begin{tabularx}{\linewidth}{@{}p{4.6cm}rrX@{}}\toprule
+ & Người dùng cũ & Người dùng mới & Ghi chú\\\midrule
+Champion \texttt{\small v20261231-1441-f74c} & 0,1695 & 0,4396 & Đang phục vụ\\
+Ứng viên \texttt{\small v20261231-2326-66c5} & 0,1708 & 0,4390 & Học thêm \num{235304} sự kiện từ ứng dụng\\
+CI 95\% của ứng viên & [0,1643; 0,1779] & [0,4287; 0,4490] & \\
+Chênh lệch & +0,0013 & $-0{,}0006$ & Dung sai 0,002 $\Rightarrow$ \textbf{đạt}\\\bottomrule
+\end{tabularx}
+\end{table}
+
+Kết thúc vòng, pipeline ghi bản tóm tắt vào \texttt{\_ops/cine/runs/weekly-20270101-v2b/run.json} và gửi thông báo:
+\begin{lstlisting}
+Vong CineGraph weekly-20270101-v2b
+- Nap: slv-cinema_feedback SUCCEEDED; slv-cinema_user SUCCEEDED; slv-cinema_event SUCCEEDED
+- Ung vien v20261231-2326-66c5: hybrid NDCG@10 cu 0.1708, moi 0.439
+- CI 95% ung vien: cu [0.1643, 0.1779], moi [0.4287, 0.4490]
+- Champion v20261231-1441-f74c: 0.1695 / 0.4396 -> DAT cong
+- Cho duyet: python -m cinerec.pipeline approve --run-id weekly-20270101-v2b --by <ten>
+\end{lstlisting}
+
+Ứng viên chưa tự lên: người duyệt phải chạy lệnh \texttt{approve}. Khi được duyệt, con trỏ
+\texttt{/fingraph/dev/cine/model} trong SSM đổi sang thư mục artifact của bản mới, và ứng dụng tự nạp bản đó trong vòng 5
+phút mà không phải khởi động lại. Nếu bản mới có vấn đề, lệnh \texttt{rollback} đưa con trỏ về champion trước.

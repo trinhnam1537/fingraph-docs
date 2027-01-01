@@ -1,0 +1,109 @@
+\chapter{Dữ liệu}\label{chap:du-lieu}
+
+\section{Nguồn dữ liệu}
+Hệ thống dùng ba nguồn dữ liệu (\cref{tab:nguon}). MovieLens-25M~\cite{harper2015movielens} là nguồn tương tác chính;
+TMDB bổ sung mô tả, poster, thời lượng và ngôn ngữ; sự kiện từ ứng dụng CineGraph phục vụ người dùng mới, vòng học lại
+và thử nghiệm A/B.
+
+\begin{table}[H]\centering\small
+\caption{Các nguồn dữ liệu}\label{tab:nguon}
+\begin{tabularx}{\linewidth}{@{}p{3.6cm}Xp{3.4cm}@{}}\toprule
+Bộ dữ liệu & Quy mô & Dùng cho\\\midrule
+MovieLens-25M (GroupLens) & \num{25000095} rating; \num{162541} người dùng; \num{62423} phim; \num{1093360} tag;
+  genome \num{1128} tag $\times$ \num{13816} phim & Tương tác; nội dung (genome)\\
+TMDB movies\_metadata (Kaggle) + TMDB API & \num{45466} phim; poster làm mới qua TMDB API cho \num{11950} phim trong danh mục &
+  Mô tả, poster, thời lượng, ngôn ngữ\\
+Sự kiện ứng dụng CineGraph & Ghi thật trong PostgreSQL, CDC lên lakehouse & Người dùng mới, học lại, A/B\\\bottomrule
+\end{tabularx}
+\end{table}
+
+Tag genome~\cite{vig2012genome} gán cho mỗi phim một vector \num{1128} chiều, mỗi chiều là mức độ liên quan (0--1) của
+phim với một thẻ như \enquote{time travel}, \enquote{dark comedy} hay \enquote{based on a book}. Đây là biểu diễn nội
+dung giàu thông tin, được dùng cho mô hình content-based, làm đặc trưng cho tầng xếp hạng và hiển thị ở tab
+\enquote{Chủ đề} của hồ sơ phim (\cref{fig:14-ho-so-phim-thao-tac}).
+
+\section{Phân tích khám phá}
+\Cref{fig:rating} cho thấy phân phối điểm lệch về phía 3--4 sao: điểm 4 là phổ biến nhất (6,6 triệu lượt), và 49,8\%
+lượt chấm có điểm từ 4 trở lên. Nhóm chọn ngưỡng $r\ge 4$ làm nhãn dương, nên hai lớp gần cân bằng về số lượt chấm,
+nhưng trên toàn ma trận thì ô dương vẫn cực kỳ thưa.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}
+\begin{axis}[ybar, width=0.95\linewidth, height=5.6cm, bar width=14pt, ymin=0,
+  symbolic x coords={0.5,1.0,1.5,2.0,2.5,3.0,3.5,4.0,4.5,5.0}, xtick=data,
+  xticklabels={{0,5},{1},{1,5},{2},{2,5},{3},{3,5},{4},{4,5},{5}}, xlabel={Điểm}, ylabel={Triệu lượt chấm},
+  nodes near coords, nodes near coords style={font=\scriptsize, /pgf/number format/fixed, /pgf/number format/precision=1},
+  axis lines*=left, ymajorgrids, grid style={black!10}]
+\addplot[fill=chinh!70, draw=none] coordinates {(0.5,0.393) (1.0,0.777) (1.5,0.399) (2.0,1.641) (2.5,1.263) (3.0,4.897) (3.5,3.177)};
+\addplot[fill=red!70!black, draw=none] coordinates {(4.0,6.640) (4.5,2.201) (5.0,3.612)};
+\end{axis}
+\end{tikzpicture}
+\caption{Số lượt chấm theo điểm trên MovieLens-25M (đỏ: nhãn dương, điểm $\ge 4$)}\label{fig:rating}
+\end{figure}
+
+Ma trận người dùng $\times$ phim có mật độ chỉ 0,26\%. Độ phổ biến có đuôi dài rất nặng: 1\% phim nổi tiếng nhất chiếm
+47,6\% lượt chấm, 10\% phim chiếm 94\%, trong khi 68,8\% phim có dưới 20 lượt và trung vị mỗi phim chỉ có 6 lượt. Về
+phía người dùng, mỗi người có ít nhất 20 lượt (điều kiện lọc của GroupLens), trung vị 71 lượt, phân vị 90\% là 353 lượt.
+
+Hệ quả cho thiết kế:
+\begin{enumerate}[(i)]
+  \item mô hình phổ biến là một mốc so sánh mạnh, nhất là với người dùng mới;
+  \item phim quá ít tương tác không học được biểu diễn tin cậy, nên từ vựng của các mô hình cộng tác chỉ giữ phim có
+        từ 20 lượt dương trong cửa sổ học;
+  \item cần đo thêm độ phủ và độ mới để thấy mô hình có bị dồn vào phim nổi tiếng hay không.
+\end{enumerate}
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}
+\begin{axis}[ybar, width=0.98\linewidth, height=5.4cm, bar width=7pt, ymin=0,
+  xtick={1996,2000,2004,2008,2012,2016,2019}, xticklabel style={/pgf/number format/1000 sep=}, ylabel={Triệu lượt chấm},
+  axis lines*=left, ymajorgrids, grid style={black!10}, enlarge x limits=0.03]
+\addplot[fill=chinh!70, draw=none] coordinates {(1996,1.430) (1997,0.626) (1998,0.272) (1999,1.059) (2000,1.735)
+  (2001,1.059) (2002,0.777) (2003,0.920) (2004,1.048) (2005,1.614) (2006,1.038) (2007,0.931) (2008,1.018) (2009,0.810)
+  (2010,0.792) (2011,0.676) (2012,0.635) (2013,0.516) (2014,0.478) (2015,1.605) (2016,1.757) (2017,1.690)};
+\addplot[fill=red!70!black, draw=none] coordinates {(2018,1.311) (2019,1.201)};
+\end{axis}
+\end{tikzpicture}
+\caption{Số lượt chấm theo năm (đỏ: 2018--2019, giai đoạn chứa tập valid và test)}\label{fig:per-year}
+\end{figure}
+
+\Cref{fig:per-year} cho thấy hoạt động chấm điểm không đều theo thời gian, với các đợt tăng năm 1996, 2000, 2005 và
+2015--2017. Đây là một lý do để chia tập theo mốc thời gian thay vì ngẫu nhiên: mô hình phải dự đoán tương lai từ quá
+khứ, đúng như khi vận hành thật.
+
+\section{Tín hiệu phản hồi}
+Để dùng chung một thang cho MovieLens và ứng dụng, mọi hành vi trong ứng dụng được quy về thang điểm của MovieLens theo
+\cref{tab:tin-hieu}. Mở hồ sơ phim cho 3,5 điểm, thấp hơn ngưỡng dương, vì người dùng có thể mở một phim chỉ để xem
+thông tin rồi bỏ qua.
+
+\begin{table}[H]\centering\small
+\caption{Quy đổi hành vi về thang điểm}\label{tab:tin-hieu}
+\begin{tabularx}{\linewidth}{@{}Xp{4.1cm}p{1.9cm}p{2.9cm}@{}}\toprule
+Hành vi trên ứng dụng & Sự kiện ghi lại & Điểm quy đổi & Ghi chú\\\midrule
+Thích, bấm \enquote{Xem phim}, thêm vào \enquote{Xem sau} & \texttt{like}, \texttt{play\_click}, \texttt{watchlist\_add} & 4,5 & Dương\\
+Mở hồ sơ phim & \texttt{open\_detail} & 3,5 & Chưa đủ là dương\\
+Không thích & \texttt{dislike} & 1 & Âm tường minh\\
+Tự chấm sao & \texttt{rate} & giữ nguyên & Dương nếu $\ge 4$\\
+Rating MovieLens & -- & giữ nguyên & Dương nếu $\ge 4$\\\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Chia tập theo thời gian}
+Dữ liệu được chia theo một mốc thời gian chung cho mọi người dùng (\cref{tab:chia-tap}): 6 tháng cuối của MovieLens-25M
+làm tập test, 6 tháng trước đó làm tập valid, phần còn lại làm tập train. Cách chia này không để thông tin tương lai rò
+vào quá trình học, và phản ánh đúng tình huống triển khai.
+
+\begin{table}[H]\centering\small
+\caption{Chia tập theo thời gian}\label{tab:chia-tap}
+\begin{tabular}{@{}llrrr@{}}\toprule
+Tập & Khoảng thời gian & Tương tác & Người dùng & Dương\\\midrule
+train & đến 20/11/2018 & \num{23619532} & \num{155927} & \num{11763990}\\
+valid & 21/11/2018 -- 20/5/2019 & \num{752196} & \num{7856} & \num{377564}\\
+test & 21/5/2019 -- 21/11/2019 & \num{628367} & \num{6904} & \num{311257}\\\bottomrule
+\end{tabular}
+\end{table}
+
+Từ vựng là các phim có ít nhất 20 lượt dương trong cửa sổ học; khi đánh giá có \num{11802} phim. Đích của một người dùng
+là các phim dương trong test mà người đó chưa tương tác trong cửa sổ học. Ngoài ra, 1\% người dùng MovieLens (chọn theo
+giá trị băm của mã người dùng) được giữ riêng hoàn toàn: không tham gia lần học hay dò tham số nào, chỉ dùng làm khẩu vị
+cho người dùng giả trong thử nghiệm A/B (\cref{chap:ab}).

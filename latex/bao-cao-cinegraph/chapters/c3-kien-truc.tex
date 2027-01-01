@@ -1,0 +1,129 @@
+\chapter{Kiến trúc hệ thống}\label{chap:kien-truc}
+
+\Cref{fig:kien-truc} là bức tranh tổng thể. Dữ liệu đi một vòng khép kín: nguồn $\to$ lakehouse $\to$ huấn luyện
+$\to$ phục vụ trên ứng dụng $\to$ hành vi người dùng ghi vào PostgreSQL $\to$ CDC quay lại lakehouse cho lần học sau.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\footnotesize, scale=0.93, transform shape,
+  box/.style={draw=black!60, rounded corners=2pt, fill=#1, align=center, minimum width=2.15cm, minimum height=10mm, inner sep=2pt},
+  box/.default=white, ar/.style={-{Stealth[length=2mm]}, thick, black!70}, lb/.style={font=\scriptsize, fill=white, inner sep=1pt}]
+  \node[box=chinh!12] (ml) at (0,1.5) {MovieLens-25M\\(zip qua HTTP)};
+  \node[box=chinh!12] (tm) at (0,0) {TMDB metadata\\+ TMDB API};
+  \node[box=phu!20] (pg) at (0,-1.5) {PostgreSQL\\\texttt{cinema.app}};
+  \node[box=black!5] (land) at (3.0,0) {Landing\\S3, bản gốc};
+  \node[box=black!5] (sil) at (5.6,0) {Silver\\Iceberg};
+  \node[box=black!5] (gold) at (8.2,0) {Gold\\+ Pretrain};
+  \node[box=chinh!20] (train) at (10.8,0) {Train\\Fargate 16 vCPU};
+  \node[box=chinh!20] (gate) at (13.4,0) {Cổng chất lượng\\+ người duyệt};
+  \node[box=chinh!20] (reg) at (13.4,-3.0) {Registry S3\\+ con trỏ SSM};
+  \node[box=phu!20, minimum width=4.2cm] (app) at (8.2,-3.0) {Ứng dụng CineGraph\\FastAPI + React, CloudFront};
+  \draw[ar] (ml.east) -- (land.north west); \draw[ar] (tm) -- (land);
+  \draw[ar] (pg.east) -- node[lb, below right=-1mm and -2mm]{CDC} (land.south west);
+  \draw[ar] (land) -- (sil); \draw[ar] (sil) -- (gold); \draw[ar] (gold) -- (train); \draw[ar] (train) -- (gate);
+  \draw[ar] (gate) -- node[lb, right]{đạt cổng, duyệt} (reg);
+  \draw[ar] (reg) -- node[lb, above]{nạp model} (app);
+  \draw[ar] (app.west) -| node[lb, pos=0.3, above]{ghi hành vi người dùng} (pg.south);
+  \node[font=\scriptsize\itshape, text=black!60, above=1mm of sil] {Step Functions điều phối};
+\end{tikzpicture}
+\caption{Kiến trúc tổng thể của CineGraph}\label{fig:kien-truc}
+\end{figure}
+
+\section{Kế thừa từ đề tài trước}\label{sec:ke-thua}
+Toàn bộ hạ tầng dữ liệu và hạ tầng chạy web được kế thừa từ hệ thống data platform của đề tài trước (gợi ý sản phẩm ngân
+hàng), chỉ bổ sung phần riêng cho miền phim (\cref{tab:ke-thua}). Nhờ vậy nhóm tập trung thời gian vào mô hình, ứng dụng
+và đánh giá, thay vì dựng lại đường dữ liệu.
+
+\begin{table}[H]\centering\small
+\caption{Phần kế thừa và phần bổ sung cho CineGraph}\label{tab:ke-thua}
+\begin{tabularx}{\linewidth}{@{}p{3.3cm}XX@{}}\toprule
+Thành phần & Kế thừa nguyên & Bổ sung cho CineGraph\\\midrule
+Nạp dữ liệu & Khung sourcing (HTTP, S3, JDBC, CDC theo watermark), khai báo YAML & 10 khai báo nguồn: 6 tệp ML-25M, 1 TMDB, 3 bảng của ứng dụng (users, events, feedback)\\
+Lakehouse & S3 + Iceberg, tầng silver/gold/pretrain, kiểm tra chất lượng & 10 bảng silver, transform gold và pretrain cho phim\\
+Điều phối & Step Functions, Glue, thông báo SNS & Máy trạng thái \texttt{cine-mlops}\\
+Huấn luyện & Mẫu tác vụ Fargate, registry S3, con trỏ SSM, cổng champion & Image \texttt{cine-train}, 8 mô hình + hybrid\\
+Tính toán & AWS Fargate 16 vCPU / 64 GB, trả theo phút, không cần máy riêng & Dò tham số và học lại chạy song song nhiều tác vụ\\
+Chạy web & Máy EC2 portal, CloudFront VPC origin, CI/CD qua GitHub OIDC & Container thứ hai (cổng 8700), link CloudFront riêng\\
+Cơ sở dữ liệu & PostgreSQL trên máy nguồn & Database \texttt{cinema}, vai trò ghi \texttt{cine\_app} và chỉ đọc cho ETL\\\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Tính toán trên cloud.} Nhóm không huấn luyện trên máy cá nhân. Mỗi lần dò tham số hay học lại là một tác vụ
+Fargate 16 vCPU / 64 GB, đọc thẳng bản xuất parquet của tầng pretrain trên S3 (hơn 25 triệu dòng tương tác), ghi kết quả
+về registry rồi tự tắt. Chi phí khoảng 1--3 USD mỗi lần chạy và có thể chạy nhiều tác vụ cùng lúc, nên nhóm thử được
+nhiều cấu hình hơn hẳn so với chạy trên laptop. Quota GPU của tài khoản bằng 0, nên mọi mô hình đều là học máy cổ điển
+chạy trên CPU, đúng với yêu cầu không dùng học sâu.
+
+\paragraph{Bảo mật web.} Các thiết lập bảo mật của web cũ được giữ gần như nguyên:
+\begin{itemize}
+  \item \textbf{Mạng:} máy chủ không có cổng nào mở ra Internet; security group chỉ cho phép cổng của ứng dụng từ
+        CloudFront VPC origin. Quản trị máy qua AWS SSM, không dùng SSH. Máy bắt buộc IMDSv2, ổ đĩa được mã hoá.
+  \item \textbf{Truyền tải:} CloudFront chuyển mọi yêu cầu sang HTTPS và gắn bộ header bảo mật có sẵn của AWS
+        (HSTS, chống nhúng khung, chống đoán kiểu nội dung).
+  \item \textbf{Bí mật:} mật khẩu cơ sở dữ liệu, khoá ký phiên đăng nhập và khoá TMDB API nằm trong Secrets Manager,
+        không có trong mã nguồn hay log.
+  \item \textbf{Quyền:} role IAM của máy chỉ đọc đúng thư mục registry mô hình, đúng secret và đúng con trỏ SSM của
+        CineGraph. ETL đọc cơ sở dữ liệu của ứng dụng bằng vai trò chỉ đọc. CI triển khai bằng GitHub OIDC, không có
+        khoá truy cập cố định.
+  \item \textbf{Khác biệt duy nhất:} hệ thống cũ dùng Amazon Cognito cho người dùng nội bộ. Ứng dụng phim có người
+        xem tự đăng ký, nên dùng đăng nhập riêng: mật khẩu băm argon2, phiên lưu trong cookie JWT
+        \texttt{httpOnly}, \texttt{Secure}, \texttt{SameSite=Lax}.
+\end{itemize}
+
+\section{Luồng dữ liệu trên lakehouse}
+CineGraph dùng lại nền tảng dữ liệu có sẵn của nhóm trên AWS thay vì xử lý dữ liệu bằng script rời. Dữ liệu đi qua năm
+tầng như \cref{tab:tang}; mỗi bước là một job khai báo bằng cấu hình YAML và được Step Functions điều phối.
+
+\begin{table}[H]\centering\small
+\caption{Các tầng dữ liệu}\label{tab:tang}
+\begin{tabularx}{\linewidth}{@{}p{1.7cm}Xp{4.4cm}@{}}\toprule
+Tầng & Nội dung & Kiểm soát\\\midrule
+Nguồn & ML-25M (zip qua HTTP), TMDB (file S3), PostgreSQL của ứng dụng & Nạp một lần hoặc CDC theo watermark \texttt{event\_id}\\
+Landing & S3, giữ nguyên bản gốc kèm manifest & Không sửa dữ liệu\\
+Silver & Bảng Iceberg: ép kiểu, tách thể loại, parse JSON của TMDB & Số dòng tối thiểu, tỉ lệ lỗi ép kiểu\\
+Gold & \texttt{movie\_interaction}, \texttt{movie\_catalog}, \texttt{movie\_user}, \texttt{genome\_score} & Loại người dùng giả; không có dữ liệu cá nhân\\
+Pretrain & Chia tập theo thời gian, xuất parquet cho huấn luyện & Mốc chung cho mọi người dùng\\\bottomrule
+\end{tabularx}
+\end{table}
+
+Sự kiện từ ứng dụng quay về lakehouse qua CDC: job sourcing đọc bảng PostgreSQL bằng JDBC theo watermark, ghi vào
+landing, sau đó được đưa lên silver và gold như các nguồn khác. Nhờ vậy lần học sau tự động có dữ liệu mới từ ứng dụng.
+
+\section{Ứng dụng CineGraph}
+Ứng dụng là một web xem phim riêng, tách khỏi hệ thống FinGraph, gồm backend FastAPI và giao diện React, chạy trong
+container trên máy chủ EC2 và được phân phối qua CloudFront tại \linkApp. Ứng dụng không phát phim; nút
+\enquote{Xem phim} chỉ ghi nhận sự kiện như một tín hiệu thích mạnh. Các chức năng chính (chi tiết ở \cref{chap:demo}):
+\begin{itemize}
+  \item đăng ký, đăng nhập (mật khẩu băm argon2, cookie JWT httpOnly) và onboarding: chọn thể loại, thập niên, thích
+        vài phim (có ô tìm phim) hoặc bỏ qua;
+  \item trang chủ nhiều hàng gợi ý: \enquote{Dành cho bạn} (hybrid), \enquote{Vì bạn đã thích X} (ItemKNN),
+        \enquote{Thịnh hành} (popularity) và các hàng theo thể loại; banner trượt và bảng Top 10;
+  \item hồ sơ phim với thông tin TMDB, tag genome, các nút Thích / Không thích / Xem sau / chấm sao và danh sách phim
+        tương tự; tìm kiếm, trang thể loại và thư viện cá nhân.
+\end{itemize}
+
+Mỗi lần hiển thị một hàng gợi ý, server ghi một impression kèm mã lần gợi ý \texttt{rec\_id}, vị trí từng phim và phiên
+bản mô hình. Click và like sau đó mang theo \texttt{rec\_id}, nên có thể nối chính xác hành vi về đúng lần gợi ý và đúng
+mô hình đã sinh ra nó. Đây là cơ sở để đo A/B.
+
+\section{Vòng MLOps}\label{sec:mlops}
+Vòng học lại chạy trên AWS Step Functions, gồm các bước:
+\begin{enumerate}
+  \item \textbf{Nạp:} CDC sự kiện ứng dụng, cập nhật silver, gold và pretrain.
+  \item \textbf{Huấn luyện:} một tác vụ Fargate 16 vCPU / 64 GB học cả ba cửa sổ A, B, C (\cref{sec:ba-cua-so}) với
+        siêu tham số tốt nhất từ lần dò gần nhất, rồi ghi artifact vào registry trên S3 theo phiên bản.
+  \item \textbf{Cổng chất lượng:} so NDCG@10 của hybrid với champion trên cả hai nhóm người dùng; ứng viên đạt nếu
+        không thấp hơn champion quá 0,002 ở nhóm nào. Chỉ so được khi hai bản có cùng \enquote{chữ ký đánh giá}: cùng
+        tập người dùng đánh giá, cùng mốc test, cùng ngưỡng từ vựng, và từ vựng lệch không quá 2\%.
+  \item \textbf{Duyệt:} bản đầu tiên tự lên; các bản sau đạt cổng phải chờ người duyệt chạy lệnh \texttt{approve}.
+        Có lệnh \texttt{rollback} về champion trước.
+  \item \textbf{Phục vụ:} con trỏ phiên bản trong SSM Parameter Store đổi; ứng dụng tự nạp bản mới trong vòng 5 phút
+        mà không phải dừng.
+\end{enumerate}
+
+Kết quả hai vòng đầu tiên được trình bày ở \cref{sec:demo-mlops}, cùng với nhật ký chạy thật.
+
+\section{Dữ liệu cá nhân}
+Email, mật khẩu và tên hiển thị của người dùng ứng dụng chỉ nằm trong PostgreSQL, không bao giờ được đưa lên lakehouse;
+tầng gold chỉ giữ mã người dùng, thể loại ưa thích và năm sinh. Người dùng giả của simulator được đánh dấu
+\texttt{is\_simulated} và bị loại khỏi gold, để dữ liệu mô phỏng không quay lại quá trình học. Khoá TMDB API nằm trong
+AWS Secrets Manager, không có trong mã nguồn.

@@ -1,0 +1,51 @@
+\chapter{Thảo luận và kết luận}\label{chap:ket-luan}
+
+\section{Thảo luận}
+\begin{itemize}
+  \item \textbf{Hybrid tốt nhất ở cả hai tình huống, với ý nghĩa thống kê.} Tầng 2 học được cách kết hợp các nguồn tín
+        hiệu bổ trợ nhau: đồng xuất hiện (EASE, ItemKNN), nội dung (genome) và thời gian (năm phát hành, độ phổ biến
+        gần đây).
+  \item \textbf{Giới hạn trên của tầng 2.} Tập ứng viên chỉ phủ 55\% phim đích. Tăng số ứng viên hoặc thêm nguồn ứng
+        viên là hướng cải thiện trực tiếp nhất.
+  \item \textbf{Offline và online cùng chiều.} Hybrid thắng knowledge-based cả trên NDCG@10 lẫn CTR và like-rate trong
+        thử nghiệm A/B.
+\end{itemize}
+
+\section{Hạn chế}\label{sec:han-che}
+Do thời gian có hạn (đề tài được chuyển hướng và hoàn thành trong khoảng bốn ngày), hệ thống \textbf{còn nhiều điểm
+chưa hoàn thiện}. Nhóm tập trung làm chạy được trọn vòng dữ liệu $\to$ mô hình $\to$ ứng dụng $\to$ MLOps, và chấp
+nhận các hạn chế sau:
+\begin{itemize}
+  \item Hybrid kém đa dạng hơn EASE và content; chưa có cơ chế cân bằng độ chính xác với độ phủ.
+  \item Genome của GroupLens tính trên toàn bộ ML-25M, có cả 6 tháng test, nên mô hình content và đặc trưng genome được
+        lợi một phần. Thống kê hiển thị trên ứng dụng (điểm trung bình, số lượt chấm) cũng tính trên toàn bộ dữ liệu,
+        nhưng không đưa vào mô hình.
+  \item Ranker chưa được học với lịch sử 1--4 phim; ứng dụng tạm dùng ngưỡng 3 phim để chuyển sang hybrid. Cách làm đầy
+        đủ là học và đánh giá người dùng mới với số phim onboarding ngẫu nhiên từ 1 đến 5, rồi báo NDCG theo từng mức.
+  \item Người dùng giả chỉ xấp xỉ hành vi thật: xác suất click do nhóm tự định nghĩa và khẩu vị lấy từ lịch sử rating.
+        Kết quả A/B mô phỏng minh hoạ quy trình đo, không thay thế được thử nghiệm với người dùng thật.
+  \item 144 phim trong danh mục đã bị xoá khỏi TMDB nên không có poster; ứng dụng hiện khung thay thế theo tên phim.
+  \item Việc dò tham số mới dùng tìm kiếm ngẫu nhiên trên lưới với số lần thử giới hạn; chưa dò số ứng viên lấy từ mỗi
+        mô hình ở tầng 1, chưa dùng tối ưu Bayes.
+  \item Thử nghiệm A/B mới có một người dùng thật; chưa có giám sát chất lượng
+        gợi ý theo thời gian thực.
+\end{itemize}
+
+\section{Hướng phát triển}
+\begin{itemize}
+  \item Mô hình chuỗi học sâu (SASRec) cho gợi ý theo phiên (L6, L9).
+  \item Học tương phản (L10) để học biểu diễn phim kết hợp nội dung và tương tác.
+  \item Ràng buộc đa dạng ở tầng 2, hoặc xếp hạng lại theo MMR.
+  \item Bandit cho hàng \enquote{Dành cho bạn} để cân bằng khám phá và khai thác; thử nghiệm A/B với người dùng thật,
+        đủ cỡ mẫu.
+\end{itemize}
+
+\section{Kết luận}
+Báo cáo đã trình bày CineGraph, một hệ gợi ý phim đi trọn vòng từ dữ liệu tới ứng dụng. Dữ liệu thật với 25 triệu lượt
+chấm đi qua luồng lakehouse có kiểm tra chất lượng. Tám mô hình phủ các bài L1--L7 được đánh giá theo giao thức thời gian
+chặt chẽ, có khoảng tin cậy bootstrap. Mô hình lai hai tầng đạt NDCG@10 = 0,170 với người dùng cũ và 0,440 với người dùng
+mới, hơn mô hình đơn tốt nhất khoảng 0,055 ở cả hai nhóm, với khoảng tin cậy của hiệu không chứa 0.
+
+Ứng dụng web thật ghi lại hành vi người dùng và đưa ngược về lakehouse, cùng vòng MLOps học lại có cổng chất lượng, người
+duyệt và rollback, cho thấy hệ thống vận hành liên tục được chứ không chỉ là một thí nghiệm offline. Thử nghiệm A/B trên
+ứng dụng cho kết quả cùng chiều với offline: hybrid tăng CTR 61\% và like-rate 69\% so với gợi ý theo ràng buộc.

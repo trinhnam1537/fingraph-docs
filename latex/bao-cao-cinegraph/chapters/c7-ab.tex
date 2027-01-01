@@ -1,0 +1,65 @@
+\chapter{Đánh giá online bằng thử nghiệm A/B}\label{chap:ab}
+
+\section{Thiết kế thử nghiệm}
+\begin{itemize}
+  \item Mỗi người dùng được gán ngẫu nhiên 50/50 vào một nhóm ngay lúc đăng ký.
+  \item Treatment: hàng \enquote{Dành cho bạn} dùng hybrid. Control: hàng đó dùng knowledge-based, không cá nhân hoá
+        theo lịch sử.
+  \item Mọi hàng khác giống nhau ở cả hai nhóm, kể cả hàng ItemKNN \enquote{Vì bạn đã thích X}. Vì vậy chỉ số A/B chỉ
+        đo trên hàng \texttt{home.for\_you}: CTR = số click / số impression; like-rate = số like trong 30 phút sau click
+        / số impression. Cả hai tính trung bình theo người dùng, kèm CI bootstrap.
+\end{itemize}
+
+\section{Người dùng giả}
+Vì ứng dụng chưa có người dùng thật đủ đông, nhóm xây simulator: mỗi người dùng giả đăng ký qua API thật, mượn khẩu vị
+của một người dùng MovieLens thuộc nhóm 1\% giữ riêng (chỉ lấy phần lịch sử trong train), onboarding bằng những phim quen
+thuộc, sau đó lướt trang chủ nhiều phiên. Phim thuộc khẩu vị ẩn được click với xác suất giảm dần theo vị trí, sau đó được
+like với xác suất 80\%; phim lạ được click với xác suất 2\%.
+
+Nhóm giữ riêng chưa từng tham gia học, nên kết quả đo khả năng khái quát của mô hình chứ không phải khả năng nhớ lại. Gold
+loại sự kiện của người dùng giả, nên chúng không quay lại dữ liệu học.
+
+\section{Kết quả}
+Thử nghiệm ngày 31/12/2026 với model v20261231-1441-f74c có 222 người dùng xuất hiện ở hàng này (treatment 114, control
+108), tổng \num{31800} impression và 609 click (\cref{tab:ab}, \cref{fig:ab}).
+
+\begin{table}[H]\centering\small
+\caption{Kết quả thử nghiệm A/B}\label{tab:ab}
+\begin{tabular}{@{}lrrrlr@{}}\toprule
+Chỉ số & Treatment & Control & Hiệu & CI 95\% của hiệu & Lift\\
+ & (hybrid) & (knowledge) & & & \\\midrule
+CTR & 0,0236 & 0,0146 & +0,0090 & [+0,0049; +0,0132] & +61\%\\
+Like-rate & 0,0170 & 0,0101 & +0,0069 & [+0,0033; +0,0108] & +69\%\\\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}
+\begin{axis}[ybar, width=0.7\linewidth, height=5.6cm, bar width=22pt, ymin=0, ymax=0.03,
+  symbolic x coords={CTR,Like-rate}, xtick=data, enlarge x limits=0.45, axis lines*=left, ymajorgrids, grid style={black!10},
+  yticklabel style={/pgf/number format/fixed, /pgf/number format/precision=2},
+  nodes near coords, nodes near coords style={font=\scriptsize, /pgf/number format/fixed, /pgf/number format/precision=4},
+  legend style={at={(0.98,0.98)}, anchor=north east, font=\footnotesize, draw=none}]
+\addplot[fill=red!70!black, draw=none] coordinates {(CTR,0.0236) (Like-rate,0.0170)};
+\addplot[fill=chinh!70, draw=none] coordinates {(CTR,0.0146) (Like-rate,0.0101)};
+\legend{Treatment (hybrid), Control (knowledge)}
+\end{axis}
+\end{tikzpicture}
+\caption{CTR và like-rate của hai nhóm trên hàng \enquote{Dành cho bạn}}\label{fig:ab}
+\end{figure}
+
+Khoảng tin cậy của hiệu không chứa 0 ở cả hai chỉ số: cá nhân hoá bằng hybrid thắng gợi ý theo ràng buộc, cùng chiều với
+kết quả offline. Đợt đầu chỉ có 62 người dùng (lệch 37/25 do gán ngẫu nhiên); khi đó hiệu cũng dương (+38\% CTR) nhưng
+khoảng tin cậy còn chứa 0, minh hoạ vì sao cần đủ cỡ mẫu trước khi kết luận.
+
+\section{Lưu ý về cách đo}
+\begin{itemize}
+  \item Impression được ghi lúc server phục vụ hàng (24 phim), không phải lúc phim thật sự hiện trên màn hình, nên CTR
+        tuyệt đối thấp hơn thực tế; hiệu giữa hai nhóm vẫn so được vì hai nhóm tính cùng một cách.
+  \item 5 phim đầu của hàng \texttt{home.for\_you} còn hiện ở banner trang chủ, dùng chung \texttt{rec\_id}. Click được
+        đếm riêng biệt theo (\texttt{rec\_id}, phim) nên không bị đếm hai lần.
+  \item Phép so chính là intention-to-treat: người treatment bấm \enquote{Bỏ qua} ở onboarding hoặc thích dưới 3 phim
+        vẫn nhận knowledge-based như control nhưng vẫn được tính vào treatment, nên hiệu bị kéo về 0. Báo cáo A/B có
+        thêm một bảng chỉ để mô tả, tách treatment theo mô hình thực sự phục vụ; bảng này không dùng để kết luận vì là
+        lọc sau khi đã gán nhóm.
+\end{itemize}

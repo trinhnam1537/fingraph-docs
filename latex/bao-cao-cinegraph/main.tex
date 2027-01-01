@@ -1,0 +1,61 @@
+% Báo cáo bài tập lớn môn Hệ gợi ý (IT4613): CineGraph. Build: .\build.ps1 (xelatex -> biber -> xelatex x2), ra build/main.pdf
+\documentclass[a4paper,oneside]{report}
+\usepackage[fontsize=13pt]{scrextend}
+\usepackage{hust}
+\usepackage{float}
+\usepackage{colortbl}
+\usepackage{subcaption}
+\usetikzlibrary{shapes.geometric,fit,backgrounds,calc}
+\addbibresource{refs.bib}
+
+% ---------- Thông tin bìa ----------
+\newcommand{\tenHP}{Hệ gợi ý}
+\newcommand{\maHP}{IT4613}
+\newcommand{\maLop}{172917}
+\newcommand{\gvhd}{PGS.TS. Nguyễn Thị Kim Anh}
+\newcommand{\tenDeTai}{CineGraph: hệ gợi ý phim trên phản hồi ngầm,\\
+  chạy trên Data Lakehouse với vòng MLOps khép kín}
+\newcommand{\noiThoiGian}{Hà Nội, 01/2027}
+\newcommand{\linkApp}{\url{https://d1bo3eiles6ck1.cloudfront.net}}
+
+\hypersetup{pdftitle={Báo cáo IT4613 - CineGraph: hệ gợi ý phim},pdfauthor={Trịnh Hải Nam, Nguyễn Việt Cường}}
+
+% Ảnh chụp màn hình ứng dụng: khung mảnh, rộng theo tỉ lệ dòng
+\newcommand{\anh}[3][0.98]{%
+  \begin{figure}[H]\centering
+    \fcolorbox{black!25}{white}{\includegraphics[width=#1\linewidth]{demo/#2}}
+    \caption{#3}\label{fig:#2}
+  \end{figure}}
+% Hai ảnh cạnh nhau
+\newcommand{\haianh}[5]{%
+  \begin{figure}[H]\centering
+    \begin{subfigure}[t]{0.495\linewidth}\centering\fcolorbox{black!25}{white}{\includegraphics[width=0.97\linewidth]{demo/#1}}\caption{#2}\end{subfigure}\hfill
+    \begin{subfigure}[t]{0.495\linewidth}\centering\fcolorbox{black!25}{white}{\includegraphics[width=0.97\linewidth]{demo/#3}}\caption{#4}\end{subfigure}
+    \caption{#5}\label{fig:#1}
+  \end{figure}}
+\newcommand{\buoc}[1]{\par\smallskip\noindent\textbf{#1}\quad}
+
+\nhapfalse
+
+\begin{document}
+\pagenumbering{roman}
+\input{front/bia}
+\input{front/loi-mo-dau}
+\tableofcontents
+\listoffigures
+\listoftables
+\input{front/thuat-ngu}
+
+\clearpage
+\pagenumbering{arabic}
+\input{chapters/c1-gioi-thieu}
+\input{chapters/c2-du-lieu}
+\input{chapters/c3-kien-truc}
+\input{chapters/c4-mo-hinh}
+\input{chapters/c5-offline}
+\input{chapters/c6-demo}
+\input{chapters/c7-ab}
+\input{chapters/c8-ket-luan}
+
+\printbibliography[heading=bibintoc,title={TÀI LIỆU THAM KHẢO}]
+\end{document}

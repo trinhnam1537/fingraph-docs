@@ -1,0 +1,44 @@
+\chapter{Giới thiệu bài toán}\label{chap:gioi-thieu}
+
+\section{Đặt vấn đề}
+Một kho phim lớn đặt ra hai khó khăn. Thứ nhất là quá tải lựa chọn: trên MovieLens, mỗi người dùng chỉ chấm trung vị
+71 phim trong số hơn 59 nghìn phim từng được chấm. Thứ hai là độ phổ biến phân bố rất lệch: 1\% phim được xem nhiều
+nhất chiếm 47,6\% tổng số lượt chấm. Nếu không có gợi ý cá nhân hoá, người dùng chỉ thấy những phim ai cũng biết, còn
+phần lớn kho phim không bao giờ được khám phá.
+
+Bên cạnh đó, một dịch vụ thật luôn có người dùng mới đăng ký chưa có lịch sử nào. Hệ thống phải gợi ý được ngay từ
+những thông tin ít ỏi lúc đăng ký, và cải thiện nhanh sau vài thao tác đầu tiên. Cuối cùng, dữ liệu mới liên tục phát
+sinh từ ứng dụng, nên mô hình cần được học lại định kỳ mà không làm giảm chất lượng đang phục vụ.
+
+\section{Phát biểu bài toán}
+\paragraph{Bài toán.} Cho tập người dùng $U$, tập phim $I$ và ma trận tương tác $R\in\mathbb{R}^{|U|\times|I|}$, trong
+đó $r_{ui}$ là điểm quy đổi từ hành vi của người dùng $u$ với phim $i$ (phần lớn ô trống). Với mỗi người dùng $u$, cần
+xây dựng hàm điểm $\hat s(u,i)$ và trả về danh sách $N$ phim chưa xem có điểm cao nhất, sao cho danh sách chứa càng
+nhiều phim $u$ sẽ thực sự thích càng tốt, và phim thích được xếp càng cao càng tốt.
+
+Đây là bài toán xếp hạng trên phản hồi ngầm: hệ thống chỉ quan sát được những gì người dùng đã làm (chấm điểm, thích,
+mở phim), không có giá trị âm tường minh cho phần lớn cặp (người dùng, phim). Vì vậy mục tiêu là thứ tự của danh sách
+chứ không phải dự đoán chính xác điểm số. Nhóm xét hai tình huống:
+\begin{itemize}
+  \item \textbf{Người dùng cũ:} có lịch sử dài; từ lịch sử, dự đoán những phim họ sẽ đánh giá cao trong 6 tháng tiếp theo.
+  \item \textbf{Người dùng mới (khởi động lạnh):} vừa đăng ký, chỉ cho biết vài thể loại và thập niên ưa thích, có thể
+        thích thêm vài phim ở bước onboarding hoặc bỏ qua; hệ thống phải gợi ý được ngay.
+\end{itemize}
+
+\section{Phạm vi và đóng góp}
+\begin{itemize}
+  \item Đưa MovieLens-25M và metadata TMDB qua luồng dữ liệu có sẵn của nền tảng lakehouse (landing $\to$ silver $\to$
+        gold $\to$ pretrain), có kiểm tra chất lượng ở từng tầng.
+  \item Cài đặt và đánh giá tám mô hình không dùng học sâu, phủ các bài L1--L7, cùng mô hình lai hai tầng dùng
+        LightGBM LambdaRank.
+  \item Thiết kế giao thức đánh giá theo thời gian với ba cửa sổ dữ liệu, có khoảng tin cậy bootstrap cho mọi chỉ số chính.
+  \item Xây dựng ứng dụng web xem phim riêng, ghi mọi hành vi vào PostgreSQL và đưa ngược lên lakehouse qua CDC.
+  \item Dựng vòng MLOps trên AWS Step Functions và Fargate, có cổng so sánh với champion, người duyệt và rollback;
+        chạy thử nghiệm A/B trên ứng dụng.
+\end{itemize}
+
+\section{Cấu trúc báo cáo}
+\Cref{chap:du-lieu} mô tả dữ liệu và cách chia tập. \Cref{chap:kien-truc} trình bày kiến trúc hệ thống gồm luồng dữ
+liệu, ứng dụng và vòng MLOps. \Cref{chap:mo-hinh} trình bày các mô hình. \Cref{chap:offline} là thiết lập và kết quả
+thực nghiệm offline. \Cref{chap:demo} là phần demo ứng dụng, đi qua từng màn hình cùng dữ liệu được ghi lại.
+\Cref{chap:ab} là thử nghiệm A/B trên ứng dụng. \Cref{chap:ket-luan} thảo luận hạn chế, hướng phát triển và kết luận.

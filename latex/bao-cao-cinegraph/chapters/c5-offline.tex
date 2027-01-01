@@ -1,0 +1,167 @@
+\chapter{Thực nghiệm offline}\label{chap:offline}
+
+\section{Giao thức ba cửa sổ}\label{sec:ba-cua-so}
+Để không mô hình nào thấy nhãn mà nó được chấm, nhóm dùng ba cửa sổ học (\cref{tab:cua-so}). Mọi con số trong chương
+này lấy từ cửa sổ B.
+
+\begin{table}[H]\centering\small
+\caption{Giao thức ba cửa sổ}\label{tab:cua-so}
+\begin{tabularx}{\linewidth}{@{}llX@{}}\toprule
+Cửa sổ & Học trên & Dùng để\\\midrule
+A & train & Dò siêu tham số; sinh dữ liệu và học ranker trên valid (dừng sớm trên 10\% nhóm)\\
+B & train + valid & Đánh giá trên test, với ranker của A cố định\\
+C & toàn bộ dữ liệu & Sinh artifact phục vụ ứng dụng; không dùng để báo số\\\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Nhóm người dùng đánh giá}
+\begin{itemize}
+  \item \textbf{Người dùng cũ:} \num{3523} người có ít nhất 5 phim dương trong lịch sử và có đích trong test.
+  \item \textbf{Người dùng mới:} \num{2896} người gia nhập trong giai đoạn test. 5 phim dương đầu tiên của họ đóng vai
+        trò onboarding, phần còn lại là đích, mô phỏng luồng onboarding của ứng dụng.
+\end{itemize}
+
+\section{Độ đo}
+Với danh sách gợi ý $L_u$ (độ dài $K$) và tập đích $T_u$~\cite{jarvelin2002cumulated}:
+\begin{gather}
+  \mathrm{Recall@}K=\frac{|L_u\cap T_u|}{|T_u|},\qquad \mathrm{HitRate@}K=\mathbb{1}[L_u\cap T_u\neq\varnothing],\\
+  \mathrm{DCG@}K=\sum_{k=1}^{K}\frac{\mathrm{rel}_k}{\log_2(k+1)},\qquad \mathrm{NDCG@}K=\frac{\mathrm{DCG@}K}{\mathrm{IDCG@}K},\\
+  \mathrm{AP@}K=\frac{1}{\min(|T_u|,K)}\sum_{k=1}^{K}P@k\cdot\mathrm{rel}_k.
+\end{gather}
+MAP@$K$ là trung bình AP@$K$ theo người dùng. NDCG@10 là độ đo chính vì nó vừa đo có trúng hay không, vừa thưởng cho
+việc xếp phim trúng lên đầu. Ngoài độ chính xác, nhóm đo coverage@10 (tỉ lệ phim trong từ vựng từng xuất hiện trong một
+danh sách nào đó), novelty@10 (trung bình $-\log_2$ độ phổ biến của phim được gợi ý) và ILD@10 (trung bình khoảng cách
+cosine genome giữa các cặp phim trong một danh sách).
+
+Mọi chỉ số chính đều kèm khoảng tin cậy 95\% bằng bootstrap theo người dùng. Hiệu giữa hybrid và mô hình đơn tốt nhất
+dùng bootstrap cặp trên cùng tập người dùng, nên khoảng tin cậy của hiệu hẹp hơn so với so hai khoảng riêng lẻ.
+
+\section{Dò siêu tham số}
+Siêu tham số được dò trên valid (cửa sổ A), không chạm vào test. Mỗi mô hình thử 6 tổ hợp ngẫu nhiên trên lưới cộng với
+tham số mặc định, chấm NDCG@10 trên \num{3730} người dùng valid (\cref{tab:do-tham-so}).
+
+\begin{table}[H]\centering\small
+\caption{Kết quả dò siêu tham số (NDCG@10 trên valid)}\label{tab:do-tham-so}
+\begin{tabular}{@{}lrrl@{}}\toprule
+Mô hình & Mặc định & Tốt nhất & Tham số chọn\\\midrule
+ItemKNN & 0,0763 & 0,0777 & $k=400$, $h=0$\\
+ALS & 0,0912 & 0,0954 & 128 chiều, $\lambda=1$, $\alpha=2$, 30 vòng\\
+EASE & 0,1132 & 0,1132 & $\lambda=500$ (mặc định)\\
+Content & 0,0973 & 0,0982 & $w_g=0{,}3$, không giảm theo thời gian\\
+Chuỗi & 0,0545 & 0,0554 & 5 bước, hệ số 0,9, 10 phim cuối\\\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Kết quả với người dùng cũ}
+\begin{table}[H]\centering\small
+\caption{Kết quả với người dùng cũ (\num{3523} người dùng)}\label{tab:warm}
+\begin{tabular}{@{}llrrrr@{}}\toprule
+Mô hình & NDCG@10 [CI 95\%] & Recall@20 & MAP@10 & Hit@10 & Recall@50\\\midrule
+BPR & 0,0406 [0,037; 0,044] & 0,059 & 0,019 & 0,209 & 0,101\\
+Chuỗi & 0,0540 [0,049; 0,059] & 0,082 & 0,027 & 0,238 & 0,135\\
+Knowledge & 0,0589 [0,055; 0,063] & 0,098 & 0,028 & 0,273 & 0,174\\
+Popularity & 0,0681 [0,064; 0,073] & 0,094 & 0,035 & 0,283 & 0,162\\
+ItemKNN & 0,0742 [0,069; 0,080] & 0,092 & 0,039 & 0,294 & 0,142\\
+ALS & 0,0929 [0,088; 0,098] & 0,115 & 0,050 & 0,352 & 0,179\\
+Content & 0,1102 [0,104; 0,116] & 0,141 & 0,061 & 0,400 & 0,201\\
+EASE & 0,1136 [0,108; 0,121] & 0,144 & 0,063 & 0,408 & 0,220\\
+\rowcolor{red!8}\textbf{Hybrid} & \textbf{0,1695} [0,162; 0,177] & \textbf{0,229} & \textbf{0,099} & \textbf{0,542} & \textbf{0,334}\\\bottomrule
+\end{tabular}
+\end{table}
+
+% Biểu đồ NDCG@10 có thanh sai số (CI 95%)
+\newcommand{\ndcgplot}[2]{%
+\begin{tikzpicture}
+\begin{axis}[xbar, width=0.92\linewidth, height=6.4cm, bar width=9pt, xmin=0, symbolic y coords={#1}, ytick=data,
+  xlabel={NDCG@10}, axis lines*=left, xmajorgrids, grid style={black!10},
+  nodes near coords, nodes near coords style={font=\scriptsize, /pgf/number format/fixed, /pgf/number format/precision=3, xshift=10pt},
+  enlarge y limits=0.08, enlarge x limits={upper, value=0.12}]
+#2
+\end{axis}
+\end{tikzpicture}}
+
+\begin{figure}[H]\centering
+\ndcgplot{BPR,Chuỗi,Knowledge,Popularity,ItemKNN,ALS,Content,EASE,Hybrid}{%
+\addplot[fill=chinh!70, draw=none, error bars/.cd, x dir=both, x explicit] coordinates {
+ (0.0406,BPR) +- (0.0035,0) (0.0540,Chuỗi) +- (0.005,0) (0.0589,Knowledge) +- (0.004,0) (0.0681,Popularity) +- (0.0045,0)
+ (0.0742,ItemKNN) +- (0.0055,0) (0.0929,ALS) +- (0.005,0) (0.1102,Content) +- (0.006,0) (0.1136,EASE) +- (0.0065,0)};
+\addplot[fill=red!70!black, draw=none, error bars/.cd, x dir=both, x explicit] coordinates {(0.1695,Hybrid) +- (0.0075,0)};}
+\caption{NDCG@10 với người dùng cũ (thanh sai số: CI 95\%)}\label{fig:warm}
+\end{figure}
+
+Hybrid đạt NDCG@10 = 0,1695, hơn EASE (mô hình đơn tốt nhất) 0,0558 với khoảng tin cậy 95\% của hiệu là
+[+0,0482; +0,0633], không chứa 0; so với popularity, hybrid tăng 149\%. Trong các mô hình đơn, EASE và content dẫn đầu,
+cho thấy tín hiệu đồng xuất hiện và tín hiệu nội dung đều mạnh nhưng bổ trợ nhau. BPR kém nhất ở độ chính xác, nhưng
+như \cref{sec:da-dang} cho thấy, nó đa dạng nhất.
+
+\section{Kết quả với người dùng mới}
+\begin{table}[H]\centering\small
+\caption{Kết quả với người dùng mới (\num{2896} người dùng, onboarding 5 phim)}\label{tab:cold}
+\begin{tabular}{@{}llrrrr@{}}\toprule
+Mô hình & NDCG@10 [CI 95\%] & Recall@20 & MAP@10 & Hit@10 & Recall@50\\\midrule
+Knowledge & 0,2914 [0,282; 0,300] & 0,268 & 0,178 & 0,812 & 0,270\\
+Chuỗi & 0,2942 [0,284; 0,304] & 0,258 & 0,186 & 0,770 & 0,267\\
+Content & 0,3140 [0,305; 0,323] & 0,260 & 0,191 & 0,839 & 0,250\\
+Popularity & 0,3401 [0,330; 0,350] & 0,300 & 0,225 & 0,818 & 0,323\\
+ALS (fold-in) & 0,3424 [0,333; 0,352] & 0,273 & 0,212 & 0,874 & 0,259\\
+EASE & 0,3814 [0,372; 0,391] & 0,329 & 0,248 & 0,897 & 0,335\\
+ItemKNN & 0,3846 [0,374; 0,395] & 0,334 & 0,259 & 0,868 & 0,346\\
+\rowcolor{red!8}\textbf{Hybrid} & \textbf{0,4396} [0,429; 0,450] & \textbf{0,380} & \textbf{0,304} & \textbf{0,918} & \textbf{0,393}\\\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\ndcgplot{Knowledge,Chuỗi,Content,Popularity,ALS,EASE,ItemKNN,Hybrid}{%
+\addplot[fill=chinh!70, draw=none, error bars/.cd, x dir=both, x explicit] coordinates {
+ (0.2914,Knowledge) +- (0.009,0) (0.2942,Chuỗi) +- (0.010,0) (0.3140,Content) +- (0.009,0) (0.3401,Popularity) +- (0.010,0)
+ (0.3424,ALS) +- (0.0095,0) (0.3814,EASE) +- (0.0095,0) (0.3846,ItemKNN) +- (0.0105,0)};
+\addplot[fill=red!70!black, draw=none, error bars/.cd, x dir=both, x explicit] coordinates {(0.4396,Hybrid) +- (0.0105,0)};}
+\caption{NDCG@10 với người dùng mới (thanh sai số: CI 95\%)}\label{fig:cold}
+\end{figure}
+
+Với người dùng mới, hybrid đạt 0,4396, hơn ItemKNN 0,0550 (CI 95\% [+0,0492; +0,0603]) và hơn popularity 29\%. Ở nhóm
+này popularity rất mạnh (NDCG@10 0,340; Hit@10 0,818) vì người dùng mới của MovieLens thường chấm một loạt phim nổi
+tiếng ngay trong lần đầu, nên 5 phim onboarding và phần đích thuộc cùng một đợt chấm. Vì thế không nên so trực tiếp 0,44
+của nhóm mới với 0,17 của nhóm cũ; mức tăng so với popularity (+29\% so với +149\%) phản ánh đúng hơn độ khó của từng nhóm.
+
+\section{Phân tích tầng xếp hạng}
+Ranker dừng sớm ở vòng 111, NDCG@10 trên phần giữ lại của valid là 0,337. \Cref{fig:gain} cho thấy tỉ lệ gain của các
+đặc trưng quan trọng nhất.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}
+\begin{axis}[xbar, width=0.85\linewidth, height=6.6cm, bar width=8pt, xmin=0, xmax=0.2,
+  symbolic y coords={year\_gap,sequential\_z,popularity\_z,log\_hist,content\_rank,pop\_recent,n\_lists,year,content\_z,ease\_z},
+  ytick=data, yticklabel style={font=\ttfamily\footnotesize}, xlabel={Tỉ lệ gain}, axis lines*=left, xmajorgrids, grid style={black!10},
+  nodes near coords, nodes near coords style={font=\scriptsize, /pgf/number format/fixed, /pgf/number format/precision=3}, enlarge y limits=0.06]
+\addplot[fill=chinh!70, draw=none] coordinates {(0.033,year\_gap) (0.033,sequential\_z) (0.046,popularity\_z) (0.051,log\_hist)
+  (0.063,content\_rank) (0.064,pop\_recent) (0.108,n\_lists) (0.124,year) (0.150,content\_z) (0.171,ease\_z)};
+\end{axis}
+\end{tikzpicture}
+\caption{Tỉ lệ gain của 10 đặc trưng quan trọng nhất trong ranker}\label{fig:gain}
+\end{figure}
+
+Ranker dựa nhiều nhất vào hai mô hình đơn mạnh nhất (\texttt{ease\_z}, \texttt{content\_z}). Năm phát hành và độ phổ
+biến gần đây cũng đóng vai trò lớn: trong 6 tháng test, người dùng có xu hướng xem phim mới, một tín hiệu thời gian mà
+các mô hình cộng tác thuần không nắm được. Số mô hình cùng đề cử (\texttt{n\_lists}) đứng thứ tư, cho thấy sự đồng thuận
+giữa các nguồn là một tín hiệu tin cậy.
+
+\section{Độ chính xác và độ đa dạng}\label{sec:da-dang}
+\begin{table}[H]\centering\small
+\caption{Độ chính xác và độ đa dạng (người dùng cũ)}\label{tab:da-dang}
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Mô hình & NDCG@10 & Coverage@10 & Novelty@10 & ILD@10\\\midrule
+BPR & 0,041 & 0,611 & 9,02 & 0,305\\
+Chuỗi & 0,054 & 0,525 & 9,61 & 0,293\\
+Popularity & 0,068 & 0,022 & 3,10 & 0,228\\
+ALS & 0,093 & 0,127 & 4,34 & 0,285\\
+Content & 0,110 & 0,148 & 7,45 & 0,141\\
+EASE & 0,114 & 0,163 & 3,96 & 0,277\\
+\rowcolor{red!8}\textbf{Hybrid} & \textbf{0,170} & 0,103 & 6,89 & 0,163\\\bottomrule
+\end{tabular}
+\end{table}
+
+Có sự đánh đổi rõ giữa độ chính xác và độ đa dạng. Hybrid có coverage@10 = 0,103, thấp hơn EASE (0,163) và content
+(0,148), ILD cũng thấp hơn: ranker ưu tiên những phim \enquote{chắc trúng}. Ngược lại, BPR và mô hình chuỗi có coverage
+và novelty cao nhất nhưng kém chính xác nhất. Có thể cải thiện bằng xếp hạng lại theo MMR hoặc thêm ràng buộc đa dạng ở
+tầng 2.
