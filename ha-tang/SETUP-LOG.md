@@ -3959,3 +3959,19 @@ MSYS_NO_PATHCONV=1 AWS_PROFILE=fingraph-mcp AWS_REGION=ap-southeast-1 PYTHONUTF8
   .venv/Scripts/python -m cinerec.tmdb_refresh \
   --catalog "$(aws ssm get-parameter --name /fingraph/dev/cine/model --query Parameter.Value --output text)catalog.parquet"
 ```
+
+**Sự cố đĩa đầy máy portal (01-01).** Lần deploy 2cb9f15 bị lỗi `no space left on device`. Đĩa 20 GB đã dùng 99%, vì máy giữ 45 image cũ (12,7 GB): mỗi lần deploy để lại một image (CineGraph 741 MB, portal FinGraph 403 MB). Container đang chạy không bị ảnh hưởng, vẫn giữ bản b2daa91.
+
+Đã xử lý:
+- Xoá 42 image không dùng. Giữ lại 2 image đang chạy và image portal liền trước để rollback. Các image này vẫn còn ở ECR, pull lại được. Đĩa còn 32%.
+- Chạy lại `/opt/cinegraph/deploy.sh`. App lên 2cb9f15 và đã áp 11.571 poster mới.
+- Thêm vào cuối `deploy.sh` trên máy (bản gốc lưu ở `deploy.sh.bak-0101`) và `deploy/portal-install.sh` (cinegraph PR #8): xoá image CineGraph cũ sau mỗi lần deploy thành công.
+- Còn mở: `portal-deploy.sh` của FinGraph vẫn để lại image cũ. Tạm thời dọn tay bằng lệnh dưới đây.
+
+```bash
+# Chạy qua SSM trên i-0c1d15ab78e4452ea: xoá image portal trừ bản đang chạy và bản liền trước
+KEEP="$(docker ps --format '{{.Image}}') $(docker images --format '{{.Repository}}:{{.Tag}}' | grep fingraph-dev-portal: | sed -n 2p)"
+for i in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E 'fingraph-dev-(portal|cine-app):'); do
+  case " $KEEP " in *" $i "*) ;; *) docker rmi "$i";; esac; done
+df -h /
+```
