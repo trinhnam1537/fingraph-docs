@@ -1140,7 +1140,7 @@ gh run rerun <run-id> --failed
 
 **Sự cố 12-31:** file plan `terraform/envs/dev/cine.plan` (có tfstate, gồm giá trị SecureString) bị commit lên nhánh `feat/cinegraph`. Nguyên nhân: lệnh `rm` nằm sau một lệnh lỗi trong chuỗi `&&`.
 - Đã gỡ file bằng amend + force-push có lease (972b96c → dd4c712), và thêm `*.plan` vào `.gitignore`.
-- Commit cũ vẫn truy cập được bằng SHA trên GitHub (repo private). Cần quyết định có đổi tham số `…/portal/auth` hay không.
+- Commit cũ vẫn truy cập được bằng SHA trên GitHub (repo private). Đã đổi ngày 01-01 (xem mục "Đổi client Cognito của portal").
 - Từ giờ file plan chỉ ghi vào `$TEMP`.
 
 Ghi chú Git Bash: AWS CLI nhận `/fingraph/...` thành đường dẫn Windows (`ParameterNotFound`), nên chạy với `MSYS_NO_PATHCONV=1`. Kết quả SSM có ký tự Unicode thì đặt thêm `PYTHONUTF8=1`.
@@ -1190,6 +1190,30 @@ AWS_PROFILE=fingraph-mcp python -m cinerec.abtest --out reports/abtest.md
 | CineGraph | Chạy lại `cinema-init.sh` qua SSM để ghi host mới vào 2 secret, rồi `docker restart cinegraph` trên máy portal. Health `ok`, 235.304 sự kiện, 3.417 feedback |
 
 Lưu ý cho demo thứ Hai: máy nguồn vẫn là spot, có thể bị thu hồi lần nữa. Biến `use_spot` ("tắt khi demo bảo vệ") là lựa chọn để tránh chuyện này; chủ hệ thống quyết định.
+
+### Đổi client Cognito của portal sau sự cố lộ file plan (01-01), ĐÃ apply có chọn lọc
+
+**Lý do:** file plan bị commit nhầm (commit 972b96c) chứa `client_secret` của app client Cognito `fingraph-dev-portal`. Nó cũng chứa `cookie_secret` tính từ secret đó. Commit ấy vẫn mở được bằng SHA.
+
+**Cách làm:** thay app client. Client secret không đổi tại chỗ được, nên phải tạo client mới.
+- Branding trang đăng nhập đi theo `client_id`, nên cũng tạo lại.
+- Tham số `/fingraph/dev/portal/auth` được ghi lại với client mới.
+- User pool giữ nguyên, nên tài khoản và TOTP không đổi. Chỉ các phiên đang đăng nhập bị đăng xuất.
+
+```bash
+cd terraform/envs/dev          # AWS_PROFILE=fingraph-mcp
+terraform plan -out="$TEMP/rotate-auth.plan" \
+  -replace='module.portal.aws_cognito_user_pool_client.portal[0]' \
+  -target='module.portal.aws_ssm_parameter.auth' -target='module.portal.aws_cognito_managed_login_branding.portal'
+terraform apply "$TEMP/rotate-auth.plan"; rm -f "$TEMP/rotate-auth.plan"     # 2 added, 1 changed, 2 destroyed
+# may portal: portal-deploy thay hash secrets.toml doi thi tu khoi dong lai container (hoac chay tay qua SSM):
+sudo systemctl start portal-deploy.service
+```
+
+**Kiểm tra:**
+- `/opt/portal/secrets.toml` trên máy portal có `client_id` mới; container `portal` healthy.
+- `https://d2il2y4c8nvtmr.cloudfront.net/auth/login` trả 302 với client mới, rồi tới trang đăng nhập Cognito (200).
+- Client cũ đã bị xoá, nên secret cũ hết giá trị.
 
 ### Tạm dừng hệ thống demo (12-13, 16:46Z), ĐÃ chạy; runbook khởi động lại
 
