@@ -3941,3 +3941,21 @@ analyst vào `fg-analyst-mcp`. Chạy lại mỗi giờ để làm mới.
 
 Giới hạn: trust policy của TerraformAdmin đòi `aws:MultiFactorAuthAge < 3600`. Vì vậy chỉ assume được TerraformAdmin
 trong một giờ đầu sau khi nhập mã. Hai persona không có điều kiện này.
+
+## CineGraph: lấy lại poster từ TMDB API (01-01)
+
+Nhiều `poster_path` trong bản Kaggle `movies_metadata.csv` (2017) đã bị TMDB thay, CDN trả 404.
+
+- Token **API Read Access Token** của tài khoản TMDB riêng do chủ đồ án tạo và tự đưa vào Secrets Manager `fingraph/app/tmdb`. Token không có trong repo hay log, và không đưa lên máy portal. Khoá cứng của project 1 cũ **không dùng lại**.
+- Job `cinerec.tmdb_refresh` (repo cinegraph, PR #7) chạy ở máy dev, gọi `/3/movie/{id}` tối đa 35 yêu cầu/giây cho khoảng 12,1k phim trong danh mục. Kết quả ghi vào `s3://fingraph-lakehouse-dev-439024108643/serving/cinegraph/registry/_tmdb/art.parquet`. Role app đã có quyền đọc `registry/*`, không đổi IAM.
+- App áp `poster_path` mới vào `app.movies` mỗi lần nạp danh mục (khởi động lại, hoặc khi con trỏ model đổi).
+- Footer ghi nguồn theo điều khoản TMDB.
+
+Chạy lại (khoảng 6 phút), rồi deploy lại app hoặc khởi động lại container `cinegraph` để nạp:
+
+```bash
+cd d:/hust_materials/cinegraph
+MSYS_NO_PATHCONV=1 AWS_PROFILE=fingraph-mcp AWS_REGION=ap-southeast-1 PYTHONUTF8=1 \
+  .venv/Scripts/python -m cinerec.tmdb_refresh \
+  --catalog "$(aws ssm get-parameter --name /fingraph/dev/cine/model --query Parameter.Value --output text)catalog.parquet"
+```
