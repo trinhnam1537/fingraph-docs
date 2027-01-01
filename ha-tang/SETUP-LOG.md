@@ -1336,6 +1336,41 @@ Kết quả 12-29: đọc được cả ba. Group `fingraph-dev-jobs` trống v�
 `schedule_enabled = false` trong YAML); lịch duy nhất là `default/fingraph-dev-recsys-weekly` (ENABLED, `cron(0 22 ? * SUN *)`
 giờ Việt Nam). Sourcing hiện chỉ chạy khi bấm tay hoặc theo chuỗi job.
 
+### Tắt Neptune và luồng streaming để giảm chi phí (01-01-2027), KHÔNG đổi Terraform
+
+Lý do: Cost Explorer tháng 12-2026 là **106,88 USD** (gồm thuế 9,74). Neptune 35,52 là mục lớn nhất, EC2 13,15,
+Glue 12,67, S3 9,17. Từ 12-27 hệ thống tốn khoảng 7,5–8 USD/ngày: Neptune ~3,6 chạy liên tục, phần còn lại do streaming
+ghi DynamoDB/S3 và máy Kafka. Trước 12-26, khi luồng tắt, cả hệ thống dưới 1 USD/ngày.
+
+```powershell
+$env:AWS_PROFILE = "fingraph-mcp"       # sau . .\docs\iam\assume-all.ps1 -Only fingraph-mcp (repo hạ tầng)
+aws neptune stop-db-cluster --region ap-southeast-1 --db-cluster-identifier fingraph-dev-graph
+aws ssm send-command --region ap-southeast-1 --instance-ids i-0fe853aa36463b80e --document-name AWS-RunShellScript `
+  --parameters 'commands=["sudo /opt/fingraph/bin/streaming.sh stop"]'
+```
+
+| Kết quả | |
+|---|---|
+| Neptune | `fingraph-dev-graph`: `available` → `stopping`. Chỉ còn tính tiền lưu trữ. **AWS tự bật lại sau 7 ngày** (khoảng 01-08): chạy lại `.\scripts\neptune-session.ps1 stop` |
+| Streaming | `streaming.sh stop` (máy `i-0fe853aa36463b80e`, spot đã thay máy so với mục 12-29): cờ `TAT`; `cards-stream`, `stream-iceberg`, `stream-dynamo.timer`, `kafka-sink.timer` đều `disabled / inactive`; ClickHouse ngừng đọc Kafka. Lag consumer group = 0 nên không mất tin |
+| Giữ nguyên | Máy Kafka (~0,6 USD/ngày, Redpanda/ClickHouse/Grafana/corebank-db vẫn chạy), portal `i-0c1d15ab78e4452ea`, dữ liệu S3 |
+| Glue | Không có job nào đang chạy |
+
+**S3 không tắt:** S3 là nơi lưu lakehouse (bronze/silver/gold/onto), xoá là mất dữ liệu và app hỏng. Tiền S3 tháng 12
+chủ yếu đến từ request ghi của streaming và Glue, nên khi luồng dừng thì phần này cũng giảm.
+
+**Còn chạy theo lịch (chưa đổi):** `fingraph-dev-recsys-weekly` (Scheduler, ENABLED, CN 22:00 giờ VN); Glue trigger
+`stream-iceberg-maint` chạy hằng ngày 19:00 UTC, trong khi luồng đã tắt thì việc này gần như thừa; 4 trigger bảo trì Iceberg chạy
+theo tuần; `ops-collect` chạy hằng ngày; rule `data-watchdog` 15 phút/lần.
+
+**Bật lại:**
+```powershell
+.\scripts\neptune-session.ps1 start -Profile fingraph-mcp      # rồi: load -SkipExport nếu cần nạp lại đồ thị
+aws ssm send-command --region ap-southeast-1 --instance-ids <id máy kafka> --document-name AWS-RunShellScript `
+  --parameters 'commands=["sudo /opt/fingraph/bin/streaming.sh start"]'
+```
+Muốn giảm thêm ~0,6 USD/ngày: đặt `kafka_enabled = false` rồi apply (xem mục "Máy Kafka bị AWS thu hồi Spot" ngay dưới).
+
 ### Máy Kafka bị AWS thu hồi Spot (12-29, 10:44 giờ VN), luồng streaming đã dừng
 
 CloudTrail có `BidEvictedEvent` lúc 2026-12-29T10:44+07:00; máy `i-0f1064eac4a064a7e` (t3.medium spot) đã bị xoá. Từ lúc đó
