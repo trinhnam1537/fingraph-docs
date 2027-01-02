@@ -1,6 +1,9 @@
-# Kế hoạch 01-2027: trợ lý dữ liệu / sản phẩm qua Claude CLI, lineage có link tới job và cấu hình
+# Kế hoạch 01-2027: trợ lý dữ liệu qua Claude CLI, lineage có link tới job và cấu hình
 
 Ngày lập: 2027-01-02. Nối tiếp KE-HOACH-SAU-REVIEW.md.
+
+Đã chốt 2027-01-02: không làm trợ lý sản phẩm riêng; Claude CLI chạy local trước (đánh giá + demo trên máy),
+app trên EC2 giữ Bedrock, đưa CLI lên EC2 sau nếu còn thời gian.
 
 ## 0. Phạm vi báo cáo
 
@@ -8,7 +11,7 @@ Ngày lập: 2027-01-02. Nối tiếp KE-HOACH-SAU-REVIEW.md.
 |---|---|
 | Data platform: nguồn -> landing -> silver -> gold / ontology (đã ổn, chỉ bổ sung lineage) | Phát hiện rủi ro (AML, gian lận thẻ, cấm vận) |
 | Trợ lý dữ liệu (agent/loop.py + ontology + grounding) | Marketing / chiến dịch |
-| Trợ lý sản phẩm | Kịch bản demo gợi ý (KICH-BAN-DEMO-GOI-Y.md) |
+| | Kịch bản demo gợi ý (KICH-BAN-DEMO-GOI-Y.md) |
 | Lineage đầu cuối có link tới job / entry / cấu hình | |
 
 Lưu ý: tên đề tài trên phiếu giao nhiệm vụ có cụm "đánh giá phát hiện rủi ro". Bỏ hẳn chương rủi ro thì nên giữ
