@@ -40,7 +40,7 @@ Thành phần & Kế thừa nguyên & Bổ sung cho CineGraph\\\midrule
 Nạp dữ liệu & Khung sourcing (HTTP, S3, JDBC, CDC theo watermark), khai báo YAML & 10 khai báo nguồn: 6 tệp ML-25M, 1 TMDB, 3 bảng của ứng dụng (users, events, feedback)\\
 Lakehouse & S3 + Iceberg, tầng silver/gold/pretrain, kiểm tra chất lượng & 10 bảng silver, transform gold và pretrain cho phim\\
 Điều phối & Step Functions, Glue, thông báo SNS & Máy trạng thái \texttt{cine-mlops}\\
-Huấn luyện & Mẫu tác vụ Fargate, registry S3, con trỏ SSM, cổng champion & Image \texttt{cine-train}, 8 mô hình + hybrid\\
+Huấn luyện & Mẫu tác vụ Fargate, registry S3, con trỏ SSM, cổng champion & Image \texttt{cine-train}, các mô hình tầng 1 + hybrid\\
 Tính toán & AWS Fargate 16 vCPU / 64 GB, trả theo phút, không cần máy riêng & Dò tham số và học lại chạy song song nhiều tác vụ\\
 Chạy web & Máy EC2 portal, CloudFront VPC origin, CI/CD qua GitHub OIDC & Container thứ hai (cổng 8700), link CloudFront riêng\\
 Cơ sở dữ liệu & PostgreSQL trên máy nguồn & Database \texttt{cinema}, vai trò ghi \texttt{cine\_app} và chỉ đọc cho ETL\\\bottomrule

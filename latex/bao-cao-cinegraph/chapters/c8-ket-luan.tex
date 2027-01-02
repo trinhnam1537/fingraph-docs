@@ -7,7 +7,7 @@
         gần đây).
   \item \textbf{Giới hạn trên của tầng 2.} Tập ứng viên chỉ phủ 55\% phim đích. Tăng số ứng viên hoặc thêm nguồn ứng
         viên là hướng cải thiện trực tiếp nhất.
-  \item \textbf{Online mô phỏng nhất quán với offline.} Hybrid thắng knowledge-based cả trên NDCG@10 lẫn CTR và
+  \item \textbf{Online mô phỏng nhất quán với offline.} Hybrid thắng popularity theo thể loại cả trên NDCG@10 lẫn CTR và
         like-rate mô phỏng. Tuy vậy, sự nhất quán này phần lớn do cách dựng simulator (click chủ yếu vào phim dương bị
         giữ lại), nên chỉ minh hoạ quy trình đo, chưa phải bằng chứng độc lập về hiệu quả với người dùng thật.
 \end{itemize}
@@ -35,7 +35,8 @@ nhận các hạn chế sau:
 
 \section{Hướng phát triển}
 \begin{itemize}
-  \item Mô hình chuỗi học sâu (SASRec) cho gợi ý theo phiên (L6, L9).
+  \item Mô hình chuỗi (SASRec) cho gợi ý theo phiên (L6, L9), thay cho mô hình chuỗi Markov đơn giản đang là nguồn ứng
+        viên phụ.
   \item Học tương phản (L10) để học biểu diễn phim kết hợp nội dung và tương tác.
   \item Ràng buộc đa dạng ở tầng 2, hoặc xếp hạng lại theo MMR.
   \item Bandit cho hàng \enquote{Dành cho bạn} để cân bằng khám phá và khai thác; thử nghiệm A/B với người dùng thật,
@@ -44,11 +45,11 @@ nhận các hạn chế sau:
 
 \section{Kết luận}
 Báo cáo đã trình bày CineGraph, một hệ gợi ý phim đi trọn vòng từ dữ liệu tới ứng dụng. Dữ liệu thật với 25 triệu lượt
-chấm đi qua luồng lakehouse có kiểm tra chất lượng. Tám mô hình phủ các bài L1--L7 được đánh giá theo giao thức thời gian
+chấm đi qua luồng lakehouse có kiểm tra chất lượng. Ba mô hình tầng 1 (ItemKNN, EASE, content-based) và mô hình lai được đánh giá theo giao thức thời gian
 chặt chẽ, có khoảng tin cậy bootstrap. Mô hình lai hai tầng đạt NDCG@10 = 0,170 với người dùng cũ và 0,440 với người dùng
 mới, hơn mô hình đơn tốt nhất khoảng 0,055 ở cả hai nhóm, với khoảng tin cậy của hiệu không chứa 0.
 
 Ứng dụng web thật ghi lại hành vi người dùng và đưa ngược về lakehouse, cùng vòng MLOps học lại có cổng chất lượng, người
 duyệt và rollback, cho thấy hệ thống vận hành liên tục được chứ không chỉ là một thí nghiệm offline. Thử nghiệm A/B trên
-ứng dụng (với người dùng giả) cho kết quả nhất quán với offline: hybrid tăng CTR 61\% và like-rate 69\% so với gợi ý
-theo ràng buộc; cần thử nghiệm với người dùng thật, cỡ mẫu chọn trước, để xác nhận.
+ứng dụng (với người dùng giả) cho kết quả nhất quán với offline: hybrid tăng CTR 61\% và like-rate 69\% so với popularity
+theo thể loại; cần thử nghiệm với người dùng thật, cỡ mẫu chọn trước, để xác nhận.

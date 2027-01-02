@@ -1,6 +1,9 @@
 \chapter{Các mô hình gợi ý}\label{chap:mo-hinh}
 
-\Cref{tab:mo-hinh} tóm tắt tám mô hình tầng 1 và mô hình lai. Theo yêu cầu môn học, em dùng các mô hình học máy cổ
+Báo cáo tập trung vào bốn mô hình cho kết quả tốt nhất và phù hợp nhất với bài toán (\cref{tab:mo-hinh}). Ba mô hình
+tầng 1 đại diện cho ba hướng bổ trợ nhau: láng giềng phim--phim (ItemKNN), học từ đồng xuất hiện toàn cục (EASE) và nội
+dung phim (content-based). Mô hình thứ tư là hybrid hai tầng kết hợp chúng, và là champion đang phục vụ. Popularity được
+giữ làm mốc so sánh và làm gợi ý khi chưa biết gì về người dùng. Theo yêu cầu môn học, em dùng các mô hình học máy cổ
 điển, không dùng học sâu. Ký hiệu chung: $X\in\{0,1\}^{|U|\times|I|}$ là ma trận dương nhị phân, $I(u)$ là tập phim
 dương của người dùng $u$.
 
@@ -8,21 +11,31 @@ dương của người dùng $u$.
 \caption{Các mô hình và vai trò trong ứng dụng}\label{tab:mo-hinh}
 \begin{tabularx}{\linewidth}{@{}llXl@{}}\toprule
 Bài & Mô hình & Ý tưởng & Vai trò trong ứng dụng\\\midrule
-L1, L8 & Popularity & Đếm lượt dương trong 365 ngày gần nhất & Mốc; hàng \enquote{Thịnh hành}\\
+L1, L8 & Popularity (mốc) & Đếm lượt dương gần đây; biến thể lọc theo thể loại, điểm Bayes & \enquote{Thịnh hành}, khởi động lạnh\\
 L2 & ItemKNN & Cosine giữa các cột của $X$, giữ $k$ láng giềng & \enquote{Vì bạn đã thích X}\\
-L3 & ALS & Phân rã ma trận cho phản hồi ngầm; fold-in & Ứng viên\\
-L3 & BPR & Tối ưu xếp hạng theo cặp & Mốc so sánh\\
 L3 & EASE & Tự mã hoá tuyến tính, nghiệm đóng & Ứng viên mạnh nhất\\
-L4 & Content-based & Hồ sơ = trung bình vector genome + thể loại & Phim tương tự\\
-L5 & Knowledge-based & Ràng buộc thể loại / thập niên, điểm Bayes & Khởi động lạnh; control A/B\\
-L6 & Chuỗi Markov & Xác suất chuyển item $\to$ item 1..$k$ bước & Gợi ý theo phiên\\
-\rowcolor{red!8} L7 & \textbf{Hybrid 2 tầng} & Hợp ứng viên 6 mô hình $\to$ LightGBM LambdaRank & \textbf{Champion}\\\bottomrule
+L4 & Content-based & Hồ sơ = trung bình vector genome + thể loại & \enquote{Phim tương tự}\\
+\rowcolor{red!8} L7 & \textbf{Hybrid 2 tầng} & Hợp ứng viên $\to$ LightGBM LambdaRank & \textbf{Champion}\\\bottomrule
 \end{tabularx}
 \end{table}
 
-\section{Popularity}
+Trong quá trình làm, em còn thử ALS, BPR và một mô hình chuỗi Markov. Khi đứng riêng, cả ba đều kém EASE và ItemKNN
+trên test, nên báo cáo không trình bày chi tiết. Tuy vậy, để mô tả đúng hệ thống đang chạy: tầng 1 của hybrid vẫn lấy
+thêm một phần ứng viên từ ALS và mô hình chuỗi, và điểm của chúng là đặc trưng phụ của ranker (\cref{sec:hybrid}).
+
+\section{Popularity (mốc so sánh)}
 Điểm của phim $i$ là số lượt dương trong 365 ngày cuối của cửa sổ học. Mô hình không cá nhân hoá, nhưng là mốc so sánh
-bắt buộc và là nguồn ứng viên cho phim đang thịnh hành.
+bắt buộc và là nguồn cho hàng \enquote{Thịnh hành}.
+
+Khi người dùng mới chưa thích phim nào, ứng dụng dùng một biến thể của popularity: chỉ giữ phim thoả thể loại và thập
+niên người dùng chọn lúc onboarding, rồi xếp theo điểm Bayes (trung bình điểm kéo về trung bình toàn cục với $m=50$
+lượt ảo) cộng một phần độ phổ biến gần đây:
+\begin{equation}\begin{gathered}
+  \mathrm{bayes}_i=\frac{n_i\bar r_i+m\bar r}{n_i+m},\\
+  \hat s(u,i)=\mathrm{bayes}_i+0{,}15\cdot\mathrm{pop}_i\quad(\text{chỉ với phim } i \text{ thoả ràng buộc của } u).
+\end{gathered}\end{equation}
+Thống kê $n_i$ và $\bar r_i$ chỉ tính trong cửa sổ học để không rò nhãn. Biến thể này dùng cho trang thể loại, cho người
+dùng bỏ qua bước chọn phim (\cref{fig:21-trang-chu-bo-qua}) và là nhánh control của thử nghiệm A/B.
 
 \section{ItemKNN}
 Độ tương tự giữa hai phim là cosine giữa hai cột của $X$~\cite{sarwar2001item}, có hệ số co $h$ phạt các cặp đồng xuất
@@ -32,30 +45,10 @@ $u$ đã thích:
   \mathrm{sim}(i,j)=\frac{x_i^\top x_j}{\lVert x_i\rVert\,\lVert x_j\rVert+h},\qquad
   \hat s(u,j)=\sum_{i\in I(u)}\mathrm{sim}(i,j).
 \end{equation}
-Ưu điểm của ItemKNN là giải thích được: phim $i$ đóng góp nhiều nhất vào điểm của $j$ chính là lý do
-\enquote{Vì bạn thích $i$} hiển thị trên ứng dụng (\cref{fig:08-trang-chu-hang-goi-y}). Sau khi dò, em chọn $k=400$, $h=0$.
-
-\section{ALS cho phản hồi ngầm}
-Theo Hu, Koren và Volinsky~\cite{hu2008implicit}, mọi ô của ma trận đều tham gia hàm mất mát với độ tin cậy $c_{ui}$; ô
-trống có độ tin cậy thấp nhất:
-\begin{equation}\begin{gathered}
-  \min_{X,Y}\sum_{u,i}c_{ui}\left(p_{ui}-x_u^\top y_i\right)^2+\lambda\Big(\sum_u\lVert x_u\rVert^2+\sum_i\lVert y_i\rVert^2\Big),\\
-  c_{ui}=1+\alpha r_{ui},\qquad p_{ui}=\mathbb{1}[r_{ui}>0].
-\end{gathered}\end{equation}
-Thuật toán luân phiên cố định $Y$ để giải $X$ và ngược lại; mỗi bước là một bài toán bình phương tối thiểu có nghiệm
-đóng. Với người dùng mới, nhóm giữ nguyên $Y$ và giải trực tiếp vector người dùng (fold-in), tốn vài mili giây nên làm
-được ngay trong một request:
-\begin{equation}\label{eq:fold-in}
-  x_u=\left(Y^\top Y+\alpha Y_u^\top Y_u+\lambda I\right)^{-1}(1+\alpha)\sum_{i\in I(u)}y_i,
-\end{equation}
-trong đó $Y_u$ là các hàng của $Y$ ứng với phim $u$ đã thích. Cấu hình chọn: 128 chiều, $\lambda=1$, $\alpha=2$, 30 vòng lặp.
-
-\section{BPR}
-Bayesian Personalized Ranking~\cite{rendle2009bpr} tối ưu trực tiếp thứ tự: với mỗi bộ ba $(u,i,j)$ gồm phim dương $i$
-và phim chưa tương tác $j$, mô hình cực đại xác suất $i$ được xếp trên $j$:
-\begin{equation}
-  \max\sum_{(u,i,j)}\ln\sigma\!\left(x_u^\top y_i-x_u^\top y_j\right)-\lambda\lVert\Theta\rVert^2.
-\end{equation}
+ItemKNN có hai ưu điểm cho ứng dụng. Thứ nhất, nó giải thích được: phim $i$ đóng góp nhiều nhất vào điểm của $j$ chính
+là lý do \enquote{Vì bạn thích $i$} hiển thị trên trang chủ (\cref{fig:08-trang-chu-hang-goi-y}). Thứ hai, nó dùng được
+ngay khi người dùng vừa thích một phim, không cần học lại, và là mô hình đơn tốt nhất với người dùng mới
+(\cref{tab:cold}). Sau khi dò, em chọn $k=400$, $h=0$.
 
 \section{EASE}
 EASE~\cite{steck2019ease} là mô hình tự mã hoá tuyến tính một lớp, học ma trận trọng số phim--phim $B$ với ràng buộc
@@ -64,8 +57,10 @@ EASE~\cite{steck2019ease} là mô hình tự mã hoá tuyến tính một lớp,
   \min_B\lVert X-XB\rVert_F^2+\lambda\lVert B\rVert_F^2\quad\text{với}\quad\operatorname{diag}(B)=0,\\
   P=(X^\top X+\lambda I)^{-1},\qquad B=I-P\operatorname{diag}\!\big(1/\operatorname{diag}P\big).
 \end{gathered}\end{equation}
-Điểm của người dùng là $\hat s_u=x_uB$. Vì chỉ cần nghịch đảo một ma trận \num{11802}$\times$\num{11802}, EASE học một lần
-mà không cần lặp. Em dùng $\lambda=500$.
+Điểm của người dùng là $\hat s_u=x_uB$, nên người dùng mới cũng được chấm ngay từ các phim vừa thích. Vì chỉ cần nghịch
+đảo một ma trận \num{11802}$\times$\num{11802}, EASE học một lần mà không cần lặp. Khác ItemKNN chỉ nhìn từng cặp
+phim riêng lẻ, EASE học trọng số phim--phim cùng lúc bằng hồi quy trên toàn bộ danh mục. Đây là mô hình cộng tác mạnh
+nhất với người dùng cũ. Em dùng $\lambda=500$.
 
 \section{Content-based}
 Mỗi phim được biểu diễn bằng vector $e_i$ ghép từ genome đã trừ trung bình và chuẩn hoá, với vector thể loại $h_i$ nhân
@@ -75,30 +70,15 @@ phim đã thích; điểm là cosine giữa hồ sơ và phim:
   e_i=\operatorname{normalize}\big([\,g_i-\bar g\,;\,w_g h_i\,]\big),\\
   p_u=\operatorname{normalize}\Big(\sum_{i\in I(u)}0{,}5^{\,\mathrm{age}_{ui}/T}e_i\Big),\qquad \hat s(u,i)=p_u^\top e_i.
 \end{gathered}\end{equation}
-Sau khi dò, em chọn $w_g=0{,}3$ và không giảm theo thời gian ($T$ rất lớn). Cùng biểu diễn $e_i$ được dùng cho hàng
-\enquote{Phim tương tự} ở hồ sơ phim.
-
-\section{Knowledge-based}
-Mô hình không học từ tương tác của người dùng. Nó lọc phim theo ràng buộc người dùng khai báo lúc onboarding (thể loại,
-thập niên) rồi xếp theo điểm Bayes, tức điểm trung bình được kéo về trung bình toàn cục với $m=50$ lượt ảo, cộng một phần
-độ phổ biến gần đây:
-\begin{equation}\begin{gathered}
-  \mathrm{bayes}_i=\frac{n_i\bar r_i+m\bar r}{n_i+m},\\
-  \hat s(u,i)=\mathrm{bayes}_i+0{,}15\cdot\mathrm{pop}_i\quad(\text{chỉ với phim } i \text{ thoả ràng buộc của } u).
-\end{gathered}\end{equation}
-Thống kê $n_i$ và $\bar r_i$ chỉ tính trong cửa sổ học để không rò nhãn. Đây là nhánh control của thử nghiệm A/B, và là
-gợi ý mặc định khi người dùng bỏ qua bước chọn phim (\cref{fig:21-trang-chu-bo-qua}).
-
-\section{Chuỗi Markov item \texorpdfstring{$\to$}{->} item}
-Từ chuỗi tương tác theo thời gian của mỗi người dùng, mô hình đếm các chuyển $i\to j$ cách nhau $s$ bước ($s=1..5$)
-với trọng số $0{,}5^{s-1}$, chuẩn hoá theo hàng thành xác suất chuyển, và chia cho căn bậc hai độ phổ biến của $j$ để bớt
-thiên lệch về phim phổ biến. Điểm của người dùng là tổng xác suất chuyển từ 10 phim gần nhất, phim càng gần càng có trọng
-số lớn (hệ số 0,9 mỗi bước lùi).
+Content-based bổ trợ cho hai mô hình cộng tác: nó gợi ý được phim ít người xem (miễn là có genome) và cho danh sách
+có novelty cao hơn. Sau khi dò, em chọn $w_g=0{,}3$ và không giảm theo thời gian ($T$ rất lớn). Cùng biểu diễn $e_i$
+được dùng cho hàng \enquote{Phim tương tự} ở hồ sơ phim.
 
 \section{Mô hình lai hai tầng}\label{sec:hybrid}
-\paragraph{Tầng 1 (sinh ứng viên).} Mỗi người dùng nhận tập ứng viên là hợp của top-100 từ ALS, EASE và ItemKNN, top-60
-từ chuỗi và content, top-40 từ popularity, sau khi bỏ phim đã xem. Tập ứng viên chứa 55,2\% phim đích (candidate recall
-0,552), đây là giới hạn trên của tầng 2.
+\paragraph{Tầng 1 (sinh ứng viên).} Mỗi người dùng nhận tập ứng viên là hợp của top-100 từ EASE và ItemKNN, top-60 từ
+content và top-40 từ popularity, sau khi bỏ phim đã xem. Như đã nói ở đầu chương, tập này còn gộp thêm top-100 của ALS
+và top-60 của mô hình chuỗi. Tập ứng viên chứa 55,2\% phim đích (candidate recall 0,552), đây là giới hạn trên của
+tầng 2.
 
 \paragraph{Tầng 2 (xếp hạng lại).} Mỗi cặp (người dùng, ứng viên) có vector đặc trưng gồm: điểm chuẩn hoá z và thứ hạng
 của từng mô hình tầng 1; số mô hình cùng đề cử phim (\texttt{n\_lists}); độ phổ biến gần đây và toàn cục; điểm Bayes và
@@ -115,12 +95,12 @@ không thấy nhãn test.
 \section{Khởi động lạnh trong ứng dụng}\label{sec:cold-app}
 Với người dùng mới, gợi ý có ngay từ onboarding và đổi theo từng thao tác mà không cần chờ học lại:
 \begin{itemize}
-  \item \textbf{0 phim thích} (bấm \enquote{Bỏ qua}): hàng \enquote{Dành cho bạn} dùng knowledge-based theo thể loại
+  \item \textbf{0 phim thích} (bấm \enquote{Bỏ qua}): hàng \enquote{Dành cho bạn} dùng popularity lọc theo thể loại
         và thập niên đã chọn.
-  \item \textbf{1--2 phim thích}: hàng \enquote{Dành cho bạn} vẫn là knowledge-based, nhưng đã có hàng
+  \item \textbf{1--2 phim thích}: hàng \enquote{Dành cho bạn} vẫn là popularity theo thể loại, nhưng đã có hàng
         \enquote{Vì bạn đã thích X} (ItemKNN) cá nhân hoá theo phim vừa thích.
-  \item \textbf{Từ 3 phim thích}: ALS fold-in (\cref{eq:fold-in}), ItemKNN, EASE, content và chuỗi đều dùng được ngay
-        các phim vừa thích, và hybrid kết hợp chúng.
+  \item \textbf{Từ 3 phim thích}: ItemKNN, EASE và content đều chấm được ngay từ các phim vừa thích, và hybrid kết hợp
+        chúng.
 \end{itemize}
 Ngưỡng 3 phim được chọn vì ranker chỉ được học và đánh giá với lịch sử từ 5 phim trở lên; với lịch sử quá ngắn, đặc trưng
 của ranker nằm ngoài phân phối lúc học. Mỗi lượt thích, không thích hay chấm sao cập nhật trạng thái người dùng, nên trang

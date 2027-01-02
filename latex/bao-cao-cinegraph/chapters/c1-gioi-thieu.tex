@@ -29,8 +29,8 @@ chứ không phải dự đoán chính xác điểm số. Em xét hai tình hu�
 \begin{itemize}
   \item Đưa MovieLens-25M và metadata TMDB qua luồng dữ liệu có sẵn của nền tảng lakehouse (landing $\to$ silver $\to$
         gold $\to$ pretrain), có kiểm tra chất lượng ở từng tầng.
-  \item Cài đặt và đánh giá tám mô hình không dùng học sâu, phủ các bài L1--L7, cùng mô hình lai hai tầng dùng
-        LightGBM LambdaRank.
+  \item Chọn và đánh giá ba mô hình tầng 1 bổ trợ nhau (ItemKNN, EASE, content-based) so với mốc popularity, cùng mô hình
+        lai hai tầng dùng LightGBM LambdaRank.
   \item Thiết kế giao thức đánh giá theo thời gian với ba cửa sổ dữ liệu, có khoảng tin cậy bootstrap cho mọi chỉ số chính.
   \item Xây dựng ứng dụng web xem phim riêng, ghi mọi hành vi vào PostgreSQL và đưa ngược lên lakehouse qua CDC.
   \item Dựng vòng MLOps trên AWS Step Functions và Fargate, có cổng so sánh với champion, người duyệt và rollback;

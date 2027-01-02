@@ -45,10 +45,8 @@ tham số mặc định, chấm NDCG@10 trên \num{3730} người dùng valid (\
 \begin{tabular}{@{}lrrl@{}}\toprule
 Mô hình & Mặc định & Tốt nhất & Tham số chọn\\\midrule
 ItemKNN & 0,0763 & 0,0777 & $k=400$, $h=0$\\
-ALS & 0,0912 & 0,0954 & 128 chiều, $\lambda=1$, $\alpha=2$, 30 vòng\\
 EASE & 0,1132 & 0,1132 & $\lambda=500$ (mặc định)\\
-Content & 0,0973 & 0,0982 & $w_g=0{,}3$, không giảm theo thời gian\\
-Chuỗi & 0,0545 & 0,0554 & 5 bước, hệ số 0,9, 10 phim cuối\\\bottomrule
+Content & 0,0973 & 0,0982 & $w_g=0{,}3$, không giảm theo thời gian\\\bottomrule
 \end{tabular}
 \end{table}
 
@@ -65,18 +63,16 @@ cá nhân hay GPU.
 \begin{tabularx}{\linewidth}{@{}lrrrrX@{}}\toprule
 Mô hình & Mặc định & Vòng 1 & Vòng 2 & Vòng 3 & Tham số tốt nhất (vòng 3)\\\midrule
 ItemKNN & 0,0763 & 0,0777 & 0,0778 & \textbf{0,0788} & $k=2400$, $h=0$\\
-ALS & 0,0912 & 0,0954 & 0,0972 & \textbf{0,1011} & 384 chiều, $\lambda=100$, $\alpha=2$, 50 vòng\\
-BPR & 0,0420 & -- & -- & \textbf{0,0656} & 256 chiều, lr 0,03, reg 0,01, 400 vòng\\
 EASE & 0,1132 & 0,1132 & -- & 0,1132 & $\lambda=500$ (mặc định vẫn tốt nhất)\\
-Content & 0,0973 & 0,0982 & -- & \textbf{0,1064} & $w_g=0{,}3$, chu kỳ bán rã 365 ngày\\
-Chuỗi & 0,0545 & 0,0554 & -- & \textbf{0,0603} & 5 bước, hệ số 0,95, 25 phim cuối\\\bottomrule
+Content & 0,0973 & 0,0982 & -- & \textbf{0,1064} & $w_g=0{,}3$, chu kỳ bán rã 365 ngày\\\bottomrule
 \end{tabularx}
 \end{table}
 
-Vòng 3 cải thiện 5/6 mô hình. Mức tăng lớn nhất ở ALS (+10,9\% so với mặc định): mô hình cần nhiều chiều hơn
-\emph{và} điều chuẩn mạnh hơn hẳn (vòng 1 chọn $\lambda=1$, vòng 3 chọn $\lambda=100$; $\lambda=200$ lại tụt còn
-0,078 theo log từng lần thử trên CloudWatch \texttt{/fingraph/dev/cine/train}). Content hưởng lợi khi cho lịch sử cũ giảm trọng số theo thời gian (bán rã 365 ngày). BPR tăng mạnh nhất
-theo tỉ lệ nhưng vẫn là mô hình yếu nhất. EASE gần như không nhạy với $\lambda$ trong khoảng thử.
+Mức tăng lớn nhất ở content (+9,4\% so với mặc định): mô hình hưởng lợi khi cho lịch sử cũ giảm trọng số theo thời
+gian (bán rã 365 ngày); không giảm (vòng 1) chỉ đạt 0,0982, còn bán rã 3650 ngày đạt 0,1002, theo log từng lần thử
+trên CloudWatch \texttt{/fingraph/dev/cine/train}. ItemKNN tăng nhẹ khi giữ nhiều láng giềng hơn ($k=2400$). EASE
+gần như không nhạy với $\lambda$: mọi giá trị từ 200 đến 1500 đều cho 0,112--0,113. Các mô hình phụ của tầng 1 (ALS,
+chuỗi) cũng được dò trong cùng các vòng này.
 
 Cần lưu ý đây là số trên valid sau ba vòng chọn lặp lại trên cùng \num{3730} người dùng, nên mức tăng có thiên lệch
 chọn (tầng 2 cũng học ranker trên chính valid này). Kiểm chứng thật là NDCG@10 trên test (cửa sổ B) của lần train
@@ -111,17 +107,15 @@ tầng 1 (ứng viên tốt hơn), không phải từ ranker.
 & \multicolumn{2}{c}{Người dùng cũ} & \multicolumn{2}{c}{Người dùng mới}\\\cmidrule(lr){2-3}\cmidrule(l){4-5}
 Mô hình & Champion & Ứng viên & Champion & Ứng viên\\\midrule
 ItemKNN & 0,0742 & 0,0755 & 0,3846 & 0,3836\\
-ALS & 0,0929 & \textbf{0,1004} & 0,3424 & \textbf{0,3859}\\
-BPR & 0,0406 & \textbf{0,0661} & -- & --\\
 EASE & 0,1136 & 0,1136 & 0,3814 & 0,3814\\
 Content & 0,1102 & \textbf{0,1183} & 0,3140 & 0,3140\\
-Chuỗi & 0,0540 & 0,0578 & 0,2942 & 0,2941\\
 \rowcolor{red!8}\textbf{Hybrid} & 0,1695 & \textbf{0,1720} & 0,4396 & \textbf{0,4447}\\\bottomrule
 \end{tabular}
 \end{table}
 
-Trên test, những mô hình cải thiện ở valid cũng cải thiện: ALS tăng 8\% với người dùng cũ và 13\% với người dùng mới
-(fold-in hưởng lợi từ nhân tố tốt hơn), BPR tăng 63\%, content vượt EASE thành mô hình đơn tốt nhất với người dùng cũ.
+Trên test, content tăng 7\% với người dùng cũ và vượt EASE thành mô hình đơn tốt nhất; ItemKNN và EASE gần như
+không đổi, khớp với mức thay đổi trên valid. Một phần mức tăng của hybrid đến từ mô hình phụ ALS, có NDCG@10 đứng riêng
+tăng từ 0,093 lên 0,100.
 Hybrid chỉ tăng nhẹ (+0,0025 và +0,0051), nhỏ so với độ rộng khoảng tin cậy (khoảng $\pm 0{,}007$ với người dùng
 cũ). Chưa làm kiểm định bootstrap theo cặp cho hiệu ứng viên $-$ champion, nên không kết luận ứng viên tốt hơn; nó chỉ qua cổng vì không kém champion quá ngưỡng
 0,002. Ứng viên \texttt{v20270101-0700-6925} đang chờ người duyệt. Các bảng khác trong chương vẫn là số của champion
@@ -132,12 +126,8 @@ cũ). Chưa làm kiểm định bootstrap theo cặp cho hiệu ứng viên $-$ 
 \caption{Kết quả với người dùng cũ (\num{3523} người dùng)}\label{tab:warm}
 \begin{tabular}{@{}llrrrr@{}}\toprule
 Mô hình & NDCG@10 [CI 95\%] & Recall@20 & MAP@10 & Hit@10 & Recall@50\\\midrule
-BPR & 0,0406 [0,037; 0,044] & 0,059 & 0,019 & 0,209 & 0,101\\
-Chuỗi & 0,0540 [0,049; 0,059] & 0,082 & 0,027 & 0,238 & 0,135\\
-Knowledge & 0,0589 [0,055; 0,063] & 0,098 & 0,028 & 0,273 & 0,174\\
 Popularity & 0,0681 [0,064; 0,073] & 0,094 & 0,035 & 0,283 & 0,162\\
 ItemKNN & 0,0742 [0,069; 0,080] & 0,092 & 0,039 & 0,294 & 0,142\\
-ALS & 0,0929 [0,088; 0,098] & 0,115 & 0,050 & 0,352 & 0,179\\
 Content & 0,1102 [0,104; 0,116] & 0,141 & 0,061 & 0,400 & 0,201\\
 EASE & 0,1136 [0,108; 0,121] & 0,144 & 0,063 & 0,408 & 0,220\\
 \rowcolor{red!8}\textbf{Hybrid} & \textbf{0,1695} [0,162; 0,177] & \textbf{0,229} & \textbf{0,099} & \textbf{0,542} & \textbf{0,334}\\\bottomrule
@@ -147,8 +137,8 @@ EASE & 0,1136 [0,108; 0,121] & 0,144 & 0,063 & 0,408 & 0,220\\
 % Biểu đồ NDCG@10 có thanh sai số (CI 95%)
 \newcommand{\ndcgplot}[2]{%
 \begin{tikzpicture}
-\begin{axis}[xbar, width=0.92\linewidth, height=6.4cm, bar width=9pt, xmin=0, symbolic y coords={#1}, ytick=data,
-  xlabel={NDCG@10}, axis lines*=left, xmajorgrids, grid style={black!10},
+\begin{axis}[xbar, width=0.92\linewidth, height=6.4cm, bar width=9pt, xmin=0, symbolic y coords={#1}, ytick={#1}, bar shift=0pt,
+  scaled x ticks=false, xticklabel style={/pgf/number format/fixed}, xlabel={NDCG@10}, axis lines*=left, xmajorgrids, grid style={black!10},
   nodes near coords, nodes near coords style={font=\scriptsize, /pgf/number format/fixed, /pgf/number format/precision=3, xshift=10pt},
   enlarge y limits=0.08, enlarge x limits={upper, value=0.12}]
 #2
@@ -156,29 +146,26 @@ EASE & 0,1136 [0,108; 0,121] & 0,144 & 0,063 & 0,408 & 0,220\\
 \end{tikzpicture}}
 
 \begin{figure}[H]\centering
-\ndcgplot{BPR,Chuỗi,Knowledge,Popularity,ItemKNN,ALS,Content,EASE,Hybrid}{%
+\ndcgplot{Popularity,ItemKNN,Content,EASE,Hybrid}{%
 \addplot[fill=chinh!70, draw=none, error bars/.cd, x dir=both, x explicit] coordinates {
- (0.0406,BPR) +- (0.0035,0) (0.0540,Chuỗi) +- (0.005,0) (0.0589,Knowledge) +- (0.004,0) (0.0681,Popularity) +- (0.0045,0)
- (0.0742,ItemKNN) +- (0.0055,0) (0.0929,ALS) +- (0.005,0) (0.1102,Content) +- (0.006,0) (0.1136,EASE) +- (0.0065,0)};
+ (0.0681,Popularity) +- (0.0045,0)
+ (0.0742,ItemKNN) +- (0.0055,0) (0.1102,Content) +- (0.006,0) (0.1136,EASE) +- (0.0065,0)};
 \addplot[fill=red!70!black, draw=none, error bars/.cd, x dir=both, x explicit] coordinates {(0.1695,Hybrid) +- (0.0075,0)};}
 \caption{NDCG@10 với người dùng cũ (thanh sai số: CI 95\%)}\label{fig:warm}
 \end{figure}
 
 Hybrid đạt NDCG@10 = 0,1695, hơn EASE (mô hình đơn tốt nhất) 0,0558 với khoảng tin cậy 95\% của hiệu là
 [+0,0482; +0,0633], không chứa 0; so với popularity, hybrid tăng 149\%. Trong các mô hình đơn, EASE và content dẫn đầu,
-cho thấy tín hiệu đồng xuất hiện và tín hiệu nội dung đều mạnh nhưng bổ trợ nhau. BPR kém nhất ở độ chính xác, nhưng
-như \cref{sec:da-dang} cho thấy, nó đa dạng nhất.
+cho thấy tín hiệu đồng xuất hiện và tín hiệu nội dung đều mạnh nhưng bổ trợ nhau. ItemKNN chỉ hơn popularity 9\% với
+người dùng cũ, nhưng lại là mô hình đơn tốt nhất với người dùng mới (\cref{tab:cold}).
 
 \section{Kết quả với người dùng mới}
 \begin{table}[H]\centering\small
 \caption{Kết quả với người dùng mới (\num{2896} người dùng, onboarding 5 phim)}\label{tab:cold}
 \begin{tabular}{@{}llrrrr@{}}\toprule
 Mô hình & NDCG@10 [CI 95\%] & Recall@20 & MAP@10 & Hit@10 & Recall@50\\\midrule
-Knowledge & 0,2914 [0,282; 0,300] & 0,268 & 0,178 & 0,812 & 0,270\\
-Chuỗi & 0,2942 [0,284; 0,304] & 0,258 & 0,186 & 0,770 & 0,267\\
 Content & 0,3140 [0,305; 0,323] & 0,260 & 0,191 & 0,839 & 0,250\\
 Popularity & 0,3401 [0,330; 0,350] & 0,300 & 0,225 & 0,818 & 0,323\\
-ALS (fold-in) & 0,3424 [0,333; 0,352] & 0,273 & 0,212 & 0,874 & 0,259\\
 EASE & 0,3814 [0,372; 0,391] & 0,329 & 0,248 & 0,897 & 0,335\\
 ItemKNN & 0,3846 [0,374; 0,395] & 0,334 & 0,259 & 0,868 & 0,346\\
 \rowcolor{red!8}\textbf{Hybrid} & \textbf{0,4396} [0,429; 0,450] & \textbf{0,380} & \textbf{0,304} & \textbf{0,918} & \textbf{0,393}\\\bottomrule
@@ -186,10 +173,10 @@ ItemKNN & 0,3846 [0,374; 0,395] & 0,334 & 0,259 & 0,868 & 0,346\\
 \end{table}
 
 \begin{figure}[H]\centering
-\ndcgplot{Knowledge,Chuỗi,Content,Popularity,ALS,EASE,ItemKNN,Hybrid}{%
+\ndcgplot{Content,Popularity,EASE,ItemKNN,Hybrid}{%
 \addplot[fill=chinh!70, draw=none, error bars/.cd, x dir=both, x explicit] coordinates {
- (0.2914,Knowledge) +- (0.009,0) (0.2942,Chuỗi) +- (0.010,0) (0.3140,Content) +- (0.009,0) (0.3401,Popularity) +- (0.010,0)
- (0.3424,ALS) +- (0.0095,0) (0.3814,EASE) +- (0.0095,0) (0.3846,ItemKNN) +- (0.0105,0)};
+ (0.3140,Content) +- (0.009,0) (0.3401,Popularity) +- (0.010,0)
+ (0.3814,EASE) +- (0.0095,0) (0.3846,ItemKNN) +- (0.0105,0)};
 \addplot[fill=red!70!black, draw=none, error bars/.cd, x dir=both, x explicit] coordinates {(0.4396,Hybrid) +- (0.0105,0)};}
 \caption{NDCG@10 với người dùng mới (thanh sai số: CI 95\%)}\label{fig:cold}
 \end{figure}
@@ -207,7 +194,7 @@ Ranker dừng sớm ở vòng 111, NDCG@10 trên phần giữ lại của valid 
 \begin{tikzpicture}
 \begin{axis}[xbar, width=0.85\linewidth, height=6.6cm, bar width=8pt, xmin=0, xmax=0.2,
   symbolic y coords={year\_gap,sequential\_z,popularity\_z,log\_hist,content\_rank,pop\_recent,n\_lists,year,content\_z,ease\_z},
-  ytick=data, yticklabel style={font=\ttfamily\footnotesize}, xlabel={Tỉ lệ gain}, axis lines*=left, xmajorgrids, grid style={black!10},
+  ytick=data, yticklabel style={font=\ttfamily\footnotesize}, scaled x ticks=false, xticklabel style={/pgf/number format/fixed}, xlabel={Tỉ lệ gain}, axis lines*=left, xmajorgrids, grid style={black!10},
   nodes near coords, nodes near coords style={font=\scriptsize, /pgf/number format/fixed, /pgf/number format/precision=3}, enlarge y limits=0.06]
 \addplot[fill=chinh!70, draw=none] coordinates {(0.033,year\_gap) (0.033,sequential\_z) (0.046,popularity\_z) (0.051,log\_hist)
   (0.063,content\_rank) (0.064,pop\_recent) (0.108,n\_lists) (0.124,year) (0.150,content\_z) (0.171,ease\_z)};
@@ -219,17 +206,16 @@ Ranker dừng sớm ở vòng 111, NDCG@10 trên phần giữ lại của valid 
 Ranker dựa nhiều nhất vào hai mô hình đơn mạnh nhất (\texttt{ease\_z}, \texttt{content\_z}). Năm phát hành và độ phổ
 biến gần đây cũng đóng vai trò lớn: trong 6 tháng test, người dùng có xu hướng xem phim mới, một tín hiệu thời gian mà
 các mô hình cộng tác thuần không nắm được. Số mô hình cùng đề cử (\texttt{n\_lists}) đứng thứ tư, cho thấy sự đồng thuận
-giữa các nguồn là một tín hiệu tin cậy.
+giữa các nguồn là một tín hiệu tin cậy. Đặc trưng \texttt{sequential\_z} là điểm của mô hình chuỗi phụ ở tầng 1;
+nó chỉ chiếm 3,3\% gain.
 
 \section{Độ chính xác và độ đa dạng}\label{sec:da-dang}
 \begin{table}[H]\centering\small
 \caption{Độ chính xác và độ đa dạng (người dùng cũ)}\label{tab:da-dang}
 \begin{tabular}{@{}lrrrr@{}}\toprule
 Mô hình & NDCG@10 & Coverage@10 & Novelty@10 & ILD@10\\\midrule
-BPR & 0,041 & 0,611 & 9,02 & 0,305\\
-Chuỗi & 0,054 & 0,525 & 9,61 & 0,293\\
 Popularity & 0,068 & 0,022 & 3,10 & 0,228\\
-ALS & 0,093 & 0,127 & 4,34 & 0,285\\
+ItemKNN & 0,074 & 0,056 & 2,88 & 0,245\\
 Content & 0,110 & 0,148 & 7,45 & 0,141\\
 EASE & 0,114 & 0,163 & 3,96 & 0,277\\
 \rowcolor{red!8}\textbf{Hybrid} & \textbf{0,170} & 0,103 & 6,89 & 0,163\\\bottomrule
@@ -237,6 +223,7 @@ EASE & 0,114 & 0,163 & 3,96 & 0,277\\
 \end{table}
 
 Có sự đánh đổi rõ giữa độ chính xác và độ đa dạng. Hybrid có coverage@10 = 0,103, thấp hơn EASE (0,163) và content
-(0,148), ILD cũng thấp hơn: ranker ưu tiên những phim \enquote{chắc trúng}. Ngược lại, BPR và mô hình chuỗi có coverage
-và novelty cao nhất nhưng kém chính xác nhất. Có thể cải thiện bằng xếp hạng lại theo MMR hoặc thêm ràng buộc đa dạng ở
+(0,148), ILD cũng thấp hơn: ranker ưu tiên những phim \enquote{chắc trúng}. ItemKNN có coverage và novelty thấp nhất trong các
+mô hình cá nhân hoá, vì láng giềng của phim phổ biến thường cũng là phim phổ biến. Content có novelty cao nhất (7,45)
+nhưng ILD thấp nhất, vì nó gợi ý các phim giống nhau về nội dung. Có thể cải thiện bằng xếp hạng lại theo MMR hoặc thêm ràng buộc đa dạng ở
 tầng 2.

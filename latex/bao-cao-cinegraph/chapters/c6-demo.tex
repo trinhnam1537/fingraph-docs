@@ -29,13 +29,13 @@ dưới form nói rõ ứng dụng không phát phim, và mọi lượt bấm, t
 
 \section{Onboarding: khai báo sở thích}\label{sec:demo-onboarding}
 \buoc{Bước 1: thể loại, thập niên, thông tin cơ bản.} Người dùng chọn ít nhất 2 trong 19 thể loại, có thể chọn thêm
-thập niên yêu thích, năm sinh và giới tính (\cref{fig:03-onboarding-the-loai}). Đây là các ràng buộc cho mô hình
-knowledge-based (L5). Lựa chọn được lưu vào hồ sơ và ghi sự kiện \texttt{profile\_update}.
+thập niên yêu thích, năm sinh và giới tính (\cref{fig:03-onboarding-the-loai}). Đây là các ràng buộc cho biến thể
+popularity theo thể loại (L1). Lựa chọn được lưu vào hồ sơ và ghi sự kiện \texttt{profile\_update}.
 
 \anh{03-onboarding-the-loai}{Onboarding bước 1: Minh Anh chọn Phiêu lưu, Hoạt hình, Khoa học viễn tưởng và hai thập niên 2000s, 2010s}
 
 \buoc{Bước 2: thích vài phim đã xem.} Ứng dụng đưa ra các phim nổi bật của từng thể loại đã chọn, xếp bằng
-knowledge-based (\cref{fig:04-onboarding-chon-phim}). Bấm vào poster là thích phim đó: viền đỏ và dấu tim xuất hiện, sự
+popularity theo thể loại (\cref{fig:04-onboarding-chon-phim}). Bấm vào poster là thích phim đó: viền đỏ và dấu tim xuất hiện, sự
 kiện \texttt{like} được ghi với \texttt{surface = onboarding} (\cref{fig:05-onboarding-da-thich}). Dòng hướng dẫn cho
 biết từ 3 phim trở lên thì hàng \enquote{Dành cho bạn} được cá nhân hoá (\cref{sec:cold-app}).
 
@@ -67,7 +67,7 @@ Banner + \enquote{Dành cho bạn} & Hybrid (L7) & The Martian, The Matrix, WALL
 \enquote{Vì bạn đã thích Spirited Away} & ItemKNN (L2) & Howl's Moving Castle, Princess Mononoke, My Neighbor Totoro,
   Laputa, Nausicaä: đúng các phim Ghibli cùng hãng\\
 \enquote{Thịnh hành}, Top 10 & Popularity (L1) & Shawshank Redemption, The Matrix, The Dark Knight, Fight Club\ldots\\
-\enquote{Phim \ldots{} đáng xem} theo thể loại & Knowledge (L5) & Một hàng cho mỗi thể loại đã chọn, lọc theo thập niên\\\bottomrule
+\enquote{Phim \ldots{} đáng xem} theo thể loại & Popularity theo thể loại & Một hàng cho mỗi thể loại đã chọn, lọc theo thập niên\\\bottomrule
 \end{tabularx}
 \end{table}
 
@@ -84,12 +84,13 @@ Spirited Away} (ItemKNN), hàng \enquote{Thịnh hành} và bảng Top 10}
 phim Spirited Away, mô hình tìm ra cả loạt phim của Studio Ghibli, dù không dùng thông tin hãng phim nào. Cột bên phải là
 Top 10 thịnh hành theo 365 ngày gần nhất.
 
-\anh{09-trang-chu-hang-khac}{Các hàng theo thể loại đã chọn (knowledge-based), có nút cuộn ngang và liên kết \enquote{Xem tất cả}}
+\anh{09-trang-chu-hang-khac}{Các hàng theo thể loại đã chọn (popularity theo thể loại), có nút cuộn ngang và liên kết \enquote{Xem tất cả}}
 \anh{10-trang-chu-the-loai}{Cuối trang chủ: hàng Phiêu lưu và chân trang ghi nguồn dữ liệu MovieLens, TMDB, Tag Genome}
 
 \section{Trang chủ khi bỏ qua bước chọn phim}\label{sec:demo-bo-qua}
 Quốc Bảo chọn Hài và Lãng mạn rồi bấm \enquote{Bỏ qua}. Dù thuộc nhóm treatment, tài khoản này chưa có phim thích nào
-nên hàng \enquote{Dành cho bạn} dùng knowledge-based (\texttt{model\_version} kết thúc bằng \texttt{/knowledge}): Pulp
+nên hàng \enquote{Dành cho bạn} dùng popularity theo thể loại (\texttt{model\_version} kết thúc bằng \texttt{/knowledge}, tên nội bộ của biến thể
+này): Pulp
 Fiction, Dr. Strangelove, Forrest Gump, American Beauty, Good Will Hunting, tức các phim hài được đánh giá cao nhất theo
 điểm Bayes (\cref{fig:21-trang-chu-bo-qua}). Trang chủ không có hàng \enquote{Vì bạn đã thích}.
 
@@ -117,7 +118,7 @@ không gian và công nghệ.
 
 \section{Gợi ý cập nhật ngay sau thao tác}\label{sec:demo-update}
 Ứng dụng không chờ vòng học lại mới đổi gợi ý. Mỗi thao tác cập nhật trạng thái người dùng, và trang chủ được tính lại ở
-lần tải kế tiếp: ALS fold-in, ItemKNN, EASE, content và chuỗi đều dùng ngay danh sách phim vừa thích. Sau khi Minh Anh
+lần tải kế tiếp: ItemKNN, EASE và content (cùng các mô hình phụ của tầng 1) đều dùng ngay danh sách phim vừa thích. Sau khi Minh Anh
 thích The Martian, trang chủ đổi như \cref{tab:truoc-sau} và \cref{fig:15-trang-chu-sau-khi-thich}.
 
 \begin{table}[H]\centering\small
@@ -134,10 +135,10 @@ Vì bạn đã thích\ldots & Spirited Away: Howl's Moving Castle, Princess Mono
 \anh{15-trang-chu-sau-khi-thich}{Trang chủ ngay sau khi thích The Martian: hàng \enquote{Vì bạn đã thích The Martian} thay cho Spirited Away}
 
 \section{Thể loại, thịnh hành, tìm kiếm và thư viện}
-\anh{16-the-loai-thap-nien}{Trang thể loại Khoa học viễn tưởng, lọc thập niên 2010s (knowledge-based)}
+\anh{16-the-loai-thap-nien}{Trang thể loại Khoa học viễn tưởng, lọc thập niên 2010s (popularity theo thể loại)}
 
 Trang thể loại (\cref{fig:16-the-loai-thap-nien}) mở từ menu \enquote{Thể loại} hoặc từ nhãn thể loại trên hồ sơ phim,
-có bộ lọc thập niên. Trang này dùng knowledge-based và giống nhau ở cả hai nhóm A/B. Trang \enquote{Thịnh hành}
+có bộ lọc thập niên. Trang này dùng popularity theo thể loại và giống nhau ở cả hai nhóm A/B. Trang \enquote{Thịnh hành}
 (\cref{fig:17-thinh-hanh}) xếp theo số lượt dương trong 365 ngày gần nhất.
 
 \anh{17-thinh-hanh}{Trang Thịnh hành (popularity)}
@@ -153,7 +154,7 @@ Tài khoản \textbf{namdeptrai} là người dùng thật duy nhất của ứn
 loại (IMAX, Chiến tranh, Hoạt hình, Hành động, Khoa học viễn tưởng) và thập niên 2010s, đã thích 9 phim, và được gán vào
 nhóm \textbf{control}. Vì vậy trang chủ của tài khoản này minh hoạ đúng nhánh đối chứng của thử nghiệm A/B.
 
-\anh{n01-trang-chu}{Trang chủ của namdeptrai: banner và hàng \enquote{Dành cho bạn} theo knowledge-based (nhóm control)}
+\anh{n01-trang-chu}{Trang chủ của namdeptrai: banner và hàng \enquote{Dành cho bạn} theo popularity theo thể loại (nhóm control)}
 
 Ở nhóm control, hàng \enquote{Dành cho bạn} không dùng lịch sử thích mà xếp theo ràng buộc thể loại và thập niên
 (\cref{fig:n01-trang-chu}): The Martian, Arrival, Django Unchained, The Imitation Game, Coco, Guardians of the Galaxy.

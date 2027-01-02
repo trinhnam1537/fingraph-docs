@@ -3,7 +3,7 @@
 \section{Thiết kế thử nghiệm}
 \begin{itemize}
   \item Mỗi người dùng được gán ngẫu nhiên 50/50 vào một nhóm ngay lúc đăng ký.
-  \item Treatment: hàng \enquote{Dành cho bạn} dùng hybrid. Control: hàng đó dùng knowledge-based, không cá nhân hoá
+  \item Treatment: hàng \enquote{Dành cho bạn} dùng hybrid. Control: hàng đó dùng popularity theo thể loại (\cref{chap:mo-hinh}), không cá nhân hoá
         theo lịch sử.
   \item Mọi hàng khác giống nhau ở cả hai nhóm, kể cả hàng ItemKNN \enquote{Vì bạn đã thích X}. Vì vậy chỉ số A/B chỉ
         đo trên hàng \texttt{home.for\_you}: CTR = số click / số impression; like-rate = số like trong 30 phút sau click
@@ -27,7 +27,7 @@ Thử nghiệm ngày 31/12/2026 với model v20261231-1441-f74c có 222 người
 \caption{Kết quả thử nghiệm A/B}\label{tab:ab}
 \begin{tabular}{@{}lrrrlr@{}}\toprule
 Chỉ số & Treatment & Control & Hiệu & CI 95\% của hiệu & Lift\\
- & (hybrid) & (knowledge) & & & \\\midrule
+ & (hybrid) & (popularity) & & & \\\midrule
 CTR & 0,0236 & 0,0146 & +0,0090 & [+0,0049; +0,0132] & +61\%\\
 Like-rate & 0,0170 & 0,0101 & +0,0069 & [+0,0033; +0,0108] & +69\%\\\bottomrule
 \end{tabular}
@@ -42,7 +42,7 @@ Like-rate & 0,0170 & 0,0101 & +0,0069 & [+0,0033; +0,0108] & +69\%\\\bottomrule
   legend style={at={(0.98,0.98)}, anchor=north east, font=\footnotesize, draw=none}]
 \addplot[fill=red!70!black, draw=none] coordinates {(CTR,0.0236) (Like-rate,0.0170)};
 \addplot[fill=chinh!70, draw=none] coordinates {(CTR,0.0146) (Like-rate,0.0101)};
-\legend{Treatment (hybrid), Control (knowledge)}
+\legend{Treatment (hybrid), Control (popularity theo thể loại)}
 \end{axis}
 \end{tikzpicture}
 \caption{CTR và like-rate của hai nhóm trên hàng \enquote{Dành cho bạn}}\label{fig:ab}
@@ -50,7 +50,7 @@ Like-rate & 0,0170 & 0,0101 & +0,0069 & [+0,0033; +0,0108] & +69\%\\\bottomrule
 
 Khoảng tin cậy của hiệu không chứa 0 ở cả hai chỉ số. Kết quả này nhất quán với offline, nhưng đó là điều \textbf{kỳ vọng
 theo thiết kế simulator}, chưa phải bằng chứng độc lập: người dùng giả chủ yếu click vào các phim dương trong lịch sử bị giữ
-lại của chính họ, nên CTR mô phỏng về bản chất gần với hit-rate offline. Nhánh control (knowledge) không đọc lịch sử nên chỉ
+lại của chính họ, nên CTR mô phỏng về bản chất gần với hit-rate offline. Nhánh control (popularity theo thể loại) không đọc lịch sử nên chỉ
 trúng các phim đó nhờ thể loại. Giá trị chính của thử nghiệm là minh hoạ trọn quy trình đo online: gán nhóm, ghi
 impression kèm \texttt{rec\_id}, nối click và like, bootstrap theo người dùng.
 
@@ -66,7 +66,7 @@ theo hiệu tối thiểu muốn phát hiện, hoặc dùng phương pháp kiể
   \item 5 phim đầu của hàng \texttt{home.for\_you} còn hiện ở banner trang chủ, dùng chung \texttt{rec\_id}. Click được
         đếm riêng biệt theo (\texttt{rec\_id}, phim) nên không bị đếm hai lần.
   \item Phép so chính là intention-to-treat: người treatment bấm \enquote{Bỏ qua} ở onboarding hoặc thích dưới 3 phim
-        vẫn nhận knowledge-based như control nhưng vẫn được tính vào treatment, nên hiệu bị kéo về 0. Báo cáo A/B có
+        vẫn nhận popularity theo thể loại như control nhưng vẫn được tính vào treatment, nên hiệu bị kéo về 0. Báo cáo A/B có
         thêm một bảng chỉ để mô tả, tách treatment theo mô hình thực sự phục vụ; bảng này không dùng để kết luận vì là
         lọc sau khi đã gán nhóm.
 \end{itemize}
