@@ -1,0 +1,115 @@
+\chapter{GIỚI THIỆU ĐỀ TÀI}\label{ch:gioi-thieu}
+% Nguồn: etl/RECSYS-SANTANDER.md §1, §4, §6; etl/RECSYS-V2.md §1, §12-14;
+%        bao-cao/recsys/v2/reports/santander/{offline,online_sim}.md; .../corebank/{compare,kge,explain_eval}.md
+
+\section{Đặt vấn đề}\label{sec:dat-van-de}
+
+Bài toán \emph{next-best-offer} (NBO) của ngân hàng bán lẻ hỏi: nên chào sản phẩm nào cho khách nào, vào
+lúc nào. Chào đúng tăng doanh thu trên mỗi khách; chào sai tốn chi phí liên hệ và làm phiền khách. Hệ gợi
+ý~\cite{ricci2022handbook} là công cụ hợp với bài toán này, nhưng gợi ý sản phẩm ngân hàng khác gợi ý phim
+hay nhạc ở ba điểm. Thứ nhất, danh mục rất nhỏ so với số khách: bộ dữ liệu \emph{Santander Product
+Recommendation}~\cite{santander2016kaggle} có 24 sản phẩm và khoảng 930 nghìn khách ở tháng cuối, miền core
+banking xây từ dữ liệu Berka~\cite{berka1999pkdd} chỉ có 4 sản phẩm được chào, nên tín hiệu mà lọc cộng
+tác dựa vào rất nghèo. Thứ hai, mua mới hiếm: mỗi tháng chỉ khoảng 3\% đến 5\% khách Santander thêm một
+sản phẩm, và năm sản phẩm chiếm tới 80\% số lượt thêm. Thứ ba, phần lớn lượt ``mua'' là mở lại sản phẩm
+khách từng giữ: luật gợi ý lại sản phẩm cũ đã đúng ở vị trí đầu với 71\% khách có mua.
+
+Ngoài danh sách sản phẩm cho từng khách, ngân hàng còn chạy chiến dịch cho từng sản phẩm. Muốn so lợi ích
+kỳ vọng với chi phí liên hệ, họ cần \emph{xác suất mua} tin được. Trong cuộc thi Santander, cách phát biểu
+thường gặp là phân loại đa lớp trên các lượt thêm sản phẩm~\cite{kweon2017santander}, dù lời giải hạng hai
+dùng mô hình nhị phân riêng cho từng sản phẩm~\cite{vandewiele2017second}. Điểm của cách đa lớp chỉ trả lời
+``nếu khách mua thì mua gì'', không phải xác suất khách mua. Từ đó có câu hỏi: muốn có xác suất dùng được
+thì phải trả giá bao nhiêu độ chính xác xếp hạng.
+
+Ngân hàng còn cần giải thích và tuân thủ. Lời gợi ý phải kèm lý do mà chuyên viên quan hệ khách hàng (RM)
+nói lại được với khách, không nêu thuộc tính nhạy cảm như giới tính hay tuổi. Nhiều sản phẩm có điều kiện
+mua rõ ràng, có thể biểu diễn trong ontology và đồ thị tri thức (KG); câu hỏi là KG giúp được gì: tăng độ
+chính xác, hay chỉ giúp kiểm soát và giải thích. Cuối cùng, độ đo offline không cho biết gợi ý có làm khách
+mua nhiều hơn không. Thử nghiệm A/B trả lời được~\cite{kohavi2020trustworthy}, nhưng cần người dùng thật ở
+quy mô lớn mà đề tài môn học không có, nên cần kiểm chứng phương pháp đánh giá online trước.
+
+\section{Mục tiêu và phạm vi đề tài}\label{sec:muc-tieu}
+
+Câu hỏi chung của đề tài: \emph{ngoài độ chính xác xếp hạng, một hệ gợi ý sản phẩm ngân hàng cần những gì
+để dùng được, và mỗi thứ đó tốn bao nhiêu độ chính xác?} Mục tiêu là đo các đánh đổi này trên dữ liệu thật,
+có khoảng tin cậy, và nói rõ chỗ nào chưa kết luận được, thay vì đạt điểm cao nhất trên bảng xếp hạng.
+\Cref{tab:rq} cụ thể hóa thành ba câu hỏi nghiên cứu.
+
+\begin{table}[htbp]
+  \centering
+  \begin{tabularx}{\linewidth}{@{}l X >{\raggedright\arraybackslash}p{4.4cm}@{}}
+    \toprule
+    Mã & Câu hỏi & Dữ liệu, mô hình chính \\
+    \midrule
+    RQ1 & Một mô hình cho xác suất mua (đã hiệu chỉnh) của từng cặp khách, sản phẩm phải đánh đổi bao nhiêu độ chính xác xếp hạng
+          so với cách làm phổ biến (softmax chỉ trên dòng có mua)? & Santander; v2 so với softmax kiểu Kaggle (\texttt{\small kaggle\_\allowbreak multiclass}) \\
+    RQ2 & Tri thức đồ thị (đặc trưng đồ thị, KG embedding, luật đủ điều kiện) có giúp gợi ý
+          và giải thích gợi ý không? & Core banking; ablation đồ thị \\
+    RQ3 & Ngoài độ chính xác, gợi ý mang lại gì khi đưa vào dùng: nhắm khách, giá trị kinh doanh,
+          công bằng, đánh giá online? & Cả hai miền; mô phỏng online \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Câu hỏi nghiên cứu.}\label{tab:rq}
+\end{table}
+
+Đề tài dùng hai miền dữ liệu. \textbf{Santander} (17 tháng, 01/2015--05/2016) là bộ dữ liệu công khai, lớn,
+có tên sản phẩm; đề tài gợi ý 22 trong 24 sản phẩm (bỏ hai sản phẩm gần như không có lượt thêm) và dùng
+bộ này cho RQ1 và một phần RQ3. \textbf{Core banking} gồm dữ liệu Berka dời mốc thời gian về hiện tại cộng
+một bộ mô phỏng sinh hành vi cho các tháng mới; miền này có KG và luật đủ điều kiện trong ontology, nên
+dùng cho RQ2 và vòng phản hồi của RQ3. Một phần hành vi ở đây là mô phỏng, và báo cáo nói rõ điều này ở mỗi
+kết quả liên quan. Đánh giá chính là offline, chia dữ liệu theo thời gian; mọi kết quả online đều là
+\emph{mô phỏng}, dùng để kiểm chứng phương pháp thử nghiệm chứ không phải kết quả kinh doanh. Sản phẩm đi
+kèm là đường dữ liệu và vòng MLOps hằng tuần trên lakehouse, Reco API và một ứng dụng web ba chế độ (khách hàng, nhân viên, nhóm dữ liệu) trên AWS. Giá trị sản phẩm và chi phí liên hệ trong các
+tính toán kinh doanh là giả định.
+
+\section{Định hướng giải pháp}\label{sec:dinh-huong}
+
+Với mỗi khách ở tháng $t$, hệ thống ước lượng xác suất khách thêm từng sản phẩm đủ điều kiện ở tháng $t+1$,
+rồi tạo hai đầu ra: top-$K$ sản phẩm cho từng khách (phục vụ RM) và danh sách khách xếp theo xác suất cho
+từng sản phẩm (phục vụ chiến dịch). \Cref{tab:mo-hinh} liệt kê các mô hình, mỗi mô hình đại diện một cách
+tiếp cận gợi ý.
+
+\begin{table}[htbp]
+  \centering
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}p{4.4cm} X@{}}
+    \toprule
+    Cách tiếp cận & Mô hình & Vai trò \\
+    \midrule
+    Không cá nhân hóa & Độ phổ biến (\texttt{\small popularity}) & Ngưỡng sàn mà mọi mô hình phải vượt \\
+    Luật nghiệp vụ & Gợi ý lại sản phẩm từng giữ (\texttt{\small repeat}) & Đối chứng mạnh, đo phần ``mở lại'' \\
+    Học có giám sát & Đa lớp trên dòng có mua (\texttt{\small kaggle\_\allowbreak multiclass}) & Mốc so sánh chính cho RQ1 \\
+    Học có giám sát & \textbf{v2}: LightGBM nhị phân dùng chung trên bảng dài~\cite{ke2017lightgbm} + hiệu chỉnh isotonic~\cite{zadrozny2002transforming} & Mô hình chính, đang phục vụ \\
+    Lọc cộng tác & ItemKNN, EASE, ALS, LightGCN & Đối chứng trên core banking \\
+    Dựa trên tri thức & Luật đủ điều kiện trong ontology, kiểm bằng SHACL & Lọc gợi ý, sinh ``vì sao không'' \\
+    KG embedding & TransE trên KG~\cite{bordes2013transe} & RQ2: gợi ý và đặc trưng từ đồ thị \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Các mô hình và cách tiếp cận tương ứng.}\label{tab:mo-hinh}
+\end{table}
+
+Mọi mô hình học trên cùng các tập chia theo thời gian và đi qua cùng một bộ đánh giá; đầu vào khác nhau theo
+cách tiếp cận (\cref{tab:tham-so}). Cấu hình được chọn trên tập kiểm định, tập kiểm thử chỉ chấm một lần, và
+mọi chênh lệch quan trọng có khoảng tin cậy hoặc độ lệch chuẩn qua nhiều seed. Tầng mô hình chỉ đưa ra xác
+suất; tầng phục vụ áp luật đủ điều kiện, chính sách liên hệ và sinh lý do, nên đổi luật nghiệp vụ không cần
+huấn luyện lại.
+
+Đóng góp của đề tài gồm bốn phần:
+\begin{enumerate}[(i)]
+  \item \textbf{Một quy trình đánh giá tái lập được:} chia theo thời gian, đối chứng có cả lời giải phổ biến
+        của cuộc thi Kaggle, khoảng tin cậy cho các chênh lệch, và các chỉ số ngoài độ chính xác: hiệu chỉnh,
+        nhắm khách, độ phủ, công bằng (\cref{ch:thiet-ke}).
+  \item \textbf{Câu trả lời cho RQ1 trên dữ liệu thật:} giá về độ chính xác của cách tiếp cận cho xác suất,
+        tách phần do hiệu chỉnh khỏi phần do bộ đặc trưng và tham số, và mức dùng được của xác suất khi chọn
+        khách cho chiến dịch (\cref{sec:hieu-chinh,sec:nham-khach}).
+  \item \textbf{Câu trả lời cho RQ2, kể cả kết quả âm:} KG không làm gợi ý chính xác hơn khi đã có dữ liệu
+        hành vi; vai trò kiểm chứng được của nó là kiểm soát và giải thích (\cref{sec:kg}).
+  \item \textbf{Một phân tích đánh giá online bằng mô phỏng (RQ3):} cỡ mẫu cần cho A/B, tác hại của việc nhìn
+        kết quả hằng ngày, và ước lượng tác động của lời chào trên vòng phản hồi khép kín (\cref{sec:online}).
+\end{enumerate}
+
+\section{Bố cục báo cáo}\label{sec:bo-cuc}
+
+\Cref{ch:du-lieu} khảo sát hai miền dữ liệu, phân tích yêu cầu và trình bày tiền xử lý.
+\Cref{ch:ly-thuyet} trình bày nền tảng lý thuyết. \Cref{ch:thiet-ke} mô tả kiến trúc, đường dữ liệu và MLOps, cài đặt mô hình,
+giao thức đánh giá, kết quả chính và ứng dụng minh họa. \Cref{ch:dong-gop} trình bày bốn đóng góp chính.
+\Cref{ch:ket-luan} tổng kết, nêu hạn chế và hướng phát triển.
