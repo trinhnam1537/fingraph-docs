@@ -4,21 +4,21 @@ Hệ gợi ý là thành phần cốt lõi của các dịch vụ xem phim, nghe
 chục nghìn lựa chọn, người dùng không thể tự duyệt hết, và chất lượng gợi ý quyết định trực tiếp việc họ có tìm được
 thứ mình thích hay không.
 
-Đề tài ban đầu của nhóm là gợi ý sản phẩm ngân hàng. Đề tài đó có hai hạn chế so với mục tiêu của môn học: chỉ có
-4 sản phẩm đầu ra, và không có tương tác người dùng--sản phẩm theo kiểu xem phim hay nghe nhạc. Vì vậy nhóm chuyển sang
+Đề tài ban đầu của em là gợi ý sản phẩm ngân hàng. Đề tài đó có hai hạn chế so với mục tiêu của môn học: chỉ có
+4 sản phẩm đầu ra, và không có tương tác người dùng--sản phẩm theo kiểu xem phim hay nghe nhạc. Vì vậy em chuyển sang
 miền phim, với bộ dữ liệu MovieLens-25M gồm 25 triệu lượt chấm điểm của \num{162541} người dùng trên \num{62423} phim.
 
 CineGraph không xây lại từ đầu mà \textbf{kế thừa hệ thống data platform của đề tài trước}. Đó là nền tảng
-lakehouse trên AWS mà nhóm đã dựng cho đề tài gợi ý sản phẩm ngân hàng: luồng nạp dữ liệu landing $\to$ silver $\to$
+lakehouse trên AWS mà em đã dựng cho đề tài gợi ý sản phẩm ngân hàng: luồng nạp dữ liệu landing $\to$ silver $\to$
 gold $\to$ pretrain, các job khai báo bằng YAML, Step Functions điều phối, CDC từ PostgreSQL và registry mô hình. Đề tài
 mới chỉ thêm khai báo nguồn cho MovieLens, TMDB và cơ sở dữ liệu của ứng dụng phim. Các thiết lập bảo mật cho web cũng
 gần như giữ nguyên: máy chủ không mở cổng ra Internet, truy cập chỉ qua CloudFront với HTTPS, khoá và mật khẩu cơ sở dữ
 liệu nằm trong Secrets Manager, quyền IAM tối thiểu, triển khai qua GitHub OIDC. Điểm khác duy nhất là ứng dụng phim có
 đăng ký và đăng nhập riêng cho người xem, thay cho đăng nhập nội bộ của hệ thống cũ (\cref{sec:ke-thua}).
 
-Nhóm cũng tận dụng tối đa tài nguyên tính toán sẵn có trên cloud. Mọi lần dò siêu tham số và huấn luyện đều chạy trên
+Em cũng tận dụng tối đa tài nguyên tính toán sẵn có trên cloud. Mọi lần dò siêu tham số và huấn luyện đều chạy trên
 AWS Fargate (16 vCPU, 64 GB RAM), đọc thẳng dữ liệu đã chuẩn bị trên lakehouse, trả tiền theo số phút chạy, không cần
-máy cá nhân mạnh. Nhờ vậy nhóm thử được nhiều bộ tham số và trọng số cho từng mô hình trong thời gian ngắn
+máy cá nhân mạnh. Nhờ vậy em thử được nhiều bộ tham số và trọng số cho từng mô hình trong thời gian ngắn
 (\cref{sec:do-mo-rong}).
 
 Đề tài được chuyển hướng và hoàn thành trong thời gian rất ngắn, nên \textbf{còn nhiều điểm chưa hoàn thiện}; các điểm
@@ -26,7 +26,7 @@ này được liệt kê ở \cref{sec:han-che}.
 
 Báo cáo trình bày CineGraph, một hệ gợi ý phim hoàn chỉnh:
 \begin{itemize}
-  \item dữ liệu đi qua nền tảng lakehouse có sẵn của nhóm;
+  \item dữ liệu đi qua nền tảng lakehouse có sẵn của em;
   \item tám mô hình phủ các bài giảng từ L1 tới L7, đánh giá theo giao thức thời gian chặt chẽ, với mô hình lai hai
         tầng làm champion;
   \item một ứng dụng web xem phim thật, đang chạy tại \linkApp, ghi lại mọi hành vi người dùng;
@@ -36,4 +36,4 @@ Báo cáo trình bày CineGraph, một hệ gợi ý phim hoàn chỉnh:
 \Cref{chap:demo} dành riêng cho phần demo: đi qua từng màn hình của ứng dụng, giải thích mô hình nào sinh ra mỗi
 hàng gợi ý và dữ liệu nào được ghi lại sau mỗi thao tác.
 
-Nhóm xin cảm ơn cô Nguyễn Thị Kim Anh đã hướng dẫn và góp ý để nhóm định hướng lại đề tài.
+Em xin cảm ơn cô Nguyễn Thị Kim Anh đã hướng dẫn và góp ý để em định hướng lại đề tài.

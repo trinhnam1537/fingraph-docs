@@ -1,6 +1,6 @@
 \chapter{Các mô hình gợi ý}\label{chap:mo-hinh}
 
-\Cref{tab:mo-hinh} tóm tắt tám mô hình tầng 1 và mô hình lai. Theo yêu cầu môn học, nhóm dùng các mô hình học máy cổ
+\Cref{tab:mo-hinh} tóm tắt tám mô hình tầng 1 và mô hình lai. Theo yêu cầu môn học, em dùng các mô hình học máy cổ
 điển, không dùng học sâu. Ký hiệu chung: $X\in\{0,1\}^{|U|\times|I|}$ là ma trận dương nhị phân, $I(u)$ là tập phim
 dương của người dùng $u$.
 
@@ -33,7 +33,7 @@ $u$ đã thích:
   \hat s(u,j)=\sum_{i\in I(u)}\mathrm{sim}(i,j).
 \end{equation}
 Ưu điểm của ItemKNN là giải thích được: phim $i$ đóng góp nhiều nhất vào điểm của $j$ chính là lý do
-\enquote{Vì bạn thích $i$} hiển thị trên ứng dụng (\cref{fig:08-trang-chu-hang-goi-y}). Sau khi dò, nhóm chọn $k=400$, $h=0$.
+\enquote{Vì bạn thích $i$} hiển thị trên ứng dụng (\cref{fig:08-trang-chu-hang-goi-y}). Sau khi dò, em chọn $k=400$, $h=0$.
 
 \section{ALS cho phản hồi ngầm}
 Theo Hu, Koren và Volinsky~\cite{hu2008implicit}, mọi ô của ma trận đều tham gia hàm mất mát với độ tin cậy $c_{ui}$; ô
@@ -65,7 +65,7 @@ EASE~\cite{steck2019ease} là mô hình tự mã hoá tuyến tính một lớp,
   P=(X^\top X+\lambda I)^{-1},\qquad B=I-P\operatorname{diag}\!\big(1/\operatorname{diag}P\big).
 \end{gathered}\end{equation}
 Điểm của người dùng là $\hat s_u=x_uB$. Vì chỉ cần nghịch đảo một ma trận \num{11802}$\times$\num{11802}, EASE học một lần
-mà không cần lặp. Nhóm dùng $\lambda=500$.
+mà không cần lặp. Em dùng $\lambda=500$.
 
 \section{Content-based}
 Mỗi phim được biểu diễn bằng vector $e_i$ ghép từ genome đã trừ trung bình và chuẩn hoá, với vector thể loại $h_i$ nhân
@@ -75,7 +75,7 @@ phim đã thích; điểm là cosine giữa hồ sơ và phim:
   e_i=\operatorname{normalize}\big([\,g_i-\bar g\,;\,w_g h_i\,]\big),\\
   p_u=\operatorname{normalize}\Big(\sum_{i\in I(u)}0{,}5^{\,\mathrm{age}_{ui}/T}e_i\Big),\qquad \hat s(u,i)=p_u^\top e_i.
 \end{gathered}\end{equation}
-Sau khi dò, nhóm chọn $w_g=0{,}3$ và không giảm theo thời gian ($T$ rất lớn). Cùng biểu diễn $e_i$ được dùng cho hàng
+Sau khi dò, em chọn $w_g=0{,}3$ và không giảm theo thời gian ($T$ rất lớn). Cùng biểu diễn $e_i$ được dùng cho hàng
 \enquote{Phim tương tự} ở hồ sơ phim.
 
 \section{Knowledge-based}

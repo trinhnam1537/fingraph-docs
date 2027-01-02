@@ -30,7 +30,7 @@ $\to$ phục vụ trên ứng dụng $\to$ hành vi người dùng ghi vào Post
 
 \section{Kế thừa từ đề tài trước}\label{sec:ke-thua}
 Toàn bộ hạ tầng dữ liệu và hạ tầng chạy web được kế thừa từ hệ thống data platform của đề tài trước (gợi ý sản phẩm ngân
-hàng), chỉ bổ sung phần riêng cho miền phim (\cref{tab:ke-thua}). Nhờ vậy nhóm tập trung thời gian vào mô hình, ứng dụng
+hàng), chỉ bổ sung phần riêng cho miền phim (\cref{tab:ke-thua}). Nhờ vậy em tập trung thời gian vào mô hình, ứng dụng
 và đánh giá, thay vì dựng lại đường dữ liệu.
 
 \begin{table}[H]\centering\small
@@ -47,9 +47,9 @@ Cơ sở dữ liệu & PostgreSQL trên máy nguồn & Database \texttt{cinema},
 \end{tabularx}
 \end{table}
 
-\paragraph{Tính toán trên cloud.} Nhóm không huấn luyện trên máy cá nhân. Mỗi lần dò tham số hay học lại là một tác vụ
+\paragraph{Tính toán trên cloud.} Em không huấn luyện trên máy cá nhân. Mỗi lần dò tham số hay học lại là một tác vụ
 Fargate 16 vCPU / 64 GB, đọc thẳng bản xuất parquet của tầng pretrain trên S3 (hơn 25 triệu dòng tương tác), ghi kết quả
-về registry rồi tự tắt. Chi phí khoảng 1--3 USD mỗi lần chạy và có thể chạy nhiều tác vụ cùng lúc, nên nhóm thử được
+về registry rồi tự tắt. Chi phí khoảng 1--3 USD mỗi lần chạy và có thể chạy nhiều tác vụ cùng lúc, nên em thử được
 nhiều cấu hình hơn hẳn so với chạy trên laptop. Quota GPU của tài khoản bằng 0, nên mọi mô hình đều là học máy cổ điển
 chạy trên CPU, đúng với yêu cầu không dùng học sâu.
 
@@ -70,7 +70,7 @@ chạy trên CPU, đúng với yêu cầu không dùng học sâu.
 \end{itemize}
 
 \section{Luồng dữ liệu trên lakehouse}
-CineGraph dùng lại nền tảng dữ liệu có sẵn của nhóm trên AWS thay vì xử lý dữ liệu bằng script rời. Dữ liệu đi qua năm
+CineGraph dùng lại nền tảng dữ liệu có sẵn của em trên AWS thay vì xử lý dữ liệu bằng script rời. Dữ liệu đi qua năm
 tầng như \cref{tab:tang}; mỗi bước là một job khai báo bằng cấu hình YAML và được Step Functions điều phối.
 
 \begin{table}[H]\centering\small

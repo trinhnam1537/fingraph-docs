@@ -14,7 +14,7 @@
 
 \section{Hạn chế}\label{sec:han-che}
 Do thời gian có hạn (đề tài được chuyển hướng và hoàn thành trong khoảng bốn ngày), hệ thống \textbf{còn nhiều điểm
-chưa hoàn thiện}. Nhóm tập trung làm chạy được trọn vòng dữ liệu $\to$ mô hình $\to$ ứng dụng $\to$ MLOps, và chấp
+chưa hoàn thiện}. Em tập trung làm chạy được trọn vòng dữ liệu $\to$ mô hình $\to$ ứng dụng $\to$ MLOps, và chấp
 nhận các hạn chế sau:
 \begin{itemize}
   \item Hybrid kém đa dạng hơn EASE và content; chưa có cơ chế cân bằng độ chính xác với độ phủ.
@@ -23,7 +23,7 @@ nhận các hạn chế sau:
         nhưng không đưa vào mô hình.
   \item Ranker chưa được học với lịch sử 1--4 phim; ứng dụng tạm dùng ngưỡng 3 phim để chuyển sang hybrid. Cách làm đầy
         đủ là học và đánh giá người dùng mới với số phim onboarding ngẫu nhiên từ 1 đến 5, rồi báo NDCG theo từng mức.
-  \item Người dùng giả chỉ xấp xỉ hành vi thật: xác suất click do nhóm tự định nghĩa và khẩu vị lấy từ lịch sử rating.
+  \item Người dùng giả chỉ xấp xỉ hành vi thật: xác suất click do em tự định nghĩa và khẩu vị lấy từ lịch sử rating.
         Kết quả A/B mô phỏng minh hoạ quy trình đo, không thay thế được thử nghiệm với người dùng thật. Cỡ mẫu A/B
         không được chọn trước (chạy thêm sau khi xem kết quả đợt đầu).
   \item 144 phim trong danh mục đã bị xoá khỏi TMDB nên không có poster; ứng dụng hiện khung thay thế theo tên phim.

@@ -11,7 +11,7 @@
 \end{itemize}
 
 \section{Người dùng giả}
-Vì ứng dụng chưa có người dùng thật đủ đông, nhóm xây simulator: mỗi người dùng giả đăng ký qua API thật, mượn khẩu vị
+Vì ứng dụng chưa có người dùng thật đủ đông, em xây simulator: mỗi người dùng giả đăng ký qua API thật, mượn khẩu vị
 của một người dùng MovieLens thuộc nhóm 1\% giữ riêng (chỉ lấy phần lịch sử trong train), onboarding bằng những phim quen
 thuộc, sau đó lướt trang chủ nhiều phiên. Phim thuộc khẩu vị ẩn được click với xác suất giảm dần theo vị trí, sau đó được
 like với xác suất 80\%; phim lạ được click với xác suất 2\%.
@@ -55,7 +55,7 @@ trúng các phim đó nhờ thể loại. Giá trị chính của thử nghiệm
 impression kèm \texttt{rec\_id}, nối click và like, bootstrap theo người dùng.
 
 Cỡ mẫu 222 người dùng \textbf{không được chọn trước}. Đợt đầu chỉ có 62 người dùng (lệch 37/25 do gán ngẫu nhiên); khi đó
-hiệu cũng dương (+38\% CTR) nhưng khoảng tin cậy còn chứa 0, và nhóm chạy thêm simulator tới 222 người dùng. Cách
+hiệu cũng dương (+38\% CTR) nhưng khoảng tin cậy còn chứa 0, và em chạy thêm simulator tới 222 người dùng. Cách
 \enquote{xem kết quả rồi chạy thêm} này làm tăng tỉ lệ dương tính giả. Với người dùng thật, cỡ mẫu phải được tính trước
 theo hiệu tối thiểu muốn phát hiện, hoặc dùng phương pháp kiểm định tuần tự.
 

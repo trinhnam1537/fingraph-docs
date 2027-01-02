@@ -1,7 +1,7 @@
 \chapter{Thực nghiệm offline}\label{chap:offline}
 
 \section{Giao thức ba cửa sổ}\label{sec:ba-cua-so}
-Để không mô hình nào thấy nhãn mà nó được chấm, nhóm dùng ba cửa sổ học (\cref{tab:cua-so}). Mọi con số trong chương
+Để không mô hình nào thấy nhãn mà nó được chấm, em dùng ba cửa sổ học (\cref{tab:cua-so}). Mọi con số trong chương
 này lấy từ cửa sổ B.
 
 \begin{table}[H]\centering\small
@@ -29,7 +29,7 @@ Với danh sách gợi ý $L_u$ (độ dài $K$) và tập đích $T_u$~\cite{ja
   \mathrm{AP@}K=\frac{1}{\min(|T_u|,K)}\sum_{k=1}^{K}P@k\cdot\mathrm{rel}_k.
 \end{gather}
 MAP@$K$ là trung bình AP@$K$ theo người dùng. NDCG@10 là độ đo chính vì nó vừa đo có trúng hay không, vừa thưởng cho
-việc xếp phim trúng lên đầu. Ngoài độ chính xác, nhóm đo coverage@10 (tỉ lệ phim trong từ vựng từng xuất hiện trong một
+việc xếp phim trúng lên đầu. Ngoài độ chính xác, em đo coverage@10 (tỉ lệ phim trong từ vựng từng xuất hiện trong một
 danh sách nào đó), novelty@10 (trung bình $-\log_2$ độ phổ biến của phim được gợi ý) và ILD@10 (trung bình khoảng cách
 cosine genome giữa các cặp phim trong một danh sách).
 
@@ -53,7 +53,7 @@ Chuỗi & 0,0545 & 0,0554 & 5 bước, hệ số 0,9, 10 phim cuối\\\bottomrul
 \end{table}
 
 \section{Dò mở rộng trên cloud}\label{sec:do-mo-rong}
-Bảng \ref{tab:do-tham-so} là tham số của champion đang phục vụ. Sau đó nhóm dò thêm hai vòng với lưới rộng hơn, tận
+Bảng \ref{tab:do-tham-so} là tham số của champion đang phục vụ. Sau đó em dò thêm hai vòng với lưới rộng hơn, tận
 dụng nguyên hạ tầng sẵn có: dữ liệu đọc thẳng từ bản export gold/pre-train trên S3 của data platform, tính toán chạy
 trên task Fargate \texttt{fingraph-dev-cine-train} (16 vCPU, 64 GB) bằng đúng image huấn luyện mà CI đã đẩy lên ECR.
 Mỗi vòng là một lệnh \texttt{ecs run-task}; kết quả và \texttt{best.json} ghi vào \texttt{\_ops/cine/hp/} trên S3, lần
